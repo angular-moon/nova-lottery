@@ -5,8 +5,9 @@ const COLUMNS := ["工号", "姓名", "部门", "性别", "角色编号"]
 const MAX_PEOPLE := 1024
 const MAX_BYTES := 8 * 1024 * 1024
 
-static func read_roster(path:String) -> Dictionary:
+static func read_roster(path:String, role_theme:=Portraits.NOVA) -> Dictionary:
 	var roster := Roster.new()
+	roster.role_theme=role_theme
 	var ext := path.get_extension().to_lower()
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
@@ -24,9 +25,20 @@ static func read_roster(path:String) -> Dictionary:
 	if roster.issue.is_empty() and roster.people.is_empty():
 		roster.issue = "请在首行写工号和姓名，在下方填写 1 至 1024 人"
 	# Never return the valid prefix of an invalid roster.
-	return {"people": roster.people if roster.issue.is_empty() else [], "issue": roster.issue}
+	if roster.issue:
+		return {"people":[], "issue":roster.issue}
+	# An original 01–48 assignment can be reused without mixing art styles.
+	return {"people":Portraits.for_theme(roster.people,role_theme) if role_theme==Portraits.FANREN else roster.people, "issue":""}
 
-static func write_template(path:String) -> String:
+static func write_template(path:String, role_theme:=Portraits.NOVA) -> String:
+	if role_theme==Portraits.FANREN:
+		return _save(path, [
+			COLUMNS,
+			["0012", "苏知远", "研发中心", "男", "49"],
+			["0013", "林雨桐", "设计中心", "女", "50"],
+			["0014", "何云舒", "运营中心", "女", "51"],
+			["0015", "叶星辰", "产品部", "", "52"],
+		], 0)
 	return _save(path, [
 		COLUMNS,
 		["0012", "苏知远", "研发中心", "男", "01"],
@@ -86,6 +98,7 @@ static func _save(path:String, rows:Array, code_index:int) -> String:
 	return ""
 
 class Roster:
+	var role_theme:=Portraits.NOVA
 	var columns := {}
 	var people := []
 	var issue := ""
@@ -190,10 +203,11 @@ class Roster:
 		if sex not in ["男", "女", ""]:
 			issue = "第 %d 行性别请填写男、女或留空" % index
 			return
-		var actor := Portraits.choose(code, sex)
+		var actor := Portraits.choose(code, sex, role_theme)
 		if selected:
-			if not selected.is_valid_int() or selected.length() > 8 or selected.to_int() < 1 or selected.to_int() > Portraits.TOTAL:
-				issue = "第 %d 行角色编号应为 1 至 48" % index
+			var limit:=Portraits.TOTAL+(Portraits.NAMES.size() if role_theme==Portraits.FANREN else 0)
+			if not selected.is_valid_int() or selected.length() > 8 or selected.to_int() < 1 or selected.to_int() > limit:
+				issue = "第 %d 行角色编号应为 1 至 %d" % [index,limit]
 				return
 			actor = selected.to_int() - 1
 			if sex and Portraits.gender(actor) != sex:

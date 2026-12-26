@@ -123,6 +123,9 @@ func _archive_row(record: Dictionary, y: float):
 
 func _person_row(idx: int, person: Dictionary, y: float):
 	var role := "%02d  %s" % [person.actor + 1, person.sex]
+	const Portraits=preload("res://scripts/portraits.gd")
+	if person.actor>=Portraits.TOTAL:
+		role=Portraits.NAMES[person.actor-Portraits.TOTAL]
 	if _view == View.DRAFT:
 		for cell in [[person.code, 0, 102], [person.title, 112, 126], [person.team, 248, 154], [role, 412, 86]]:
 			caption(cell[0], cell[1], y, cell[2], 44, 21, WHITE)

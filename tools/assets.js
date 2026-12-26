@@ -14,6 +14,7 @@ const effects = [
 ];
 const bundledAssets = [
   'art/nova.svg', ...portraits,
+  ...['hanli', 'nangongwan', 'ziling', 'yinyue', 'mountains', 'sword', 'jade'].map(name => `art/fanren_${name}.png`),
   'audio/standby.ogg', 'audio/drawing.ogg', 'audio/victory.ogg',
   ...effects.map(name => `audio/sfx/${name}.ogg`),
 ];

@@ -37,13 +37,13 @@ func setup(font:Font, data, art):
 		var card := Relic.new()
 		cards.append(card)
 		add_child(card)
-		card.setup(font,library.sheets[0])
+		card.setup(font,library)
 	# Keep the current draw alive while the collector reuses its four slots.
 	for i in 4:
 		var award := prize if i==0 else Relic.new()
 		_award_cards.append(award)
 		add_child(award)
-		award.setup(font,library.sheets[0])
+		award.setup(font,library)
 
 func bind_winner(card:Relic,rec:Dictionary):
 	var p:Dictionary = pool.people[rec.id]
@@ -64,16 +64,19 @@ func refresh():
 			if i<count():
 				bind_winner(card,pool.records[page*4+i])
 		else:
-			var role := comparison if comparison>=0 else sheet*4+posmod(i+sheet/3,4)
+			var role:int = comparison if comparison>=0 else library.first+sheet*4+posmod(i+sheet/3,4)
 			var index:int=pool.prize_for_style(i)
-			card.engrave(i,pool.PRIZES[index] if index>=0 else "特效预览",Grades.RARITY[i]+"    ·    "+Grades.NAMES[i])
+			if library.fanren:
+				card.engrave(i,library.NAMES[role-library.first],"")
+			else:
+				card.engrave(i,pool.PRIZES[index] if index>=0 else "特效预览",Grades.RARITY[i]+"    ·    "+Grades.NAMES[i])
 			card.variant_art(library,role+1,role)
 
 func compare(index:int):
 	if not gallery or history:
 		return
 	if comparison>=0:
-		sheet=comparison/4
+		sheet=(comparison-library.first)/4
 		comparison=-1
 	else:
 		comparison=cards[index if index>=0 else pool.tier].actor
@@ -87,10 +90,10 @@ func cycle(direction:int=1):
 			page = clampi(page+direction,0,maxi(0,(pool.records.size()-1)/4))
 			refresh()
 	elif comparison>=0:
-		comparison=posmod(comparison+direction,library.TOTAL)
+		comparison=library.first+posmod(comparison-library.first+direction,library.count)
 		refresh()
-	else:
-		sheet = posmod(sheet+direction,library.sheets.size())
+	elif library.count>4:
+		sheet = posmod(sheet+direction,library.count/4)
 		refresh()
 
 func slot(i:int) -> Vector2:
@@ -115,10 +118,13 @@ func display(dt:float,t:float,mouse:Vector2):
 			continue
 		var k := smoothstep(.0,.38,elapsed-i*.034)
 		var seat := slot(i) if focus<0 else Vector2(960.,551.)
+		if library.fanren:
+			seat.y-=13.
+		var width:=189. if library.fanren else 183.
 		var offset := (mouse-seat)/Vector2(185.,267.)
 		card.visible = k>.001
 		card.hover(dt,t,offset,pointed==i and absf(offset.x)<1.35)
-		card.scale = Vector3.ONE*factor*(183. if focus<0 else 218.)*(.89+.11*k+.073*card.lift)
+		card.scale = Vector3.ONE*factor*(width if focus<0 else 218.)*(.89+.11*k+.073*card.lift)
 		card.position = Vector3((seat.x-960.)*factor,(540.-seat.y+14.*card.lift-64.*(1.-k)+sin(t*1.6+i)*5.)*factor,3.8)
 		card.rotation.y += (1.-k)*1.32
 		card.update_surface(t,true,k)

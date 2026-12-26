@@ -146,7 +146,7 @@ func refresh():
 	live.text="●   观众画面" if not paused and not off else ("●   输出已断开" if off else "●   待场中    /    仅本机预览")
 	live.add_theme_color_override("font_color",RED if off else (GOLD if paused else MINT))
 	state_text.text="本档候选 %d 人    ·    已中奖 %d 人次"%[pool.remaining.size(),pool.records.size()]
-	rank.text=Grades.RARITY[pool.tier]+"   /   "+Grades.NAMES[pool.tier]
+	rank.text=Grades.RARITY[pool.tier]+"   /   "+Grades.effect_name(pool.tier,stage.library.fanren)
 	rank.add_theme_color_override("font_color",shade)
 	prize.text=spec.name
 	gift.text=spec.gift if spec.gift else session.data.title

@@ -115,7 +115,7 @@ func setup(people: Array, font: Font, library):
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("06091e")
 	env.glow_enabled = true
-	env.glow_intensity = .81
+	env.glow_intensity = .44 if library.fanren else .81
 	env.glow_strength = 1.18
 	env.glow_bloom = .032
 	env.glow_hdr_threshold = .87
@@ -126,6 +126,14 @@ func setup(people: Array, font: Font, library):
 	var sky := QuadMesh.new()
 	sky_plane = model(self,sky,material("sky"))
 	sky_plane.position.z = -26.
+	if library.fanren:
+		materials.sky.shader=preload("res://shaders/fanren_sky.gdshader")
+		materials.sky.set_shader_parameter("landscape",load("res://art/fanren_mountains.png"))
+	else:
+		_bake_nebula()
+	_make_stage(people,font)
+
+func _bake_nebula():
 	# Bake the fractal once. Only the gravitational lens and starlight change.
 	var clouds := SubViewport.new()
 	clouds.size = Vector2i(3072,1152)
@@ -139,9 +147,13 @@ func setup(people: Array, font: Font, library):
 	fog.material = shader
 	clouds.add_child(fog)
 	materials.sky.set_shader_parameter("clouds",clouds.get_texture())
+
+func _make_stage(people:Array,font:Font):
 	var disk := QuadMesh.new()
 	disk.size = Vector2.ONE*12.
 	model(core,disk,material("black_hole"))
+	if portrait_library.fanren:
+		materials.black_hole.shader=preload("res://shaders/fanren_core.gdshader")
 	make_belts()
 	make_dust()
 	var mat := material("cards",1)
@@ -159,6 +171,11 @@ func setup(people: Array, font: Font, library):
 		selected_cards.append(badge)
 	add_child(streams)
 	streams.setup(mat)
+	if portrait_library.fanren:
+		for badge in selected_cards:
+			badge.material_override.set_shader_parameter("fanren",true)
+		for layer in [materials.belt,materials.dust,streams.glow]:
+			layer.set_shader_parameter("fanren",true)
 	make_atlas(people,font)
 
 func fit_canvas(canvas:Vector2):
@@ -254,7 +271,7 @@ func make_dust():
 func _set_portrait(index:int,actor:int):
 	var crop:Rect2=portrait_library.face(actor)
 	var mat:ShaderMaterial=selected_cards[index].material_override
-	mat.set_shader_parameter("face_tex",portrait_library.sheets[actor/4])
+	mat.set_shader_parameter("face_tex",portrait_library.texture(actor))
 	mat.set_shader_parameter("crop",Vector4(crop.position.x,crop.position.y,crop.size.x,crop.size.y))
 
 func select_group(group:Array):
@@ -377,7 +394,9 @@ func animate(dt:float, energy:float, collapse:float, dark:float, victory:float, 
 	var shadow := maxf(dark,collapse*.77)
 	if phase>=0.:
 		shadow = 1.-smoothstep(.0,.49,phase)
-	materials.sky.set_shader_parameter("dim",.36 if gallery else shadow)
+	if portrait_library.fanren:
+		materials.sky.set_shader_parameter("gallery",gallery)
+	materials.sky.set_shader_parameter("dim",(.14 if portrait_library.fanren else .36) if gallery else shadow)
 	materials.black_hole.set_shader_parameter("dim",maxf(maxf(dark,victory),.78*(1.-motion_fade)))
 	materials.black_hole.set_shader_parameter("collapse",collapse)
 	var shade := maxf(shadow,maxf(victory*.71,collapse*.98))

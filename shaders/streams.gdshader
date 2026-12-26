@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, fog_disabled, cull_disabled;
 
+uniform bool fanren=false;
 uniform float travel;
 uniform float power;
 uniform float fade;
@@ -41,6 +42,7 @@ void fragment() {
         light = (.21+.94*wake)*exp(-abs(y)*67.)+.032*wake*exp(-abs(y)*4.);
         falloff = smoothstep(.03,.29,t)*(1.-smoothstep(.65,.92,t));
     }
+    if(fanren) tint=mix(vec3(.14,.55,.52),vec3(.94,.64,.29),step(0.,UV2.y));
     ALBEDO = tint*light*speed*fade*falloff*(.55+power*1.47);
     ALPHA = 1.;
 }

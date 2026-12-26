@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, blend_mix, depth_draw_never, fog_disabled;
 uniform sampler2D badges : source_color,filter_linear_mipmap_anisotropic,repeat_disable;
+uniform bool fanren=false;
 uniform vec2 badge_grid=vec2(1.);
 uniform float clock;
 instance uniform vec4 badge_data;
@@ -33,6 +34,7 @@ vec3 sealed_badge(vec2 p, float edge, float aa){
     float r=length(face);
     vec4 hd=texture(face_tex,crop.xy+crop.zw*clamp(.5+face/.742,0.,1.));
     // In SR the plate shields the portrait from the bright disk as it forms.
+    if(fanren) hd.a*=1.-smoothstep(.78,.96,min(hd.r,min(hd.g,hd.b)));
     if(gather) hd.a*=smoothstep(.14,.34,charging);
     vec3 plate=cold+selected_tint*(.012+.085*exp(-abs(r-.388)*19.));
     vec3 pic=mix(plate,mix(cold,hd.rgb,hd.a),1.-smoothstep(.369-aa,.369+aa,r));
@@ -73,6 +75,7 @@ void fragment(){
         vec3 pic=texture(badges,(coords+clamp(st+.5,.005,.995))/badge_grid).rgb;
         vec3 tint=mix(vec3(.09,.52,1.),vec3(.66,.23,1.),badge_data.y);
         tint=mix(tint,vec3(1.,.51,.15),step(.88,badge_data.y));
+        if(fanren) tint=mix(vec3(.15,.59,.58),vec3(1.,.67,.25),badge_data.y);
         float highlight=pow(max(0.,cos(3.*st.y+st.x-clock+badge_data.x)),16.);
         float rim=exp(-abs(edge+.011)*104.);
         vec3 glass=pic+tint*(.02+.07*highlight)+(.02+highlight*.04)*max(0.,-st.y);

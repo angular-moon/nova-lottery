@@ -5,7 +5,7 @@ const esc = val => String(val ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const grades = ['SP','UR','SSR','SR'];
 const motions = ['星轨汇聚','双星螺旋','流星飞雨','新星迸发'];
-const draft = {title:'星耀盛典', brand:'NOVA', message:'', logo:'', motion:0, people:[], prizes:[]};
+const draft = {title:'星耀盛典', brand:'NOVA', message:'', logo:'', roleTheme:'nova', motion:0, people:[], prizes:[]};
 let defaults, summary, archives = [], stage, info, page, edited = false, busy = false;
 let enabled = false, music = 35, sfx = 80, timer, submitAction;
 let channel, response;
@@ -126,6 +126,7 @@ function draftPage() {
   route('draft',
     '<div class="sectionHead"><h1>新建活动</h1>'+button('brand','品牌设置','link')+'</div>'+
     '<label class="entry"><span>活动名称</span><input id="title" maxlength="32" value="'+esc(draft.title)+'"></label>'+
+    '<label class="entry"><span>角色主题</span><select id="roleTheme"><option value="nova">NOVA 原版</option><option value="fanren">凡人修仙传 · 人界篇</option></select></label>'+
     '<div class="sectionHead"><h2>参与名单</h2><div>'+(count?button('paste','粘贴名单','link'):'')+button('template','下载模板','link')+'</div></div>'+
     '<div class="box roster">'+(count ?
       button('people','<b>'+count+' 人</b><small>'+esc(draft.source||'参与名单')+' · 点此核对</small>','grow')+
@@ -137,6 +138,8 @@ function draftPage() {
     (count?'正式活动仅保存在当前手机浏览器，请及时导出结果。':'无需导入即可使用 1,000 位虚拟员工彩排。')+'</p>',
     button('practice','进入彩排','sub')+button('create','创建正式活动','gold',count?'':'disabled'));
   $('title').oninput = e=>draft.title=e.target.value;
+  $('roleTheme').value = draft.roleTheme;
+  $('roleTheme').onchange = e=>draft.roleTheme=e.target.value;
   $('motion').onchange = e=>draft.motion=+e.target.value;
   $('roster').onchange = e=>run(async()=>{
     const file=e.target.files[0]; e.target.value='';
@@ -146,7 +149,7 @@ function draftPage() {
 }
 async function importRoster(file) {
   if (file.size>8388608) throw Error('名单超过 8 MB');
-  const result = await send('import',{ext:file.name.split('.').pop().toLowerCase()},await file.arrayBuffer());
+  const result = await send('import',{roleTheme:draft.roleTheme,ext:file.name.split('.').pop().toLowerCase()},await file.arrayBuffer());
   draft.people = result.people;
   draft.source = file.name;
   if (!edited) draft.prizes = result.defaults;
@@ -219,7 +222,7 @@ async function begin(practice) {
   if (!practice && !draft.people.length) throw Error('请先导入名单');
   if (!practice) await mobileDB.list();
   await send('create',{practice,title:draft.title.trim(),brand:draft.brand,message:draft.message,
-    prizes:draft.prizes,motion:draft.motion});
+    prizes:draft.prizes,motion:draft.motion,roleTheme:draft.roleTheme});
 }
 async function historyPage() {
   archives=await mobileDB.list();
@@ -249,7 +252,7 @@ function summaryPage(data) {
     button('export','导出明细','sub')+button('resume',data.pending?'重播原结果':'继续抽奖','gold'));
 }
 async function download(template) {
-  const data=await send(template?'template':'export');
+  const data=await send(template?'template':'export',{roleTheme:draft.roleTheme});
   const bytes=Uint8Array.from(atob(data.csv), c=>c.charCodeAt(0));
   const url=URL.createObjectURL(new Blob([bytes],{type:'text/csv;charset=utf-8'}));
   const a=document.createElement('a');
@@ -346,7 +349,7 @@ async function action(name,i) {
       if(summary.pending) sheet('包含未揭晓结果','<p>导出文件包含已锁定但尚未确认的中奖人。</p>','继续导出',()=>download(false));
       else await download(false); break;
     case 'new':
-      Object.assign(draft,{title:'星耀盛典',brand:'NOVA',message:'',logo:'',motion:0,people:[],source:''},await send('new'));
+      Object.assign(draft,{title:'星耀盛典',brand:'NOVA',message:'',logo:'',roleTheme:'nova',motion:0,people:[],source:''},await send('new'));
       edited=false; draftPage(); break;
     case 'copy': Object.assign(draft,await send('copy'),{source:'复用名单'}); edited=true; draftPage(); break;
     case 'changeMotion':

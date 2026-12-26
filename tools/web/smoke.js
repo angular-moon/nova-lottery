@@ -55,7 +55,12 @@ async function run(channel) {
     await page.bringToFront();
     await wait(350);
     await click(1200,76); await wait(420); await shot('settings'); await click(1710,74); await wait(400);
+    const fanren = process.env.NOVA_TEST_THEME === 'fanren';
+    if (fanren) {
+      await click(1450,194); await wait(360); await click(1230,563); await wait(420);
+    }
     const template = await download(564,310,'sample');
+    if (fanren) assert.match(template, /男,49/);
     assert.match(template, /工号,姓名,部门/);
     const rows = Array.from({length:24},(_,i) => [(1000+i), '测试员工'+(i+1), '演示组','',''].join(','));
     const csv = [template.split('\n')[0].trim(), ...rows].join('\n');
@@ -66,6 +71,9 @@ async function run(channel) {
     await wait(1000); await shot('import');
     await click(1600,904); await wait(420); await shot('check');
     await click(1174,692); await wait(7000); await shot('formal');
+    if (fanren) {
+      await key('g'); await wait(1000); await shot('gallery'); await key('Escape'); await wait(400);
+    }
     await key('Space'); await wait(1900); await shot('spin'); await key('Space');
     // On Chrome, reload during the reveal to test recovery of an interrupted draw.
     await wait(channel === 'chrome' ? 800 : 6800); await shot('locked');
@@ -89,6 +97,7 @@ async function run(channel) {
     assert.match(amended, /作废,[^,]+,void-test/);
     const records = amended.trimEnd().split('\n').slice(1);
     assert.equal(records.length,8);
+    if (fanren) for (const row of records) assert.match(row.split(',')[8], /^(49|5[012])$/);
     assert.equal(new Set(records.map(row=>row.split(',')[5])).size,8);
     assert.deepEqual(errors, []);
     console.log('PASS import / lock / reload / replay / confirm / void / redraw / export');

@@ -145,7 +145,7 @@ async function main(args) {
   runTests(['event_files', 'event_store', 'event_session', 'pair_qr', 'phone_server', 'music', 'sound'],
     ['--headless', '--quit-after', '120']);
   if (values['with-display']) {
-    runTests(['layout', 'projection', 'onsite', 'flow', 'stage_assets', 'quality', 'round_save'],
+    runTests(['layout', 'projection', 'onsite', 'flow', 'stage_assets', 'quality', 'round_save', 'fanren'],
       ['--audio-driver', 'Dummy', '--fixed-fps', '24', '--quit-after', '3600']);
   }
   if (edition === 'all') browserTests(edition);

@@ -57,6 +57,9 @@ func _ready():
 	demo = "--demo" in OS.get_cmdline_user_args()
 	if session:
 		pool=session.pool
+		if session.data.role_theme==Session.Portraits.FANREN:
+			# The shared NOVA library can still be warming on the desk.
+			library=Session.Portraits.new(Session.Portraits.FANREN)
 		motion=session.motion_for(pool.prize)
 		pending_replay=session.data.pending
 	else:
@@ -67,6 +70,7 @@ func _ready():
 	galaxy.setup(pool.people,font,library)
 	galaxy.set_motion(motion)
 	galaxy.assign_cards(pool.remaining)
+	regalia.fanren=library.fanren
 	galaxy.camera.add_child(regalia)
 	add_child(sound)
 	add_child(collection)
@@ -144,6 +148,7 @@ func reveal():
 	var group:Array=session.current if session else [pool.records[0]]
 	collection.motion=motion
 	collection.prepare(group)
+	regalia.seats=group.size()
 	galaxy.select_group(group)
 	sound.set_grade(pool.tier)
 	var gold := Color(collection.prize.METALS[pool.tier]).srgb_to_linear()

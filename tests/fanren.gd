@@ -1,0 +1,206 @@
+extends "res://tests/ui_test.gd"
+
+const App=preload("res://scripts/app.gd")
+const Session=preload("res://scripts/event_session.gd")
+const Files=preload("res://scripts/event_files.gd")
+const Art=preload("res://scripts/portraits.gd")
+const Stage=App.Stage
+var app:=App.new()
+var folder:=Paths.temp("fanren")
+var review:="--review" in OS.get_cmdline_user_args()
+
+func _initialize():
+	run.call_deferred()
+
+func settle(n:int=4):
+	for i in n:
+		await process_frame
+
+func snap(tag:String):
+	await settle()
+	await RenderingServer.frame_post_draw
+	if review:
+		var image:=root.get_texture().get_image()
+		assert(image.save_png(Paths.review("fanren-"+tag))==OK)
+		print("Captured ",tag," ",image.get_size())
+
+func wait_ready():
+	for i in 300:
+		if app.stage.galaxy.ready_for_show:
+			app.stage.samples_only=true
+			app.stage.preview_mouse=Vector2.ZERO
+			return
+		await process_frame
+	assert(false,"stage did not load")
+
+func wait_state(mode:Stage.Mode):
+	for i in 500:
+		if app.stage.state==mode:
+			return
+		await process_frame
+	assert(false,"stage did not reach "+str(mode))
+
+func stop():
+	await settle(10)
+	app.stage.command("console")
+	await settle()
+	assert(not app.stage and app.desk.visible)
+
+func draw(tag:String):
+	var stage:=app.stage
+	stage.command("draw")
+	await settle(22)
+	assert(stage.can_draw())
+	stage.command("draw")
+	assert(stage.state==Stage.Mode.COLLAPSE)
+	var rank:=stage.pool.tier
+	for i in stage.session.current.size():
+		var record:Dictionary=stage.session.current[i]
+		var card=stage.collection.active_cards[i]
+		assert(card.actor==record.actor and card.title==stage.pool.people[record.id].title)
+		var crop:Rect2=Art.face(card.actor)
+		var mat:ShaderMaterial=stage.galaxy.selected_cards[i].material_override
+		assert(mat.get_shader_parameter("face_tex")==stage.library.texture(card.actor))
+		assert(mat.get_shader_parameter("crop").is_equal_approx(Vector4(crop.position.x,crop.position.y,crop.size.x,crop.size.y)))
+	if tag=="SP":
+		await settle(29)
+		await snap("lock")
+	await wait_state(Stage.Mode.BURST)
+	if tag=="SP":
+		await settle(36)
+		await snap("back")
+	await wait_state(Stage.Mode.WIN)
+	await settle(25)
+	assert(stage.collection.prize.face_up and stage.regalia.fanren)
+	assert(stage.regalia.frame.visible==(rank==0))
+	await snap(tag)
+	if tag=="SP" and review:
+		root.size=Vector2i(1920,1080)
+		await snap("win-hd")
+		root.size=Vector2i(1440,810)
+		await settle()
+
+func run():
+	root.borderless=true
+	root.size=Vector2i(1440,810)
+	app.quality=App.Quality.new(folder.path_join("quality.cfg"))
+	app.music.library=App.Music.Library.new(folder.path_join("music"))
+	app.store=Session.Store.new(folder)
+	root.add_child(app)
+	app.music.settings.enabled=false
+	await settle()
+	var desk:=app.desk
+	assert(desk.role_theme==Art.NOVA)
+	click_at(Vector2(1450,194))
+	assert(desk.modal)
+	await snap("chooser")
+	click_at(Vector2(1230,563))
+	assert(not desk.modal and desk.role_theme==Art.FANREN and desk.has_draft())
+	await snap("desk")
+	desk.request_start(true)
+	await wait_ready()
+	var stage:=app.stage
+	assert(stage.library.fanren and stage.library.sheets.size()==4)
+	assert(stage.pool.people.size()==1000 and stage.session.rehearsal)
+	for person in stage.pool.people:
+		assert(Art.matches(person.actor,Art.FANREN) and Art.gender(person.actor)==person.sex)
+	await settle(20)
+	await snap("idle")
+	await press(KEY_G)
+	var gallery:=stage.collection
+	assert(gallery.gallery and not gallery.history)
+	await settle(17)
+	await snap("gallery")
+	for i in 4:
+		assert(gallery.cards[i].actor==Art.TOTAL+i)
+		assert(gallery.cards[i].title==Art.NAMES[i])
+		assert(gallery.cards[i].surfaces[1].get_shader_parameter("heroes")==stage.library.texture(Art.TOTAL+i))
+	assert(stage.hud.hit(stage.hud.SHUFFLE.get_center())=="compare")
+	if review:
+		root.size=Vector2i(1920,1080)
+		await snap("gallery-hd")
+		root.size=Vector2i(1440,810)
+		await settle()
+	gallery.compare(0)
+	for i in 4:
+		assert(gallery.comparison==Art.TOTAL+i)
+		for j in 4:
+			assert(gallery.cards[j].actor==Art.TOTAL+i and gallery.cards[j].tier==j)
+		await settle(14)
+		if i==0:
+			await snap("compare")
+		stage.command("style")
+	assert(gallery.comparison==Art.TOTAL)
+	stage.command("close")
+	assert(gallery.sheet==0 and gallery.comparison<0)
+	stage.command("close")
+	await draw("group")
+	assert(stage.collection.active_cards.size()==4)
+	stage.command("history")
+	await settle(17)
+	await snap("wall")
+	for i in 4:
+		assert(gallery.cards[i].actor==stage.pool.records[i].actor)
+	stage.command("history")
+	await stop()
+
+	# A single eligible person per department gives a reproducible capture of
+	# each art/grade combination without overriding the real draw or reveal.
+	assert(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))==OK)
+	var path:=folder.path_join("cast.csv")
+	assert(Files.write_template(path,Art.FANREN)=="")
+	desk.import_roster(path)
+	assert(desk.people.size()==4)
+	await snap("roster")
+	desk.set_role_theme(Art.NOVA)
+	desk.set_role_theme(Art.FANREN)
+	var prizes:=Session.defaults(4)
+	for i in 4:
+		assert(desk.people[i].actor==Art.TOTAL+i)
+		prizes[i].teams=[desk.people[i].team]
+	desk.prizes=prizes
+	desk.request_start(true)
+	await wait_ready()
+	assert(app.stage.pool.people[0].actor==Art.TOTAL)
+	for i in [3,2,1,0]:
+		assert(app.stage.pool.prize==i)
+		await draw(Stage.Grades.RARITY[i])
+		assert(app.stage.collection.prize.actor==Art.TOTAL+i)
+		if i:
+			app.stage.command("draw")
+			await wait_state(Stage.Mode.IDLE)
+	app.stage.command("history")
+	await settle(19)
+	await snap("all-winners")
+	app.stage.command("history")
+	await stop()
+
+	# A custom prize may give all four people the special effect together.
+	# Reuse the same roster to exercise the badge atlas cache as well.
+	desk.prizes=[{"name":"同门奖","gift":"","quota":4,"batch":4,"allow_repeat":false,"teams":[],"tier":0}]
+	desk.request_start(true)
+	await wait_ready()
+	assert(app.stage.pool.tier==0 and app.stage.pool.prize_for_style(2)==-1)
+	await draw("shared-sp")
+	assert(app.stage.regalia.seats==4 and app.stage.collection.active_cards.size()==4)
+	var seen:={}
+	for card in app.stage.collection.active_cards:
+		seen[card.actor]=true
+	assert(seen.size()==4)
+	await stop()
+
+	desk.set_role_theme(Art.NOVA)
+	desk.request_start(true)
+	await wait_ready()
+	assert(not app.stage.library.fanren and app.stage.library.sheets.size()==12)
+	app.stage.command("gallery")
+	await settle(18)
+	await snap("nova")
+	for card in app.stage.collection.cards:
+		assert(card.actor<Art.TOTAL)
+	app.stage.command("close")
+	await stop()
+	Paths.cleanup(folder)
+	print("PASS theme selector, gallery, 16 comparisons, all four reveals, winner wall and return to NOVA")
+	print("NOVA_TEST_DONE fanren")
+	quit()

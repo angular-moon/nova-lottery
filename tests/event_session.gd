@@ -33,7 +33,7 @@ func _initialize():
 	assert(not DirAccess.dir_exists_absolute(path))
 	disk = SimulatedDisk.new(path)
 	var ok := _configuration() and _practice() and _quota_scopes() and _order_risk() and _rounds() and _repeat_prizes() \
-		and _incremental_rounds() and _custom_prizes() and _motion_settings() and _failures() and _void_timing() and _invalid_events()
+		and _incremental_rounds() and _custom_prizes() and _role_themes() and _motion_settings() and _failures() and _void_timing() and _invalid_events()
 	Paths.cleanup(path)
 	if ok:
 		print("PASS event_session")
@@ -446,6 +446,7 @@ func _custom_prizes() -> bool:
 	var legacy:=s.data.duplicate(true)
 	legacy.erase("brand")
 	legacy.erase("default_motion")
+	legacy.erase("role_theme")
 	legacy.prizes=Session.defaults()
 	for spec in legacy.prizes:
 		spec.erase("tier")
@@ -454,7 +455,42 @@ func _custom_prizes() -> bool:
 	assert(disk.save(legacy).is_empty() and s.restore(legacy.key).is_empty())
 	assert(s.data.brand==Session.Brand.defaults() and s.pool.tiers==[0,1,2,3] and s.pool.remaining.size()==20)
 	assert(s.data.default_motion==Motion.ORBIT and s.motion_for(s.pool.prize)==Motion.ORBIT)
+	assert(s.data.role_theme==Portraits.NOVA)
 	print("PASS custom prizes, team scopes, shared effects, branding, legacy and out-of-scope replay")
+	return true
+
+func _role_themes() -> bool:
+	var original:=_people(16)
+	var people:=Portraits.for_theme(original,Portraits.FANREN)
+	var copy:=Portraits.for_theme(people,Portraits.NOVA)
+	for i in people.size():
+		assert(people[i].actor==Portraits.choose(people[i].code,people[i].sex,Portraits.FANREN))
+		assert(people[i].actor>=Portraits.TOTAL and Portraits.gender(people[i].actor)==people[i].sex)
+		assert(copy[i].actor==original[i].actor and original[i].actor==i)
+	assert(Portraits.for_theme(copy,Portraits.FANREN)==people)
+	var s:=Session.new(disk)
+	var prizes:=Session.defaults(people.size())
+	assert(s.create("混合错误",people,prizes,true))
+	assert(s.create("人界",people,prizes,false,Session.Brand.defaults(),Motion.HELIX,Portraits.FANREN)=="")
+	assert(s.draw()=="" and s.current.size()==4)
+	var snapshots:=_view(s)
+	var replay:=Session.new(disk)
+	assert(replay.restore(s.data.key)=="")
+	assert(replay.data.role_theme==Portraits.FANREN)
+	assert(replay.data.pending and replay.current==snapshots.current)
+	assert(replay.pool.remaining==snapshots.remaining and replay.pool.records==snapshots.records)
+	assert(replay.acknowledge()=="")
+	assert(replay.cancel_award(0,"补抽测试")=="")
+	assert(replay.data.role_theme==Portraits.FANREN and replay.pool.records.size()==3)
+	var broken:=replay.data.duplicate(true)
+	broken.people[0].other_actor=Portraits.TOTAL
+	assert(disk.save(broken)=="" and replay.restore(broken.key))
+	var invalid:=s.data.duplicate(true)
+	invalid.key=""
+	invalid.revision=0
+	invalid.role_theme="unknown"
+	assert(disk.save(invalid)=="" and replay.restore(invalid.key))
+	print("PASS isolated theme assignments, pending replay, voids and save validation")
 	return true
 
 func _motion_settings() -> bool:

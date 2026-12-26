@@ -62,6 +62,8 @@ async function main() {
     console.log(engine,browser.version(),profile.viewport);
     await page.goto(url);
     await page.locator('#desk').waitFor({timeout:35000});
+    const fanren = process.env.NOVA_TEST_THEME === 'fanren';
+    if (fanren) await page.locator('#roleTheme').selectOption('fanren');
     await snap('home');
     console.log('boot',await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio,canvas.width,canvas.height]));
     if(practice) {
@@ -170,6 +172,7 @@ async function main() {
     await snap('summary');
     const confirmed=await csv(false);
     assert.equal(locked,confirmed);
+    if (fanren) for (const row of locked.trimEnd().split('\n').slice(1)) assert.match(row.split(',')[8], /^(49|5[012])$/);
     for (const name of winners) assert.ok(locked.includes(name) && confirmed.includes(name));
     await btn('void').first().tap();
     await page.locator('[name=reason]').fill('未到场');
@@ -194,6 +197,8 @@ async function main() {
     await phase('idle');
     await tap('exit');
     await tap('copy');
+    await page.locator('#roleTheme').waitFor();
+    assert.equal(await page.locator('#roleTheme').inputValue(), fanren ? 'fanren' : 'nova');
     await tap('history');
     await tap('delete',0);
     await submit();

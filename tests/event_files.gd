@@ -8,7 +8,7 @@ var xlsx := base + "roster.xlsx"
 var results := base + "records.csv"
 
 func _initialize():
-	var ok := check_csv() and check_workbook() and check_results() and check_exported_ids()
+	var ok := check_csv() and check_cast() and check_workbook() and check_results() and check_exported_ids()
 	for path in [csv, xlsx, results]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	if ok:
@@ -21,6 +21,32 @@ func write_csv(text:String) -> Dictionary:
 	file.store_string(text)
 	file.close()
 	return Files.read_roster(csv)
+
+func check_cast() -> bool:
+	const Art=Files.Portraits
+	assert(Files.write_template(csv,Art.FANREN)=="")
+	assert(Files.read_roster(csv).issue)
+	var themed:=Files.read_roster(csv,Art.FANREN)
+	assert(themed.issue=="" and themed.people.size()==4)
+	for i in 4:
+		assert(themed.people[i].actor==Art.TOTAL+i)
+	var rows:=[]
+	for i in 4:
+		rows.append({"id":i,"rank":0,"round":1,"at":"12:00"})
+	assert(Files.write_results(results,{"title":"人界","people":themed.people,"prizes":[{"name":"金奖","gift":""}],"records":rows})=="")
+	var file:=FileAccess.open(results,FileAccess.READ)
+	file.get_csv_line()
+	for i in 4:
+		assert(file.get_csv_line()[8]==str(49+i))
+	for row in ["1,甲,,53","2,乙,男,50","3,丙,女,49"]:
+		write_csv("工号,姓名,性别,角色编号\n"+row)
+		assert(Files.read_roster(csv,Art.FANREN).issue)
+	assert(Files.write_template(csv)=="")
+	var converted:=Files.read_roster(csv,Art.FANREN)
+	assert(converted.issue=="" and converted.people[0].actor==Art.TOTAL)
+	var original:=Art.for_theme(converted.people,Art.NOVA)
+	assert(original[0].actor==0 and original[1].actor==4)
+	return true
 
 func check_csv() -> bool:
 	assert(Files.write_template(csv) == "")

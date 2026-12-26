@@ -53,7 +53,7 @@ func _file(msg:Dictionary,args:Array) -> Dictionary:
 	out.close()
 	var issue:=""
 	if msg.action=="import":
-		var result:=Files.read_roster(path_)
+		var result:=Files.read_roster(path_,msg.get("roleTheme","nova"))
 		issue=result.issue
 		if not issue:
 			people=result.people
@@ -72,9 +72,9 @@ func _file(msg:Dictionary,args:Array) -> Dictionary:
 		return {"people":people,"defaults":Session.defaults(people.size())}
 	return {"logo":_logo(brand)}
 
-func _csv(template:bool) -> Dictionary:
+func _csv(template:bool,role_theme:="nova") -> Dictionary:
 	var path_:="/tmp/NOVA.csv"
-	var issue:=Files.write_template(path_) if template else Files.write_results(path_,session.data)
+	var issue:=Files.write_template(path_,role_theme) if template else Files.write_results(path_,session.data)
 	if issue:
 		return _error(issue)
 	var csv:=FileAccess.get_file_as_bytes(path_)
@@ -97,7 +97,7 @@ func _dispatch(msg:Dictionary,args:Array) -> Dictionary:
 		waiting=""
 		return _after(next)
 	match action:
-		"template": return _csv(true)
+		"template": return _csv(true,msg.get("roleTheme","nova"))
 		"import","logo","track": return _file(msg,args)
 		"clear_logo":
 			brand.logo=PackedByteArray()
@@ -126,7 +126,9 @@ func _dispatch(msg:Dictionary,args:Array) -> Dictionary:
 			brand.name=msg.brand
 			brand.message=msg.message
 			var draft:=Session.new(store)
-			var issue:=draft.create(msg.title,roster,msg.prizes,msg.practice,brand,int(msg.motion))
+			var role_theme:String=msg.get("roleTheme","nova")
+			roster=Session.Portraits.for_theme(roster,role_theme)
+			var issue:=draft.create(msg.title,roster,msg.prizes,msg.practice,brand,int(msg.motion),role_theme)
 			if issue:
 				return _error(issue)
 			session=draft
@@ -144,7 +146,7 @@ func _dispatch(msg:Dictionary,args:Array) -> Dictionary:
 			people=session.data.people.duplicate(true)
 			brand=session.data.brand.duplicate(true)
 			return {"people":people,"prizes":session.data.prizes,"title":session.data.title,
-				"brand":brand.name,"message":brand.message,"logo":_logo(brand),"motion":session.data.default_motion}
+				"brand":brand.name,"message":brand.message,"logo":_logo(brand),"motion":session.data.default_motion,"roleTheme":session.data.role_theme}
 		"void":
 			var issue:=session.cancel_award(int(msg.index),msg.reason)
 			if issue:
