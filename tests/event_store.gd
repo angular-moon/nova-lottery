@@ -58,6 +58,8 @@ func _race_child(token: String, key: String, side: String):
 	assert(side in ["a", "b"])
 	var store := Racer.new(Paths.temp("store-test", token))
 	store.side = side
+	# The parent owns this staging area, but is not a child of this process.
+	assert(store.delete_event(key, Store.DISCARD_PENDING))
 	var event: Dictionary = store.load_event(key).event
 	assert(event.revision == 3)
 	event.title = side
@@ -68,6 +70,8 @@ func _race_child(token: String, key: String, side: String):
 	quit()
 
 func _race(root_dir: String, token: String, key: String) -> bool:
+	var parent_copy := root_dir.path_join(".pending-%s-%d-%s" % [key, OS.get_process_id(), key])
+	assert(DirAccess.make_dir_absolute(parent_copy) == OK)
 	var processes := []
 	for side in ["a", "b"]:
 		var args := PackedStringArray(["--headless", "--path", ProjectSettings.globalize_path("res://"),
@@ -80,6 +84,7 @@ func _race(root_dir: String, token: String, key: String) -> bool:
 	for pid in processes:
 		while OS.is_process_running(pid) and Time.get_ticks_msec() - start < 17000:
 			OS.delay_msec(15)
+	assert(DirAccess.remove_absolute(parent_copy) == OK, "A child removed its live parent's staging area")
 	var winners := []
 	for side in ["a", "b"]:
 		var value := FileAccess.get_file_as_string(root_dir.path_join(side + ".done"))
@@ -89,7 +94,7 @@ func _race(root_dir: String, token: String, key: String) -> bool:
 	assert(winners.size() == 1)
 	var persisted: Dictionary = Store.new(root_dir).load_event(key).event
 	assert(persisted.revision == 4 and persisted.title == winners[0])
-	print("PASS two separate processes, one committed revision")
+	print("PASS live parent protected, two separate processes, one committed revision")
 	return true
 
 func _test(path: String, token: String) -> bool:

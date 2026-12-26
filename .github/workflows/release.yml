@@ -1,13 +1,9 @@
 name: NOVA CI and release
 
 on:
-  pull_request:
   push:
-    branches: [main]
     tags: ['**']
   workflow_dispatch:
-  schedule:
-    - cron: '17 4 * * 1'
 
 permissions:
   contents: read
@@ -18,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'push' || github.ref_type != 'tag' || (github.event.created && !github.event.deleted)
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted)
     name: Check ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -76,15 +72,19 @@ jobs:
             const hash = require("node:crypto").createHash("sha256").update(zip).digest("hex");
             if (hash !== process.env.EDITOR_SHA256) throw new Error("Godot archive SHA-256 mismatch");
           '
-          unzip -q .tmp/godot.zip -d .tmp/godot
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            "$PROGRAMFILES/7-Zip/7z.exe" x -y -o.tmp/godot .tmp/godot.zip
+          else
+            unzip -q .tmp/godot.zip -d .tmp/godot
+          fi
           "$GODOT_CONSOLE" --version
 
       - name: Run headless Godot tests
-        if: matrix.target != 'linux' || (github.event_name != 'schedule' && github.event_name != 'workflow_dispatch')
+        if: matrix.target != 'linux'
         run: node nova.js test
 
       - name: Run headless and window tests with a virtual display
-        if: matrix.target == 'linux' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: matrix.target == 'linux'
         shell: bash
         run: |
           sudo apt-get update
@@ -100,8 +100,7 @@ jobs:
           node nova.js build web --fetch-template
           node nova.js build mobile
           for edition in NOVA-Web NOVA-Mobile; do
-            unzip -tq "build/$edition.zip"
-            unzip -q "build/$edition.zip" -d .tmp/browser-packages
+            "$PROGRAMFILES/7-Zip/7z.exe" x -y -o.tmp/browser-packages "build/$edition.zip"
           done
 
       - name: Test the packaged sites in Chrome and touch-enabled Chrome and WebKit
@@ -118,11 +117,6 @@ jobs:
       - name: Export and smoke-test the native application
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: node nova.js build ${{ matrix.target }} --fetch-template
-
-      - name: Check ZIP integrity
-        if: github.event_name == 'push' && github.ref_type == 'tag'
-        shell: bash
-        run: unzip -tq "build/${{ matrix.zip }}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -174,6 +168,7 @@ jobs:
           for i in "${!files[@]}"; do
             file="${files[$i]}"
             test -s "$file"
+            unzip -tq "$file"
             unzip -p "$file" "${file%.zip}/BUILD.json" | jq -e \
               --arg tag "$GITHUB_REF_NAME" --arg commit "$commit" --arg target "${targets[$i]}" \
               '.target == $target and .tag == $tag and .commit == $commit and .dirty == false and .saveFormat > 0' > /dev/null

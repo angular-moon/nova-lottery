@@ -127,7 +127,41 @@ func _staging(name: String) -> Dictionary:
 	var pid := parts[2].to_int()
 	if pid < 1 or pid > 2147483647 or str(pid) != parts[2]:
 		return {}
-	return {"key":parts[1], "nonce":parts[3], "active":pid == OS.get_process_id() or OS.is_process_running(pid)}
+	return {"key":parts[1], "nonce":parts[3], "pid":pid}
+
+# OS.is_process_running only supports children launched by this process.
+# A writer can be an independent instance. Keep its files if we cannot
+# establish that the system process list is available and includes us.
+func _writer_active(pid: int, scan: Dictionary) -> bool:
+	var own := OS.get_process_id()
+	if pid == own:
+		return true
+	if OS.get_name() == "Linux":
+		return not DirAccess.dir_exists_absolute("/proc/%d" % own) or DirAccess.dir_exists_absolute("/proc/%d" % pid)
+	# Take at most one snapshot per directory scan. Deletion gets a fresh one.
+	if not scan.has("pids"):
+		scan.pids = _process_ids()
+	return not scan.pids.has(own) or scan.pids.has(pid)
+
+func _process_ids() -> Dictionary:
+	var output := []
+	var windows := OS.get_name() == "Windows"
+	if windows:
+		var tasklist := OS.get_environment("SystemRoot").path_join("System32/tasklist.exe")
+		if not tasklist.is_absolute_path() or OS.execute(tasklist, ["/FO", "CSV", "/NH"], output) != 0:
+			return {}
+	elif OS.get_name() == "macOS":
+		if OS.execute("/bin/ps", ["-ax", "-o", "pid="], output) != 0:
+			return {}
+	else:
+		return {}
+	var pids := {}
+	for line in "".join(output).strip_edges().split("\n", false):
+		var value := line.get_slice('","', 1) if windows else line.strip_edges()
+		if not value.is_valid_int():
+			return {}
+		pids[value.to_int()] = true
+	return pids
 
 func _cleanup_row(key: String, action: int, title: String, issue: String) -> Dictionary:
 	return {"key":key, "title":title, "revision":action, "updated":"", "stamp":0,
@@ -141,6 +175,7 @@ func list_events() -> Array:
 			summaries.append({"key": "", "title": "活动目录不可用", "revision": 0, "updated": "", "issue": "请检查活动目录的读写权限"})
 		return summaries
 	directory.include_hidden = true
+	var scan := {}
 	for name in directory.get_directories():
 		if name.begins_with(".pending-") or name.begins_with(".deleting-"):
 			var key := name.trim_prefix(".deleting-")
@@ -150,7 +185,7 @@ func list_events() -> Array:
 			if _valid_key(key):
 				summaries.append(_cleanup_row(key, RETRY_DELETE, "待清理活动 · " + key.left(8), CLEANUP_PENDING))
 			elif stage:
-				if not stage.active:
+				if not _writer_active(stage.pid, scan):
 					summaries.append(_cleanup_row(stage.nonce, DISCARD_PENDING, "未提交副本 · " + stage.key.left(8), "可能包含名单，请核对存档并备份后清理"))
 			elif _valid_key(name.trim_prefix(".pending-")) or name.begins_with(".deleting-"):
 				# A legacy write or an interrupted delete check has no safe retry.
@@ -173,9 +208,10 @@ func list_events() -> Array:
 	return summaries
 
 func _discard_copy(root: DirAccess, nonce: String) -> String:
+	var scan := {}
 	for name in root.get_directories():
 		var stage := _staging(name)
-		if stage and stage.nonce == nonce and not stage.active:
+		if stage and stage.nonce == nonce and not _writer_active(stage.pid, scan):
 			var targets := PackedStringArray()
 			var issue := _targets(name, targets)
 			if issue:
@@ -184,10 +220,11 @@ func _discard_copy(root: DirAccess, nonce: String) -> String:
 	return "副本已清理或仍在使用"
 
 func _staging_targets(root: DirAccess, key: String, targets: PackedStringArray) -> String:
+	var scan := {}
 	for name in root.get_directories():
 		var stage := _staging(name)
 		if stage and stage.key == key:
-			if stage.active:
+			if _writer_active(stage.pid, scan):
 				return "活动仍在写入，请稍后重试"
 			var issue := _targets(name, targets)
 			if issue:

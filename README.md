@@ -49,7 +49,9 @@ CLI 会搜索 PATH 和项目根目录，也会检查 Windows 的 WinGet 安装�
 
 ## 持续集成与自动发布
 
-提交 PR 或推送到 `main` 时，[工作流](.github/workflows/release.yml) 在三个桌面系统运行检查，并在 Windows 上构建、解压和测试两个网页版。推送新标签还会生成三个桌面包，验证抽奖、恢复和导出。全部通过后才创建 GitHub Release，附上五个 ZIP 和 `SHA256SUMS.txt`。详见[发布步骤和失败处理](docs/build.md#github-release)。
+手动运行[工作流](.github/workflows/release.yml)或推送新标签时，GitHub Actions 会在三个桌面系统上运行检查。Linux 使用虚拟显示器执行窗口测试，Windows 还会构建、解压和测试两个网页版。普通分支推送和 PR 不触发检查，也没有定时任务。
+
+只有推送新标签才会打包三个桌面版本，验证抽奖、恢复和导出。全部通过后，工作流会创建 GitHub Release，附上五个 ZIP 和 `SHA256SUMS.txt`。详见[手动检查、发布步骤和失败处理](docs/build.md#github-release)。
 
 ## 项目文件
 
