@@ -1,0 +1,60 @@
+extends RefCounted
+
+const SERIES := ["星舰领航","星域骑士","天穹神话"]
+const FILES := ["navigators","knights","myths"]
+const TOTAL := 48
+# Cell bounds in the source sheet and face centres inside individual cells.
+const DIVIDERS := {2: .487}
+const CENTRES := [
+	[Vector2(.568,.321),Vector2(.625,.335),Vector2(.555,.349),Vector2(.504,.378)],
+	[Vector2(.505,.31),Vector2(.546,.316),Vector2(.575,.319),Vector2(.495,.313)],
+	[Vector2(.591,.35),Vector2(.476,.32),Vector2(.57,.357),Vector2(.471,.341)],
+	[Vector2(.55,.46),Vector2(.53,.48),Vector2(.54,.46),Vector2(.55,.48)],
+	[Vector2(.52,.25),Vector2(.46,.19),Vector2(.50,.24),Vector2(.54,.20)],
+	[Vector2(.55,.31),Vector2(.47,.27),Vector2(.57,.33),Vector2(.50,.28)],
+	[Vector2(.54,.40),Vector2(.52,.43),Vector2(.52,.32),Vector2(.53,.38)],
+	[Vector2(.64,.27),Vector2(.54,.24),Vector2(.51,.23),Vector2(.49,.23)],
+	[Vector2(.54,.36),Vector2(.51,.33),Vector2(.58,.35),Vector2(.56,.32)],
+	[Vector2(.53,.40),Vector2(.54,.43),Vector2(.44,.38),Vector2(.55,.40)],
+	[Vector2(.58,.25),Vector2(.56,.21),Vector2(.57,.30),Vector2(.50,.22)],
+	[Vector2(.55,.36),Vector2(.60,.31),Vector2(.59,.35),Vector2(.54,.34)]
+]
+var sheets: Array[Texture2D] = []
+
+func load_art():
+	for i in TOTAL/4:
+		var suffix := "" if i<3 else "_%d"%(1+i/3)
+		var path := "res://art/%s%s.png"%[FILES[i%3],suffix]
+		if ResourceLoader.exists(path):
+			sheets.append(load(path))
+		else:
+			var img := Image.load_from_file(path)
+			img.generate_mipmaps()
+			sheets.append(ImageTexture.create_from_image(img))
+
+static func bounds(actor:int) -> Rect2:
+	var split:float = DIVIDERS.get(actor/4,.5)
+	var x0 := 0. if actor%2==0 else split
+	var x1 := split if actor%2==0 else 1.
+	return Rect2(x0,(actor%4)/2*.5,x1-x0,.5)
+
+static func face(actor:int) -> Rect2:
+	var rect := bounds(actor)
+	var centre := Vector2(.5,.335)
+	if actor/4<CENTRES.size():
+		centre = CENTRES[actor/4][actor%4]
+	var half := Vector2(.353,.2824)
+	centre = centre.clamp(half+.013*Vector2.ONE,Vector2.ONE*.987-half)
+	return Rect2(rect.position+rect.size*(centre-half),rect.size*half*2.)
+
+static func gender(actor:int) -> String:
+	var masculine := (actor%2==0) == ((actor/4)%3==0)
+	return "男" if masculine else "女"
+
+static func choose(code:String, sex:String) -> int:
+	var options := []
+	for actor in TOTAL:
+		if sex.is_empty() or gender(actor)==sex:
+			options.append(actor)
+	var key:=code.hash()
+	return options[absi(key^(key>>5)^(key>>11))%options.size()]

@@ -1,0 +1,33 @@
+extends Node2D
+
+const CELL = Vector2(128,164)
+const PALETTE = ["45baff","926dff","57e2da","ffab48","f773b7","647eff","f88657","94e369"]
+var people: Array
+var font: Font
+var library
+var disc := PackedVector2Array()
+var crops: Array[PackedVector2Array] = []
+
+func _ready():
+	for j in 48:
+		disc.append(Vector2(64,65)+Vector2.from_angle(TAU*j/48.)*46.)
+	for actor in library.TOTAL:
+		var area:Rect2 = library.face(actor)
+		var uv := PackedVector2Array()
+		for j in 48:
+			uv.append(area.get_center()+Vector2.from_angle(TAU*j/48.)*area.size*.5)
+		crops.append(uv)
+
+func _draw():
+	for i in people.size():
+		draw_set_transform(Vector2(i%32,i/32)*CELL)
+		var actor:int=people[i].actor
+		var accent := Color(PALETTE[actor%8])
+		draw_rect(Rect2(Vector2.ZERO,CELL),Color("09122b"))
+		draw_circle(Vector2(64,65),48,accent*Color(.23,.23,.3))
+		draw_colored_polygon(disc,Color.WHITE,crops[actor],library.sheets[actor/4])
+		draw_arc(Vector2(64,65),48,0,TAU,64,Color(accent,.77),1.6,true)
+		draw_rect(Rect2(52,5,24,2),accent)
+		var size:=mini(21,119/maxi(1,people[i].title.length()))
+		draw_string(font,Vector2(0,137),people[i].title,HORIZONTAL_ALIGNMENT_CENTER,128,size,Color.WHITE)
+		draw_string(font,Vector2(0,155),"N° "+people[i].code,HORIZONTAL_ALIGNMENT_CENTER,122,12,Color("9eace6"))
