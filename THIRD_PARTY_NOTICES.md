@@ -4,5 +4,5 @@ NOVA 使用 Godot Engine。发行包中的 `GODOT_NOTICES.txt` 由构建使用�
 
 - 引擎许可见 <https://godotengine.org/license/>。
 - 项目许可见 [LICENSE](LICENSE)，媒体清单见 [ASSET_LICENSES.md](ASSET_LICENSES.md)。
-- 界面使用操作系统提供的字体。发行包不包含系统字体文件。
-- 源码开发和打包使用 Node.js 的内置模块，现场版无需 Node.js。
+- 桌面版使用系统字体。PC 和手机网页版内嵌 Noto Sans SC，随包提供 `NotoSansSC-OFL.txt` 和字体版权声明。
+- 源码开发和打包使用 Node.js 的内置模块，桌面版直接运行无需 Node.js。网页版附带的静态服务器使用 Node.js，访问页面的设备只需浏览器。自动化浏览器测试另用 Playwright Core。

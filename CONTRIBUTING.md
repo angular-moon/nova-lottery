@@ -4,7 +4,7 @@
 
 ## 在本机运行
 
-使用 Godot 4.8 stable 和 Node.js 20 或更高版本。项目使用 Node.js 内置模块，无需安装 npm 依赖。在仓库根目录运行以下命令。
+使用 Godot 4.8 stable 和 Node.js 20 或更高版本。常规运行和打包使用 Node.js 内置模块，只有浏览器自动化测试需要另装依赖。在仓库根目录运行以下命令。
 
 ```sh
 node nova.js check
@@ -21,12 +21,14 @@ node nova.js dev
 | --- | --- |
 | 所有改动 | `node tools/check-project.js`，离线检查本地文档链接、内置素材及其清单覆盖和行尾空白 |
 | 名单、抽取、存档、音乐、二维码或遥控服务 | `node nova.js test` |
-| 控制台、舞台、投影、渲染或手机交互 | `node nova.js test --with-display`，包含无界面测试，会打开窗口 |
+| 桌面控制台、舞台、投影、渲染或手机遥控 | `node nova.js test --with-display`，包含无界面测试，会打开窗口 |
+| PC 网页版或手机独立版 | 先按[浏览器回归测试](docs/build.md#浏览器回归测试)准备 Chrome、Playwright Core 和 WebKit。执行 `node nova.js build web` 与 `node nova.js test web`，手机版将 `web` 换为 `mobile` |
+| 共享构建和发布流程 | `node nova.js build all` 后执行 `node nova.js test all --with-display`，首次构建可加 `--fetch-template` |
 | 启动器、构建和开发工具 | `node --test tests/build.test.js tests/dev.test.js` |
 
 - **抽奖和存档**　保持彩排与正式记录隔离。覆盖旧存档加载、保存失败和锁定后重启重播，核对人选和顺序。测试数据请使用 [tests/paths.gd](tests/paths.gd) 分配临时位置，避免读写用户活动目录。
 - **操作和演出**　核对键盘、电脑与手机在同一阶段允许的动作。投影改动需说明断开、重连或本屏接管的验证结果。单项测试和截图方式见[复验说明](docs/README.md#复验)。
-- **打包**　参阅[构建说明](docs/build.md)。构建成功后会替换已有发行目录与 ZIP，请先移走需要保留的产物。
+- **打包**　参阅[构建说明](docs/build.md)。只替换所选目标的发行目录和 ZIP。请保留单目标互不影响、联合发布失败回滚和缓存复用的测试。两个网页版需核对包内说明、字体许可和启动脚本，并注明使用的浏览器及是否真机测试。
 
 ## 提交前
 

@@ -10,7 +10,7 @@ const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=
   txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8' };
 
 function serve(port = 8765) {
-  if (!fs.existsSync(path.join(site, 'index.html'))) throw Error('Run node tools/web/build.js first.');
+  if (!fs.existsSync(path.join(site, 'index.html'))) throw Error('Run node nova.js build web first.');
   const server = http.createServer((req, res) => {
     const url = req.url.split('?')[0];
     const name = url === '/' ? 'index.html' : url.slice(1);
@@ -36,6 +36,7 @@ function serve(port = 8765) {
   });
 }
 if (require.main === module) {
+  if (process.platform === 'win32' && process.cwd() === site) process.chdir(path.dirname(site));
   serve().on('error', err => {
     if (err.code !== 'EADDRINUSE') throw err;
     console.error('Port 8765 is in use. Check the existing NOVA Web window at http://127.0.0.1:8765/');

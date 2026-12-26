@@ -20,20 +20,22 @@
 
 ## 从源码构建和测试
 
-在项目根目录使用 Godot 4.8 stable 和 Node.js 20 或更新版本。首次加上 `--fetch-template` 会下载并校验单线程 Web 模板和中文字体，后续可省略。导出只写入 `build/NOVA-Mobile` 及构建缓存，手机资源缩放在临时工程中进行。
+在项目根目录使用 Godot 4.8 stable 和 Node.js 20 或更新版本。首次加上 `--fetch-template` 会下载并校验单线程 Web 模板和中文字体，后续可省略。构建生成 `build/NOVA-Mobile/` 和 `build/NOVA-Mobile.zip`，手机资源缩放在临时工程中进行。
 
 ```sh
-node tools/mobile/build.js --fetch-template
-node tools/mobile/serve.cjs --addresses
+node nova.js build mobile --fetch-template
+node nova.js serve mobile --addresses
+node nova.js serve mobile --host 192.168.1.20
 ```
+
+请将示例地址换为电脑连接手机网络的私有 IPv4。只在电脑预览时运行 `node nova.js serve mobile`。
 
 触控回归测试需要可用的 Chrome、Playwright Core 和对应版本的 WebKit。测试使用独立浏览器上下文和虚构数据，截图位于 `.tmp/mobile-test`。可通过 `NOVA_TEST_XLSX` 指定含 24 人的测试表，通过 `NOVA_TEST_URL` 指定本机预览地址。模拟测试不能代替真机验收。
 
 ```sh
-node tools/mobile/smoke.js chrome
-node tools/mobile/smoke.js webkit
-node tools/mobile/smoke.js chrome --practice
-node tools/mobile/smoke.js webkit --practice
+npm install --prefix .tmp/web-pc --no-audit --no-fund --ignore-scripts playwright-core@1.66.1
+node .tmp/web-pc/node_modules/playwright-core/cli.js install webkit
+node nova.js test mobile
 ```
 
-本包供本地测试。内置音乐和音效的再分发授权尚待确认，见 [素材说明](ASSET_LICENSES.md)。中文字体使用 Noto Sans SC，见 [OFL 许可](NotoSansSC-OFL.txt)。
+本包供本地测试。内置音乐和音效的再分发授权尚待确认，见 [素材说明](../../ASSET_LICENSES.md)。中文字体使用 Noto Sans SC，见包内的 OFL 许可文件 `NotoSansSC-OFL.txt`。

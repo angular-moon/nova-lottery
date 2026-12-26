@@ -14,23 +14,23 @@
 - 使用普通窗口并允许网站存储。一次只打开一个标签页。开奖期间将页面保持在前台，避免立即关闭或强制刷新。浏览器异步写入，异常断电或关闭可能丢失最近的操作。清除网站数据可能删除全部活动。
 - 若中断，重新打开同一网址，先核对「历史活动」。有待揭晓轮次时可重播已锁定的原结果。CSV 是明细表，无法替代可恢复的活动存档。
 - Web 版可切换单屏互动、单屏纯净和画质。需要独立观众窗口、局域网手机遥控或直接管理存档目录时请使用桌面版。
-- 本包供本地测试。内置音乐、音效的再分发授权见 [素材说明](ASSET_LICENSES.md)。字体为 Noto Sans SC，附带 [OFL 许可](NotoSansSC-OFL.txt)。
+- 本包供本地测试。内置音乐、音效的再分发授权见 [素材说明](../../ASSET_LICENSES.md)。字体为 Noto Sans SC，附带 OFL 许可文件 `NotoSansSC-OFL.txt`。
 
 ## 从源码重新导出
 
 在项目根目录运行以下命令，需要官方 Godot 4.8 stable 和 Node.js 20 或以上版本。
 
 ```sh
-node tools/web/build.js --fetch-template
-node tools/web/serve.js
+node nova.js build web --fetch-template
+node nova.js serve web
 ```
 
-首次构建会下载并校验单线程 Web 模板、中文字体和许可，后续可离线运行 `node tools/web/build.js`。导出目录为 `build/NOVA-Web`。构建仅在临时工程中选择 Compatibility 渲染器并加载 Web 脚本，桌面导出仍然走原有命令。
+首次构建会下载并校验单线程 Web 模板、中文字体和许可，后续可离线运行 `node nova.js build web`。生成 `build/NOVA-Web/` 和 `build/NOVA-Web.zip`。构建仅在临时工程中选择 Compatibility 渲染器并加载 Web 脚本，桌面导出仍然走原有命令。
 
 可选的端到端测试使用独立浏览器配置和虚拟名单。截图及 CSV 保存在 `.tmp/web-pc` 下。
 
 ```sh
-npm install --prefix .tmp/web-pc --no-audit --no-fund --ignore-scripts playwright-core
-node tools/web/smoke.js chrome
+npm install --prefix .tmp/web-pc --no-audit --no-fund --ignore-scripts playwright-core@1.66.1
+node nova.js test web
 node tools/web/smoke.js msedge
 ```

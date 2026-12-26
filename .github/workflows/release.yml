@@ -21,7 +21,7 @@ jobs:
     if: github.event_name != 'push' || github.ref_type != 'tag' || (github.event.created && !github.event.deleted)
     name: Check ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -91,6 +91,30 @@ jobs:
           sudo apt-get install -y xvfb xauth mesa-vulkan-drivers
           xvfb-run -a -s '-screen 0 1920x1080x24' node nova.js test --with-display
 
+      # Build the portable browser editions once, using the Windows Chrome and
+      # WebKit test environment. Exercise the actual archives before uploading.
+      - name: Build and unpack both browser editions
+        if: matrix.target == 'windows'
+        shell: bash
+        run: |
+          node nova.js build web --fetch-template
+          node nova.js build mobile
+          for edition in NOVA-Web NOVA-Mobile; do
+            unzip -tq "build/$edition.zip"
+            unzip -q "build/$edition.zip" -d .tmp/browser-packages
+          done
+
+      - name: Test the packaged sites in Chrome and touch-enabled Chrome and WebKit
+        if: matrix.target == 'windows'
+        shell: bash
+        env:
+          NOVA_TEST_BUILD: .tmp/browser-packages
+        run: |
+          npm install --prefix .tmp/web-pc --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+          node .tmp/web-pc/node_modules/playwright-core/cli.js install webkit
+          node nova.js test web
+          node nova.js test mobile
+
       - name: Export and smoke-test the native application
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: node nova.js build ${{ matrix.target }} --fetch-template
@@ -105,6 +129,18 @@ jobs:
         with:
           name: nova-${{ matrix.target }}
           path: build/${{ matrix.zip }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload the two tested browser ZIPs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.target == 'windows' && github.event_name == 'push' && github.ref_type == 'tag'
+        with:
+          name: nova-browsers
+          path: |
+            build/NOVA-Web.zip
+            build/NOVA-Mobile.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -124,21 +160,23 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Publish all three ZIPs and their checksums
+      - name: Publish all five ZIPs and their checksums
         shell: bash
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=(NOVA-Windows-x64.zip NOVA-Linux-x64.zip NOVA-macOS-Universal.zip)
+          files=(NOVA-Windows-x64.zip NOVA-Linux-x64.zip NOVA-macOS-Universal.zip NOVA-Web.zip NOVA-Mobile.zip)
+          targets=(windows linux macos web mobile)
           commit=$(gh api --method GET "repos/$GITHUB_REPOSITORY/commits" \
             -f sha="$GITHUB_REF" -F per_page=1 --jq '.[0].sha')
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
-          for file in "${files[@]}"; do
+          for i in "${!files[@]}"; do
+            file="${files[$i]}"
             test -s "$file"
             unzip -p "$file" "${file%.zip}/BUILD.json" | jq -e \
-              --arg tag "$GITHUB_REF_NAME" --arg commit "$commit" \
-              '.tag == $tag and .commit == $commit and .dirty == false' > /dev/null
+              --arg tag "$GITHUB_REF_NAME" --arg commit "$commit" --arg target "${targets[$i]}" \
+              '.target == $target and .tag == $tag and .commit == $commit and .dirty == false and .saveFormat > 0' > /dev/null
           done
           sha256sum "${files[@]}" > SHA256SUMS.txt
           gh release create --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \

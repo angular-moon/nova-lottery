@@ -5,7 +5,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
-const { serve } = require('./serve.cjs');
 const root = path.resolve(__dirname, '../..');
 const scratch = path.join(root, '.tmp', 'mobile-test');
 const local = path.join(scratch, 'browsers');
@@ -20,7 +19,8 @@ const dir = path.join(scratch,engine);
 fs.mkdirSync(dir,{recursive:true});
 
 async function main() {
-  const server = process.env.NOVA_TEST_URL ? null : serve(0);
+  const output = process.env.NOVA_TEST_BUILD || path.join(root,'build');
+  const server = process.env.NOVA_TEST_URL ? null : require(path.resolve(output,'NOVA-Mobile','serve.cjs')).serve(0);
   if (server) await once(server,'listening');
   const url = process.env.NOVA_TEST_URL || 'http://127.0.0.1:'+server.address().port+'/';
   let browser, page;

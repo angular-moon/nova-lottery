@@ -11,11 +11,15 @@ const { selectTargets, canRun, prepareOutput, publishReleases } = require('../to
 const { templateDirectory, downloadArchive } = require('../tools/templates');
 const { runGodot } = require('../tools/godot');
 const { buildInfo } = require('../tools/release');
+const { parseCommand } = require('../nova');
+const { verify } = require('../tools/web/build');
 
 test('the build host selects the default but never limits the export targets', () => {
-  const targets = ['windows', 'linux', 'macos'];
+  const desktop = ['windows', 'linux', 'macos'];
+  const targets = [...desktop, 'web', 'mobile'];
   for (const [host, local] of Object.entries({ win32: 'windows', linux: 'linux', darwin: 'macos' })) {
     assert.deepEqual(selectTargets(undefined, host), [local]);
+    assert.deepEqual(selectTargets('desktop', host), desktop);
     assert.deepEqual(selectTargets('all', host), targets);
     for (const target of targets) {
       assert.deepEqual(selectTargets(target, host), [target]);
@@ -25,6 +29,28 @@ test('the build host selects the default but never limits the export targets', (
   }
   assert.deepEqual(selectTargets('macOS'), ['macos']);
   assert.throws(() => selectTargets('android'), /build target/);
+});
+
+test('browser commands work without starting the desktop editor', () => {
+  assert.deepEqual(parseCommand(['package', '--platform', 'Web']).targets, ['web']);
+  const mobile = parseCommand(['build', '--target', 'mobile', '--console', 'my-godot', '-FetchTemplate']);
+  assert.deepEqual(mobile.targets, ['mobile']);
+  assert.equal(mobile.values.console, 'my-godot');
+  assert.equal(mobile.values['fetch-template'], true);
+  assert.equal(parseCommand(['serve', 'mobile', '--host', '192.168.1.2']).values.host, '192.168.1.2');
+  assert.equal(parseCommand(['start', 'web']).command, 'serve');
+  assert.equal(parseCommand(['run', 'mobile']).edition, 'mobile');
+  assert.equal(parseCommand(['serve', 'mobile', '--addresses']).values.addresses, true);
+  assert.equal(parseCommand(['test']).edition, 'desktop');
+  assert.equal(parseCommand(['test', 'all', '--with-display']).edition, 'all');
+  for (const edition of ['web', 'mobile']) {
+    assert.equal(parseCommand(['test', edition]).edition, edition);
+    assert.throws(() => parseCommand(['test', edition, '--with-display']), /not valid/);
+  }
+  for (const args of [['serve'], ['serve', 'all'], ['test', 'android'], ['serve', 'web', '--host', '0.0.0.0'],
+    ['serve', 'mobile', '--addresses', '--host', '192.168.1.2'], ['build', 'web', '--host', '127.0.0.1']]) {
+    assert.throws(() => parseCommand(args));
+  }
 });
 
 test('CLI rejects conflicting, repeated and misplaced options before starting Godot', () => {
@@ -47,6 +73,52 @@ test('CLI rejects conflicting, repeated and misplaced options before starting Go
     });
     assert.equal(result.status, 1);
     assert.match(result.stderr, message, args.join(' '));
+  }
+});
+
+test('legacy Web build entry points forward options through the common CLI', () => {
+  for (const edition of ['web', 'mobile']) {
+    const script = path.resolve(__dirname, '../tools', edition, 'build.js');
+    const result = spawnSync(process.execPath, [script, '--console', 'missing-godot-for-test'], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Godot not found: missing-godot-for-test/);
+  }
+});
+
+test('packaged browser servers use loopback by default and serve the expected assets', t => {
+  const http = require('node:http');
+  const { work } = releaseFixture(t);
+  // Exercise request handling without opening a network port.
+  t.mock.method(http.Server.prototype, 'listen', function (port, host) {
+    assert.equal(host, '127.0.0.1');
+    this.address = () => ({ port });
+    return this;
+  });
+  for (const [target, port, source] of [['web', 8765, 'serve.js'], ['mobile', 8766, 'serve.cjs']]) {
+    const site = path.join(work, target);
+    fs.mkdirSync(site);
+    const script = path.join(site, 'serve.cjs');
+    fs.copyFileSync(path.join(__dirname, '../tools', target, source), script);
+    for (const file of ['index.html', 'index.wasm', 'index.pck', 'mobile.css', 'nova-browser.js']) {
+      fs.writeFileSync(path.join(site, file), 'test');
+    }
+    const { serve } = require(script);
+    if (target === 'mobile') assert.throws(() => serve(port, '0.0.0.0'), /private IPv4/);
+    const server = serve();
+    const head = (url, host = '127.0.0.1:' + port) => {
+      const res = {
+        writeHead(code, headers) { this.code = code; this.headers = headers; return this; },
+        end() {},
+      };
+      server.emit('request', { method: 'HEAD', url, headers: { host } }, res);
+      return res;
+    };
+    assert.equal(head('/').code, 200);
+    assert.equal(head('/index.wasm').headers['Content-Type'], 'application/wasm');
+    assert.equal(head('/mobile.css').code, target === 'mobile' ? 200 : 404);
+    assert.equal(head('/nova-browser.js').code, target === 'web' ? 200 : 404);
+    assert.equal(head('/serve.cjs').code, 404);
+    assert.equal(head('/', 'unexpected').code, 404);
   }
 });
 
@@ -158,7 +230,7 @@ test('a fresh checkout creates the Godot marker and restores it if missing witho
 
 test('publishing all platforms together replaces old releases and preserves the cache', t => {
   const { output, work } = releaseFixture(t);
-  const names = ['NOVA-Windows-x64', 'NOVA-Linux-x64', 'NOVA-macOS-Universal'];
+  const names = ['NOVA-Windows-x64', 'NOVA-Linux-x64', 'NOVA-macOS-Universal', 'NOVA-Web', 'NOVA-Mobile'];
   const keep = ['.cache', '.gdignore', 'NOVA-notes.zip', 'notes'];
   const cache = prepareOutput(output);
   fs.writeFileSync(path.join(cache, 'macos.zip'), 'template');
@@ -179,14 +251,56 @@ test('publishing all platforms together replaces old releases and preserves the 
   }
 });
 
-test('a single target removes other platforms and old archives with no folder', t => {
+test('a single target preserves other platforms, including a standalone ZIP', t => {
   const { output, work } = releaseFixture(t);
   fs.mkdirSync(output);
   writeRelease(output, 'NOVA-macOS-Universal', 'old');
   fs.writeFileSync(path.join(output, 'NOVA-Windows-x64.zip'), 'old');
   writeRelease(work, 'NOVA-Linux-x64', 'new');
   publishReleases(work, output, ['linux']);
-  assert.deepEqual(fs.readdirSync(output).sort(), ['NOVA-Linux-x64', 'NOVA-Linux-x64.zip']);
+  assert.deepEqual(fs.readdirSync(output).sort(), ['NOVA-Linux-x64', 'NOVA-Linux-x64.zip',
+    'NOVA-Windows-x64.zip', 'NOVA-macOS-Universal', 'NOVA-macOS-Universal.zip']);
+  writeRelease(work, 'NOVA-Mobile', 'phone');
+  publishReleases(work, output, ['mobile']);
+  assert.equal(fs.readFileSync(path.join(output, 'NOVA-Linux-x64.zip'), 'utf8'), 'new');
+  assert.equal(fs.readFileSync(path.join(output, 'NOVA-Mobile.zip'), 'utf8'), 'phone');
+});
+
+test('a missing browser ZIP rolls back the whole batch', t => {
+  const { output, work } = releaseFixture(t);
+  prepareOutput(output);
+  const names = ['NOVA-Windows-x64', 'NOVA-Web', 'NOVA-Mobile'];
+  for (const name of names) {
+    writeRelease(output, name, 'old');
+    writeRelease(work, name, 'new');
+  }
+  fs.unlinkSync(path.join(work, 'NOVA-Mobile.zip'));
+  assert.throws(() => publishReleases(work, output, ['windows', 'web', 'mobile']), { code: 'ENOENT' });
+  for (const name of names) {
+    assert.deepEqual(fs.readdirSync(path.join(output, name)), ['old']);
+    assert.equal(fs.readFileSync(path.join(output, name + '.zip'), 'utf8'), 'old');
+  }
+});
+
+test('browser archive checks require the matching shell, notices, WASM and PCK', t => {
+  const { work } = releaseFixture(t);
+  for (const name of ['index.js', 'index.icon.png', 'index.audio.worklet.js', 'index.audio.position.worklet.js',
+    'serve.cjs', 'README.md', 'GODOT_NOTICES.txt', 'LICENSE', 'ASSET_LICENSES.md', 'THIRD_PARTY_NOTICES.md',
+    'nova-browser.js', 'NOVA-Web.cmd', 'mobile.js', 'mobile.css', 'storage.js', 'NOVA-Mobile.cmd']) {
+    fs.writeFileSync(path.join(work, name), 'data');
+  }
+  const html = path.join(work, 'index.html');
+  fs.writeFileSync(html, 'index.js nova-browser.js');
+  fs.writeFileSync(path.join(work, 'index.wasm'), '\0asm');
+  fs.writeFileSync(path.join(work, 'index.pck'), 'GDPC');
+  assert.throws(() => verify(work, 'web'), /NotoSansSC-OFL/);
+  fs.writeFileSync(path.join(work, 'NotoSansSC-OFL.txt'), 'license');
+  verify(work, 'web');
+  assert.throws(() => verify(work, 'mobile'), /mobile.js/);
+  fs.writeFileSync(html, 'index.js mobile.js mobile.css storage.js');
+  verify(work, 'mobile');
+  fs.writeFileSync(path.join(work, 'index.wasm'), 'oops');
+  assert.throws(() => verify(work, 'mobile'), /Invalid mobile file/);
 });
 
 test('a failed replacement restores the previous release', t => {

@@ -2,7 +2,6 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { buildWeb } = require('../web/build');
 const { bundledAssets } = require('../assets');
 
 // Adapt only the disposable export tree. In particular, never reimport the
@@ -46,10 +45,10 @@ function finish(site) {
   config.focusCanvasOnStart = false;
   const template = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
   fs.writeFileSync(html, template.replace('GAME_CONFIG', () => JSON.stringify(config)));
-  for (const name of ['mobile.js', 'mobile.css', 'storage.js', 'serve.cjs', 'README.md', 'NOVA-Mobile.cmd']) {
+  for (const name of ['mobile.js', 'mobile.css', 'storage.js']) {
     fs.copyFileSync(path.join(__dirname, name), path.join(site, name));
   }
 }
 
-buildWeb({ output: 'NOVA-Mobile', prefix: 'mobile-', prepare, finish })
-  .catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = { prepare, finish };
+if (require.main === module) require('../../nova').cli(['build', 'mobile', ...process.argv.slice(2)]);

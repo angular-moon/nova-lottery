@@ -5,11 +5,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
-const { serve } = require('./serve');
-const { temp } = require('../godot');
+const { temp, build } = require('../godot');
 const { chromium } = require(require.resolve('playwright-core', {paths: [__dirname, path.join(temp, 'web-pc')]}));
 
 async function run(channel) {
+  const { serve } = require(path.resolve(process.env.NOVA_TEST_BUILD || build, 'NOVA-Web', 'serve.cjs'));
   const server = serve(0);
   await once(server, 'listening');
   let browser;
@@ -30,8 +30,8 @@ async function run(channel) {
       await page.screenshot({path:path.join(out, name + '.jpg'), quality:95});
       console.log(name, Date.now() - start);
     };
-    const click = (x,y) => page.mouse.click(x/1.5,y/1.5);
-    const key = k => page.keyboard.press(k);
+    const click = (x,y) => page.mouse.click(x/1.5,y/1.5,{delay:80});
+    const key = k => page.keyboard.press(k,{delay:80});
     const start = Date.now();
     async function ready() {
       await page.locator('#status').waitFor({ state: 'detached', timeout: 40000 });

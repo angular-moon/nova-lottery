@@ -6,7 +6,7 @@ const { bundledAssets } = require('./assets');
 
 const root = path.resolve(__dirname, '..');
 const folders = new Set(['docs', '.github', 'scripts', 'shaders', 'tools', 'tests']);
-const source = /\.(md|txt|gd|gdshader|gdshaderinc|js|tscn|tres|godot|ya?ml)$/i;
+const source = /\.(md|txt|gd|gdshader|gdshaderinc|js|cjs|css|html|cmd|tscn|tres|godot|ya?ml)$/i;
 const errors = [];
 const licenses = [];
 let files = 0;

@@ -7,6 +7,7 @@ const { root, build, temp, logs, ensureDirectory, runGodot } = require('./godot'
 const { bundledAssets } = require('./assets');
 const { resolveTemplate } = require('./templates');
 const { notices, buildInfo, verifyPackage } = require('./release');
+const web = require('./web/build');
 
 const bundleId = 'org.nova-lottery';
 const hosts = { win32: 'windows', linux: 'linux', darwin: 'macos' };
@@ -14,12 +15,15 @@ const platforms = {
   windows: { label: 'Windows-x64', platform: 'Windows Desktop', file: 'NOVA.exe' },
   linux: { label: 'Linux-x64', platform: 'Linux', file: 'NOVA.x86_64' },
   macos: { label: 'macOS-Universal', platform: 'macOS', file: 'NOVA.app' },
+  web: { label: 'Web', browser: true },
+  mobile: { label: 'Mobile', browser: true },
 };
 
 function selectTargets(requested, host = process.platform) {
   const name = requested === undefined ? hosts[host] : requested.toLowerCase();
   if (name === 'all') return Object.keys(platforms);
-  if (!Object.hasOwn(platforms, name)) throw new Error('Choose a build target: windows, linux, macos or all.');
+  if (name === 'desktop') return Object.keys(platforms).filter(target => !platforms[target].browser);
+  if (!Object.hasOwn(platforms, name)) throw new Error('Choose a build target: windows, linux, macos, web, mobile, desktop or all.');
   return [name];
 }
 
@@ -175,16 +179,27 @@ function exportTarget(target, work, template, engine, run, info) {
     if (fs.statSync(source).size < 100) throw new Error('Incomplete file: ' + name);
     fs.copyFileSync(source, path.join(pkg, name));
   }
-  fs.writeFileSync(path.join(pkg, 'BUILD.json'), JSON.stringify({ target, ...info }, null, 2) + '\n');
-  if (fs.readdirSync(pkg).length !== files.length + 2) throw new Error('Unexpected files in ' + pkg);
-  const entries = packageFiles(pkg);
-  run('zip-' + target, '--quit-after', '2', '--script', path.join(__dirname, 'pack.gd'), '--', pkg, executable, ...entries);
-  const unpacked = path.join(work, 'unpacked', releaseName(target));
+  if (fs.readdirSync(pkg).length !== files.length + 1) throw new Error('Unexpected files in ' + pkg);
+  const unpacked = archive(target, work, run, info, executable);
   const shipped = checkRelease(target, path.join(unpacked, file), template);
   if (process.platform !== 'win32') fs.chmodSync(shipped.binary, 0o755);
   const native = canRun(target);
   verifyPackage(target, unpacked, engine, shipped.binary, shipped.pack, native, info);
   console.log(label + (native ? ' native draw and recovery passed.' : ' pack draw and recovery passed. Native launch skipped.'));
+}
+
+function archive(target, work, run, info, executable = '-') {
+  const pkg = path.join(work, releaseName(target));
+  const metadata = JSON.stringify({ target, ...info }, null, 2) + '\n';
+  fs.writeFileSync(path.join(pkg, 'BUILD.json'), metadata);
+  // pack.gd extracts each entry and checks its digest against the staged file.
+  run('zip-' + target, '--quit-after', '2', '--script', path.join(__dirname, 'pack.gd'), '--',
+    pkg, executable, ...packageFiles(pkg));
+  const unpacked = path.join(work, 'unpacked', releaseName(target));
+  if (fs.readFileSync(path.join(unpacked, 'BUILD.json'), 'utf8') !== metadata) {
+    throw new Error('Build information mismatch for ' + target);
+  }
+  return unpacked;
 }
 
 function removeTemporaryDirectory(dir, parent) {
@@ -199,11 +214,11 @@ function removeTemporaryDirectory(dir, parent) {
 function publishReleases(work, output, targets) {
   // Only replace known release directories and ZIPs. Leave the cache and unrelated files alone.
   ensureDirectory(output);
-  const names = Object.keys(platforms).map(releaseName);
-  const legacy = Object.values(platforms).map(({ label }) => 'NOVA-Live-' + label);
-  legacy.push('NOVA-Pictures-Windows-x64', 'NOVA-Wide-Windows-x64');
+  const names = targets.map(releaseName);
+  const legacy = targets.filter(target => !platforms[target].browser).map(target => 'NOVA-Live-' + platforms[target].label);
+  if (targets.includes('windows')) legacy.push('NOVA-Pictures-Windows-x64', 'NOVA-Wide-Windows-x64');
   const pair = name => [name, name + '.zip'];
-  const next = targets.map(releaseName).flatMap(pair);
+  const next = names.flatMap(pair);
   const previous = [...names, ...legacy].flatMap(pair).filter(name => {
     const file = path.join(output, name);
     const stat = fs.lstatSync(file, { throwIfNoEntry: false });
@@ -229,6 +244,9 @@ function publishReleases(work, output, targets) {
   } catch (error) {
     for (const [from, to] of moved.reverse()) fs.renameSync(from, to);
     fs.rmdirSync(backup);
+    if (['EBUSY', 'EPERM'].includes(error.code)) {
+      error.message += '. Close programs and terminals using the selected release folders, then rebuild.';
+    }
     throw error;
   }
   removeTemporaryDirectory(backup, path.dirname(work));
@@ -243,25 +261,52 @@ async function buildReleases(source, targets, fetchTemplate) {
     const version = execFileSync(engine, ['--version'], { encoding: 'utf8', windowsHide: true }).trim();
     if (!/^4\.8\.stable\.official\./.test(version)) throw new Error('Expected official Godot 4.8 stable, found ' + version);
     console.log('Godot ' + version);
-    const templates = {};
-    for (const target of targets) templates[target] = await resolveTemplate(target, work, fetchTemplate, cache);
-    const project = path.join(work, 'project');
     const info = buildInfo(version);
-    stageProject(project, info);
-    const presets = targets.map((target, i) => preset(target, templates[target], i, info.version));
-    fs.writeFileSync(path.join(project, 'export_presets.cfg'), presets.join('\n'));
+    const desktop = targets.filter(target => !platforms[target].browser);
+    const browsers = targets.filter(target => platforms[target].browser);
+    const templates = {};
+    for (const target of desktop) templates[target] = await resolveTemplate(target, work, fetchTemplate, cache);
+    if (browsers.length) templates.web = await resolveTemplate('web', work, fetchTemplate, cache);
+    const font = browsers.length && await web.fontAssets(cache, fetchTemplate);
 
-    function run(name, ...args) {
-      runGodot(engine, ['--headless', ...args], { project, log: path.join(logs, name + '.log') });
+    // Share a single editor, revision and template cache. Each rendering profile
+    // needs its own import database, resources and log files.
+    function prepare(profile, configure, afterImport) {
+      const project = path.join(work, profile + '-project');
+      stageProject(project, info);
+      configure(project);
+      function run(name, ...args) {
+        runGodot(engine, ['--headless', ...args], { project, log: path.join(logs, profile + '-' + name + '.log') });
+      }
+      run('import', '--import');
+      if (afterImport) afterImport(project);
+      run('check', '--check-only', '--script', 'res://scripts/app.gd');
+      const formatFile = path.join(work, 'save-format.txt');
+      run('notices', '--quit-after', '2', '--script', path.join(__dirname, 'write_notices.gd'), '--',
+        path.join(work, 'GODOT_NOTICES.txt'), path.join(work, 'employees.example.csv'), formatFile);
+      const saveFormat = Number(fs.readFileSync(formatFile, 'utf8'));
+      if (!Number.isSafeInteger(saveFormat) || saveFormat < 1) throw new Error('Invalid save format.');
+      return { run, metadata: { ...info, saveFormat } };
     }
-    run('import', '--import');
-    const formatFile = path.join(work, 'save-format.txt');
-    run('notices', '--quit-after', '2', '--script', path.join(__dirname, 'write_notices.gd'), '--',
-      path.join(work, 'GODOT_NOTICES.txt'), path.join(work, 'employees.example.csv'), formatFile);
-    info.saveFormat = Number(fs.readFileSync(formatFile, 'utf8'));
-    if (!Number.isSafeInteger(info.saveFormat) || info.saveFormat < 1) throw new Error('Invalid save format.');
-    run('check', '--check-only', '--script', 'res://scripts/app.gd');
-    for (const target of targets) exportTarget(target, work, templates[target], engine, run, info);
+
+    if (desktop.length) {
+      const { run, metadata } = prepare('desktop', project => {
+        const presets = desktop.map((target, i) => preset(target, templates[target], i, info.version));
+        fs.writeFileSync(path.join(project, 'export_presets.cfg'), presets.join('\n'));
+      });
+      for (const target of desktop) exportTarget(target, work, templates[target], engine, run, metadata);
+    }
+    for (const target of browsers) {
+      console.log('Exporting ' + releaseName(target));
+      const { run, metadata } = prepare(target, project => web.configure(project, target, templates.web, font), web.afterImport);
+      const pkg = path.join(work, releaseName(target));
+      ensureDirectory(pkg);
+      run('export', '--export-release', 'NOVA-Web', path.join(pkg, 'index.html'));
+      web.finish(pkg, target, font, work);
+      const unpacked = archive(target, work, run, metadata);
+      web.verify(unpacked, target);
+      console.log(releaseName(target) + ' archive and web resources verified.');
+    }
     publishReleases(work, build, targets);
     for (const target of targets) console.log('Archive: ' + path.join(build, releaseName(target) + '.zip'));
   } finally {

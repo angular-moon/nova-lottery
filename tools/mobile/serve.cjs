@@ -16,7 +16,7 @@ const addresses = () => Object.values(os.networkInterfaces()).flat().filter(item
   item.family === 'IPv4' && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(item.address)).map(x => x.address);
 
 function serve(port = 8766, host = '127.0.0.1') {
-  if (!fs.existsSync(path.join(site,'index.pck'))) throw Error('Run node tools/mobile/build.js first.');
+  if (!fs.existsSync(path.join(site,'index.pck'))) throw Error('Run node nova.js build mobile first.');
   const local = host === '127.0.0.1';
   if (!local && !addresses().includes(host)) throw Error('Choose a local private IPv4: ' + addresses().join(', '));
   const base = local ? '/' : '/' + crypto.randomBytes(12).toString('base64url') + '/';
@@ -39,10 +39,12 @@ function serve(port = 8766, host = '127.0.0.1') {
   return server.listen(port,host,() => console.log('http://' + host + ':' + server.address().port + base));
 }
 if (require.main === module) {
+  // A Windows process in the output directory prevents an atomic rebuild.
+  if (process.platform === 'win32' && process.cwd() === site) process.chdir(path.dirname(site));
   if (process.argv[2]==='--addresses') console.log(addresses().join('\n'));
   else {
     const server = serve(8766,process.argv[2] || process.env.NOVA_IP || '127.0.0.1');
     if(process.argv.includes('--preview')) setTimeout(()=>server.close(),2*60*60*1000).unref();
   }
 }
-module.exports={serve};
+module.exports={serve,addresses};
