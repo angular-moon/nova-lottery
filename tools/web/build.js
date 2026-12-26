@@ -50,13 +50,13 @@ function stageWeb(project, info, template, font) {
   fs.writeFileSync(path.join(project, 'export_presets.cfg'), options.join('\n') + '\n');
 }
 
-async function main() {
+async function main(profile) {
   const source = findGodot(process.env.GODOT_CONSOLE);
   const fetchMissing = process.argv.includes('--fetch-template');
   const cache = prepareOutput(build);
   ensureDirectory(temp);
   const work = fs.mkdtempSync(path.join(temp, 'pc-web-'));
-  const output = path.join(build, 'NOVA-Web');
+  const output = path.join(build, profile?.output || 'NOVA-Web');
   const project = path.join(work, 'project');
   const site = path.join(work, 'site');
   ensureDirectory(site);
@@ -70,8 +70,9 @@ async function main() {
     const ofl = await fontAsset(cache, 'NotoSansSC-OFL.txt', 'OFL.txt',
       '1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9', fetchMissing);
     stageWeb(project, buildInfo(version), template, font);
+    if (profile) profile.prepare(project);
     function run(name, ...args) {
-      runGodot(engine, ['--headless', ...args], { project, log: path.join(temp, 'logs', 'web-' + name + '.log') });
+      runGodot(engine, ['--headless', ...args], { project, log: path.join(temp, 'logs', (profile?.prefix || 'web-') + name + '.log') });
     }
     run('import', '--import');
     fs.copyFileSync(path.join(__dirname, 'body.tres'), path.join(project, 'body.tres'));
@@ -82,10 +83,13 @@ async function main() {
     run('export', '--export-release', 'NOVA-Web', path.join(site, 'index.html'));
     for (const name of notices) fs.copyFileSync(path.join(root, name), path.join(site, name));
     fs.copyFileSync(ofl, path.join(site, 'NotoSansSC-OFL.txt'));
-    fs.copyFileSync(path.join(__dirname, 'nova-browser.js'), path.join(site, 'nova-browser.js'));
-    fs.copyFileSync(path.join(__dirname, 'serve.js'), path.join(site, 'serve.cjs'));
-    fs.copyFileSync(path.join(__dirname, 'NOVA-Web.cmd'), path.join(site, 'NOVA-Web.cmd'));
-    fs.copyFileSync(path.join(__dirname, 'README.md'), path.join(site, 'README.md'));
+    if (profile) profile.finish(site);
+    else {
+      fs.copyFileSync(path.join(__dirname, 'nova-browser.js'), path.join(site, 'nova-browser.js'));
+      fs.copyFileSync(path.join(__dirname, 'serve.js'), path.join(site, 'serve.cjs'));
+      fs.copyFileSync(path.join(__dirname, 'NOVA-Web.cmd'), path.join(site, 'NOVA-Web.cmd'));
+      fs.copyFileSync(path.join(__dirname, 'README.md'), path.join(site, 'README.md'));
+    }
     for (const ext of ['html', 'js', 'wasm', 'pck']) {
       if (!fs.statSync(path.join(site, 'index.' + ext)).size) throw Error('Empty ' + ext);
     }
@@ -98,4 +102,5 @@ async function main() {
         && fs.lstatSync(work).isDirectory()) fs.rmSync(actual, { recursive: true, maxRetries: 4 });
   }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = { buildWeb: main };
