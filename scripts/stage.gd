@@ -1,5 +1,14 @@
 extends Node3D
 
+signal return_requested(message:String)
+const Session=preload("res://scripts/event_session.gd")
+var session:Session
+var pending_replay:=false
+var leaving:=false
+var clean:=false
+var projected:=false
+var control_version:=0
+
 const Pool = preload("res://scripts/draw_pool.gd")
 const Galaxy = preload("res://scripts/galaxy.gd")
 const HUD = preload("res://scripts/hud.gd")
@@ -33,23 +42,16 @@ func _ready():
 	font.font_names = PackedStringArray(["Microsoft YaHei","DengXian","Noto Sans CJK SC"])
 	font.font_weight = 700
 	demo = "--demo" in OS.get_cmdline_user_args()
-	var csv := "res://employees.csv"
-	pool = Pool.new(csv if not demo and not samples_only and FileAccess.file_exists(csv) else "")
-	if not pool.issue.is_empty():
-		var message := Label.new()
-		message.add_theme_font_override("font",font)
-		message.add_theme_font_size_override("font_size",34)
-		message.text="NOVA   ·   名单未载入\n\n"+pool.issue+"\n请检查 employees.csv 后重新启动"
-		message.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		message.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-		message.size=Vector2(1920,1080)
-		add_child(message)
-		set_process(false)
-		set_process_input(false)
-		return
+	if session:
+		pool=session.pool
+		pending_replay=session.data.pending
+	else:
+		pool=Pool.new()
 	library.load_art()
 	add_child(galaxy)
 	galaxy.setup(pool.people,font,library)
+	if session:
+		galaxy.assign_cards(pool.remaining)
 	galaxy.camera.add_child(regalia)
 	add_child(sound)
 	add_child(collection)
@@ -77,12 +79,34 @@ func busy() -> bool:
 	return state in [Mode.COLLAPSE,Mode.BURST,Mode.RESET]
 
 func enter(next: Mode):
+	control_version+=1
 	state = next
 	age = 0.
 
-func command(action: String):
-	if not galaxy.ready_for_show:
+func leave(message:String=""):
+	if leaving:
 		return
+	leaving=true
+	set_process_input(false)
+	set_process(false)
+	return_requested.emit(message)
+
+func reveal():
+	var group:Array=session.current if session else [pool.records[0]]
+	collection.prepare(group)
+	galaxy.select_group(group)
+	sound.set_grade(pool.prize)
+	var gold := Color(collection.prize.METALS[pool.prize]).srgb_to_linear()
+	crystals.mat.set_shader_parameter("tint",gold)
+	galaxy.materials.dust.set_shader_parameter("grade",gold)
+	galaxy.materials.belt.set_shader_parameter("grade",gold)
+	sound.play("charge")
+	enter(Mode.COLLAPSE)
+
+func command(action: String):
+	if not galaxy.ready_for_show or pending_replay or leaving:
+		return
+	control_version+=1
 	if collection.history:
 		match action:
 			"close","history":
@@ -126,40 +150,66 @@ func command(action: String):
 				collection.close()
 		return
 	match action:
+		"console":
+			if session and (idle() or done()):
+				if done():
+					var message:=session.acknowledge()
+					session.advance_rank()
+					leave(message)
+				else:
+					leave()
 		"close":
-			if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN:
+			if state==Mode.SPIN and session:
+				# Nothing has been selected yet, so a mistaken start is reversible.
+				power=0.
+				galaxy.drift=0.
+				enter(Mode.IDLE)
+				sound.play("tick")
+			elif DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN:
 				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 		"screen":
 			var full := DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		"audio": sound.toggle()
 		"gallery":
-			if idle():
+			if idle() and not clean:
 				collection.open()
 		"history":
 			if idle() or done():
 				collection.open(true)
 		"prev","next":
 			if idle():
-				pool.prize = posmod(pool.prize+(1 if action=="next" else -1),pool.PRIZES.size())
+				for step in pool.PRIZES.size():
+					pool.prize = posmod(pool.prize+(1 if action=="next" else -1),pool.PRIZES.size())
+					if not session or session.data.prizes[pool.prize].quota>0:
+						break
 				sound.play("tick")
 		"draw":
 			if idle() and not pool.remaining.is_empty():
+				if session and not session.next_count():
+					return
 				enter(Mode.SPIN)
 				next_pass = .62
 				sound.play("start")
 			elif state==Mode.SPIN:
-				pool.pick()
-				collection.prepare()
-				galaxy.select_portrait(collection.prize.actor)
-				sound.set_grade(pool.prize)
-				var gold := Color(collection.prize.METALS[pool.prize]).srgb_to_linear()
-				crystals.mat.set_shader_parameter("tint",gold)
-				galaxy.materials.dust.set_shader_parameter("grade",gold)
-				galaxy.materials.belt.set_shader_parameter("grade",gold)
-				sound.play("charge")
-				enter(Mode.COLLAPSE)
+				if session:
+					if age<.5:
+						return
+					var failed:=session.draw()
+					if failed:
+						leave(failed)
+						return
+				else:
+					pool.pick()
+				reveal()
 			elif done():
+				if session:
+					if age<.32:
+						return
+					var failed:=session.acknowledge()
+					if failed:
+						leave(failed)
+						return
 				galaxy.assign_cards(pool.remaining)
 				enter(Mode.RESET)
 				sound.play("tick")
@@ -174,8 +224,12 @@ func _input(event):
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_F8:
+				if session and not projected and not collection.gallery:
+					clean=not clean
 			KEY_SPACE,KEY_ENTER: command("draw")
 			KEY_F11: command("screen")
+			KEY_F2: command("console")
 			KEY_ESCAPE: command("close")
 			KEY_LEFT: command("prev")
 			KEY_RIGHT: command("next")
@@ -184,7 +238,7 @@ func _input(event):
 			KEY_G: command("gallery")
 			KEY_C: command("compare")
 			KEY_TAB: command("style")
-	if event is InputEventMouseButton and event.pressed:
+	if event is InputEventMouseButton and event.pressed and not clean:
 		if event.button_index==MOUSE_BUTTON_LEFT:
 			command(hud.hit())
 		elif collection.gallery and not collection.history:
@@ -207,9 +261,12 @@ func _process(dt):
 	age+=dt
 	elapsed+=dt
 
+	if pending_replay:
+		pending_replay=false
+		reveal()
 	if demo:
 		presentation()
-	var mouse := preview_mouse if demo or (samples_only and preview_mouse.x>=0.) else hud.get_local_mouse_position()
+	var mouse := preview_mouse if demo or projected or (samples_only and preview_mouse.x>=0.) else hud.get_local_mouse_position()
 	var dark := 0.
 	var collapse := 0.
 	var lock := -1.
@@ -276,6 +333,8 @@ func _process(dt):
 				victory=1.-smoothstep(.35,1.,age)
 				collection.present(dt,elapsed,mouse,age)
 				if age>1.:
+					if session:
+						session.advance_rank()
 					enter(Mode.IDLE)
 	galaxy.rank=rank
 	galaxy.lock_badge(pool.winner,lock)
@@ -287,6 +346,8 @@ func _process(dt):
 		folding=smoothstep(.01,.63,age)
 		unfold=1.-smoothstep(.08,.55 if rank<2 else .41,age)
 	var anchor:=galaxy.camera.to_local(collection.prize.global_position)
+	if collection.active_cards.size()>1:
+		anchor.x=0.
 	regalia.animate(dt,rank,phase if state!=Mode.RESET else 3.,unfold,collection.prize,folding,anchor)
 	lens.set_shader_parameter("clock",elapsed)
 	lens.set_shader_parameter("power",galaxy.drive)

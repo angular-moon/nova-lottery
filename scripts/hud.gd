@@ -1,5 +1,6 @@
 extends Node2D
 
+const DESK:=Rect2(1310,46,178,60)
 const GALLERY := Rect2(1510,46,184,60)
 const RETURN := Rect2(1676,46,184,60)
 const SHUFFLE := Rect2(1458,46,196,60)
@@ -13,8 +14,8 @@ const PRIMARY := Rect2(793,922,334,86)
 const HOT := {
 	"audio": Rect2(1718,46,60,60),
 	"screen": Rect2(1800,46,60,60),
-	"prev": Rect2(735,102,58,58),
-	"next": Rect2(1127,102,58,58),
+	"prev": Rect2(694,122,58,58),
+	"next": Rect2(1168,122,58,58),
 	"draw": PRIMARY,
 	"history": Rect2(1646,950,219,76)
 }
@@ -44,6 +45,8 @@ func setup(owner_stage):
 	gold_fill.fill_to = Vector2.DOWN
 
 func hit() -> String:
+	if stage.clean:
+		return ""
 	var m := get_local_mouse_position()
 	if stage.collection.gallery:
 		if stage.collection.history:
@@ -65,12 +68,16 @@ func hit() -> String:
 		if stage.collection.hovered(m)>=0:
 			return "choose"
 		return ""
+	if stage.session and (stage.idle() or stage.done()) and DESK.has_point(m):
+		return "console"
 	if stage.idle() and GALLERY.has_point(m):
 		return "gallery"
 	if stage.busy():
 		return ""
 	for key in HOT:
 		if HOT[key].has_point(m):
+			if key=="draw" and stage.idle() and stage.session and not stage.session.next_count():
+				return ""
 			if key in ["prev","next"] and not stage.idle():
 				continue
 			if key=="history" and not (stage.idle() or stage.done()):
@@ -80,7 +87,8 @@ func hit() -> String:
 
 func _process(_dt):
 	hover = hit()
-	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hover else Input.CURSOR_ARROW)
+	if not stage.projected:
+		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hover else Input.CURSOR_ARROW)
 	queue_redraw()
 
 func label(s:String,x:float,y:float,size:int,c:Color=WHITE,f:Font=font,spacing:=0.):
@@ -141,7 +149,29 @@ func _draw():
 	twinkle(logo+Vector2(22,-25),6.,PEARL)
 	label("NOVA",208,77,45,PEARL,latin,6.)
 	line(Vector2(312,60),Vector2(312,94),Color(WHITE,.36))
-	label("星耀盛典",407,76,29,WHITE,font,5.)
+	if stage.session:
+		var session=stage.session
+		var title:String=session.data.title
+		var point_size:=mini(27,int(8600./maxf(1.,font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,27).x)))
+		if point_size<17:
+			title=title.left(17)+"…"
+			point_size=17
+		draw_string(font,Vector2(332,86),title,HORIZONTAL_ALIGNMENT_LEFT,336,point_size,WHITE)
+		if session.rehearsal and not stage.clean:
+			box(Rect2(64,126,158,43),20,Color("4b321c"),GOLD)
+			label("彩排模式",143,147,22,GOLD)
+		if not stage.clean and not stage.collection.gallery and (stage.idle() or stage.done()):
+			box(DESK,30,Color(WHITE,.14 if hover=="console" else .045),Color(WHITE,.45))
+			label("控制台  F2",DESK.get_center().x,76,22,WHITE,small)
+			if stage.done():
+				var gift:String=session.data.prizes[pool.prize].gift
+				if gift:
+					label(gift,960,882,mini(26,650/gift.length()),PEARL,small)
+	else:
+		label("星耀盛典",407,76,29,WHITE,font,5.)
+	if stage.clean:
+		audience(t)
+		return
 	if stage.idle() or stage.collection.gallery:
 		gallery_button()
 	if stage.collection.gallery:
@@ -171,25 +201,58 @@ func _draw():
 	if not stage.idle():
 		trigger(t)
 		return
-	# Prize selector.
+	prize_heading(true)
+	if stage.session:
+		var spec:Dictionary=stage.session.data.prizes[pool.prize]
+		var remaining:int=stage.session.left(pool.prize)
+		var batch:int=stage.session.next_count()
+		var hint:="已抽 %d / %d    ·    本轮 %d 人"%[spec.quota-remaining,spec.quota,batch]
+		if not batch:
+			if pool.remaining.is_empty():
+				hint="没有可抽人员   ·   F2 返回控制台"
+			elif stage.session.total()==pool.records.size():
+				hint="全部奖项已抽完   ·   F2 导出结果"
+			else:
+				hint=("本档未启用" if spec.quota==0 else "本档已抽完")+"   ·   左右键切换奖项"
+		box(Rect2(705,838,510,54),27,Color(.012,.023,.06,.81),Color(GOLD,.26))
+		label(hint,960,865,24,PEARL,small)
+	trigger(t)
+	footer()
+
+func audience(t:float):
+	if stage.collection.history:
+		collection_page()
+	elif stage.done() or stage.phase>=Grades.FLIP:
+		win_header(t)
+		var gift:String=stage.session.data.prizes[pool.prize].gift
+		if gift:
+			label(gift,960,941,mini(38,910/gift.length()),PEARL,font,2.)
+	elif stage.idle():
+		prize_heading(false)
+
+func prize_heading(interactive:bool):
 	for side in [-1,1]:
 		var diamond := Vector2(960+side*134,85)
 		twinkle(diamond,7,GOLD)
 		line(diamond+Vector2(side*14,0),diamond+Vector2(side*107,0),Color(GOLD,.51))
-		if stage.idle():
+		if interactive:
 			var key := "prev" if side==-1 else "next"
 			arrow(HOT[key].get_center(),side,hover==key)
 	label(Grades.RARITY[pool.prize]+"  ·  "+Grades.NAMES[pool.prize],960,85,21,Color(Grades.METALS[pool.prize]),font,4.)
-	label(pool.PRIZES[pool.prize],960,152,70,PEARL,font,13.)
-	trigger(t)
-	footer()
+	label(pool.PRIZES[pool.prize],960,152,mini(70,325/pool.PRIZES[pool.prize].length()),PEARL,font,5.)
+	if stage.session:
+		var spec:Dictionary=stage.session.data.prizes[pool.prize]
+		if spec.gift:
+			label(spec.gift,960,223,mini(29,600/spec.gift.length()),PEARL,small)
 
 func trigger(t:float):
 	var resting:bool = stage.idle()
 	var done:bool = stage.done()
 	var msg := "开始抽奖" if resting else ("下一轮" if done else "揭晓大奖")
-	if pool.remaining.is_empty() and resting:
-		msg="已抽完"
+	if (pool.remaining.is_empty() or (stage.session and not stage.session.next_count())) and resting:
+		msg="未启用" if stage.session and stage.session.data.prizes[pool.prize].quota==0 else "已抽完"
+	if stage.state==stage.Mode.SPIN and stage.session:
+		label("Esc  取消本轮",960,1040,21,SUB,small)
 	var rect := PRIMARY
 	if hover=="draw":
 		rect=rect.grow(3.)
@@ -268,7 +331,8 @@ func collection_page():
 			twinkle(Vector2(960,489),51,PEARL)
 			label("还没有中奖记录",960,612,32,WHITE,font,3.)
 			return
-		label("本场已抽出 %d 人"%total,960,153,24,SUB,small,2.)
+		if not stage.clean:
+			label("本场已抽出 %d 人"%total,960,153,24,SUB,small,2.)
 		for i in gallery.count():
 			if detail and i!=gallery.focus:
 				continue
@@ -276,6 +340,8 @@ func collection_page():
 			var x:float=960. if detail else gallery.slot(i).x
 			label(Grades.RARITY[rank]+"  ·  "+pool.PRIZES[rank],x,902 if detail else 881,28,Color(Grades.METALS[rank]),font,3.)
 		var pages:int=ceili(total/4.)
+		if stage.clean:
+			return
 		if detail:
 			label("点击卡片返回收藏",960,989,22,SUB,small,2.)
 		else:
@@ -309,10 +375,10 @@ func win_header(t:float):
 	var rank:int=pool.prize
 	var tint:=Color(Grades.METALS[rank])
 	label(Grades.RARITY[rank]+"  ·  "+Grades.NAMES[rank],960,43,22,tint,font,4.)
-	label(pool.PRIZES[rank],960,103,58,PEARL,font,12.)
+	label(pool.PRIZES[rank],960,103,mini(58,312/pool.PRIZES[rank].length()),PEARL,font,5.)
 	for s in [-1,1]:
-		twinkle(Vector2(960+133*s,105),11.,tint)
-		line(Vector2(960+s*149,105),Vector2(960+s*251,105),Color(tint,.6))
+		twinkle(Vector2(960+209*s,105),11.,tint)
+		line(Vector2(960+s*225,105),Vector2(960+s*296,105),Color(tint,.6))
 	if rank==0:
 		draw_set_transform(Vector2(960,181+sin(t*2.)*4.),sin(t*1.64)*.044)
 		var pts:=[Vector2(-58,-19),Vector2(-25,1),Vector2(0,-31),Vector2(25,1),Vector2(58,-19),Vector2(43,17),Vector2(-43,17)]

@@ -2,6 +2,9 @@ extends Node3D
 const Grades = preload("res://scripts/grades.gd")
 var rank := 0
 var selected: MeshInstance3D
+var selected_cards: Array[MeshInstance3D] = []
+var _selected_ids := Vector4(-1.,-1.,-1.,-1.)
+var _selected_count := 1
 var portrait_library
 
 const Badges = preload("res://scripts/badges.gd")
@@ -62,7 +65,9 @@ func make_atlas(people: Array, font: Font):
 	await RenderingServer.frame_post_draw
 	var img := atlas.get_texture().get_image()
 	img.generate_mipmaps()
-	materials.cards.set_shader_parameter("badges", ImageTexture.create_from_image(img))
+	var badges_tex:=ImageTexture.create_from_image(img)
+	for card in selected_cards:
+		card.material_override.set_shader_parameter("badges",badges_tex)
 	atlas.queue_free()
 	ready_for_show = true
 
@@ -111,8 +116,18 @@ func setup(people: Array, font: Font, library):
 	var mat := material("cards",1)
 	var chosen := QuadMesh.new()
 	chosen.size=Vector2(1.24,1.536)
-	selected=model(camera,chosen,mat)
-	selected.visible=false
+	# Shared shader, separate high-resolution portrait and crop for each seat.
+	for i in 4:
+		var portrait:=mat
+		if i>0:
+			portrait=ShaderMaterial.new()
+			portrait.shader=mat.shader
+			portrait.render_priority=mat.render_priority
+			materials["selected_%d"%i]=portrait
+		var badge:=model(camera,chosen,portrait)
+		badge.visible=false
+		selected_cards.append(badge)
+	selected=selected_cards[0]
 	for k in SLOTS.size():
 		for j in SLOTS[k]:
 			var quad := QuadMesh.new()
@@ -209,29 +224,53 @@ func make_dust():
 			mesh.set_instance_custom_data(j,Color(rng.randf()*TAU,radius,height,k+rng.randf()*.999))
 
 func select_portrait(actor:int):
+	_selected_count=1
+	_selected_ids=Vector4(-1.,-1.,-1.,-1.)
+	_set_portrait(0,actor)
+
+func _set_portrait(index:int,actor:int):
 	var crop:Rect2=portrait_library.face(actor)
-	materials.cards.set_shader_parameter("face_tex",portrait_library.sheets[actor/4])
-	materials.cards.set_shader_parameter("crop",Vector4(crop.position.x,crop.position.y,crop.size.x,crop.size.y))
+	var mat:ShaderMaterial=selected_cards[index].material_override
+	mat.set_shader_parameter("face_tex",portrait_library.sheets[actor/4])
+	mat.set_shader_parameter("crop",Vector4(crop.position.x,crop.position.y,crop.size.x,crop.size.y))
+
+func select_group(group:Array):
+	_selected_ids=Vector4(-1.,-1.,-1.,-1.)
+	_selected_count=mini(group.size(),selected_cards.size())
+	for i in _selected_count:
+		_selected_ids[i]=float(group[i].id)
+		_set_portrait(i,group[i].actor)
 
 func lock_badge(id:int, progress:float):
 	materials.cards.set_shader_parameter("lock",progress)
-	materials.cards.set_shader_parameter("winner",float(id))
+	if _selected_count==1:
+		_selected_ids.x=float(id)
+	materials.cards.set_shader_parameter("winners",_selected_ids)
 	var drain := (smoothstep(0.,.34,progress)*(1.-smoothstep(.58,.8,progress))) if rank==0 else 0.
 	materials.cards.set_shader_parameter("drain",drain)
 	materials.black_hole.set_shader_parameter("drain",drain)
-	selected.visible=progress>=0. and progress<.82
-	if not selected.visible:
+	var locking:=progress>=0. and progress<.82
+	for i in selected_cards.size():
+		selected_cards[i].visible=locking and i<_selected_count
+	if not locking:
 		return
 	var enter := smoothstep(.01,.41,progress)
 	var exit := smoothstep(.54,.82,progress)
-	var side := -1. if id%2==0 else 1.
-	var depth := lerpf(12.,4.8,enter)+exit*10.
-	selected.position=Vector3(side*4.8*(1.-enter),.42*sin(enter*PI),-depth)
-	selected.rotation=Vector3(.22*(1.-enter),-.7*side*(1.-enter)+exit*PI*.5,side*(1.-enter)*.55)
-	selected.scale=Vector3.ONE*(1.+.29*enter)*(1.-.88*exit)
-	selected.set_instance_shader_parameter("badge_data",Vector4(id,(id%19)/18.,1.,smoothstep(0.,.15,progress)*(1.-exit)))
-	selected.set_instance_shader_parameter("charging",progress)
-	materials.cards.set_shader_parameter("selected_tint",Color(Grades.METALS[rank]).srgb_to_linear())
+	var target:float=[4.8,4.8,5.1,5.6,6.3][_selected_count]
+	var depth:=lerpf(12.,target,enter)+exit*10.
+	var tint:=Color(Grades.METALS[rank]).srgb_to_linear()
+	for i in _selected_count:
+		var badge:=selected_cards[i]
+		var employee:=int(_selected_ids[i])
+		var offset:=i-(_selected_count-1)*.5
+		var side:float=-1. if offset<0. or (offset==0. and employee%2==0) else 1.
+		var lane:=offset*1.58*(1.-exit)
+		badge.position=Vector3(lane+side*4.8*(1.-enter),(.42+absf(offset)*.18)*sin(enter*PI),-depth)
+		badge.rotation=Vector3(.22*(1.-enter),-.7*side*(1.-enter)+exit*PI*.5,side*(1.-enter)*.55)
+		badge.scale=Vector3.ONE*(1.+.29*enter)*(1.-.88*exit)
+		badge.set_instance_shader_parameter("badge_data",Vector4(employee,(employee%19)/18.,1.,smoothstep(0.,.15,progress)*(1.-exit)))
+		badge.set_instance_shader_parameter("charging",progress)
+		badge.material_override.set_shader_parameter("selected_tint",tint)
 
 func animate(dt:float, energy:float, collapse:float, dark:float, victory:float, blast:float, phase:float, pace:float, gallery:bool):
 	time += dt*pace

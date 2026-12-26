@@ -11,7 +11,7 @@ uniform sampler2D face_tex : source_color,filter_linear_mipmap,repeat_disable;
 uniform vec4 crop;
 uniform float lock;
 uniform float drain;
-uniform float winner;
+uniform vec4 winners=vec4(-1.);
 void fragment(){
     vec2 st=(UV-.5)*vec2(1.24,1.2);
     vec2 p=abs(st)*vec2(1.,1.28)-vec2(.432,.572);
@@ -45,7 +45,7 @@ void fragment(){
     float sweep=exp(-abs(st.y+charging*2.9-1.18)*31.);
     color+=tint*(upgrade*rim*3.+sweep*1.4);
     if(charging<=0.){
-        if(lock>=0. && abs(winner-badge_data.x)<.1) a=0.;
+        if(lock>=0. && any(lessThan(abs(winners-vec4(badge_data.x)),vec4(.1)))) a=0.;
         color=mix(color,vec3(dot(color,vec3(.21,.71,.08)))*.3,drain);
         a*=1.-.71*smoothstep(.16,.47,lock);
     }

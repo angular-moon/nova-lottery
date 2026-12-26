@@ -39,7 +39,7 @@ func check_roster():
 		counts[Portraits.gender(actor)] += 1
 		assert(Portraits.bounds(actor).encloses(Portraits.face(actor)))
 	assert(counts["男"]==24 and counts["女"]==24)
-	var path := "res://preview/test-roster.tmp"
+	var path := "res://preview/test-roster-%d.csv"%OS.get_process_id()
 	for row in ["001,张三,女,1","001,张三,男,49","001,张三,男,1\n001,李四,女,2","002,,男,"]:
 		var file := FileAccess.open(path,FileAccess.WRITE)
 		file.store_string("工号,姓名,性别,角色编号\n"+row)

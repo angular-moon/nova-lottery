@@ -8,6 +8,12 @@ const SPACING = 447.
 const CARD_Y = 559.
 var cards: Array[Relic] = []
 var prize := Relic.new()
+var active_cards: Array[Relic] = []
+var _award_cards: Array[Relic] = []
+const AWARD_SPACING := [0.,0.,502.,480.,444.]
+const HALF_WIDTH := [0.,0.,201.,191.,178.]
+const REST_Z := 12.86
+const REST_Y := 572.
 var pointed := -1
 var gallery := false
 var history := false
@@ -27,8 +33,12 @@ func setup(font:Font, data, art):
 		cards.append(card)
 		add_child(card)
 		card.setup(font,library.sheets[0])
-	add_child(prize)
-	prize.setup(font,library.sheets[0])
+	# Keep the current draw alive while the collector reuses its four slots.
+	for i in 4:
+		var award := prize if i==0 else Relic.new()
+		_award_cards.append(award)
+		add_child(award)
+		award.setup(font,library.sheets[0])
 
 func bind_winner(card:Relic,rec:Dictionary):
 	var p:Dictionary = pool.people[rec.id]
@@ -111,7 +121,8 @@ func open(wall:=false):
 	gallery = true
 	history = wall
 	page = 0
-	prize.visible = false
+	for card in active_cards:
+		card.visible = false
 	refresh()
 
 func close():
@@ -123,12 +134,81 @@ func close():
 	for card in cards:
 		card.visible = false
 
-func prepare():
-	bind_winner(prize,pool.records[0])
-	prize.update_surface(0.,false)
-	prize.visible = false
+func prepare(group:Array=[]):
+	if group.is_empty():
+		group=[pool.records[0]]
+	active_cards.clear()
+	for i in _award_cards.size():
+		var card := _award_cards[i]
+		card.visible=false
+		card.update_surface(0.,false)
+		if i<group.size():
+			bind_winner(card,group[i])
+			active_cards.append(card)
+
+func award_slot(index:int) -> Vector2:
+	var n:=active_cards.size()
+	if n<2:
+		return Vector2(960.,562.)
+	return Vector2(960.+(index-(n-1)*.5)*AWARD_SPACING[n],REST_Y)
+
+func _group_emerge(age:float, t:float):
+	var n:=active_cards.size()
+	var factor:=(21.-REST_Z)*2.*tan(deg_to_rad(18.))/1080.
+	var leap:=1.-pow(1.-clampf(age/.61,0.,1.),2.15)
+	var hang:=smoothstep(.41,FLIP,age)
+	var twist:=smoothstep(FLIP-.36,FLIP+.36,age)
+	var travel:=.83*leap+.085*hang+.085*twist
+	var tail:=sin(PI*smoothstep(1.96,FINISH,age))
+	var orbit:float=sin(smoothstep(.19,1.58,age)*PI)*Grades.ARC[prize.tier]
+	var size:float=HALF_WIDTH[n]*factor*(.09+.91*leap)
+	for i in n:
+		var card:=active_cards[i]
+		card.visible=age>.025
+		var slot_x:=award_slot(i).x-960.
+		var sign_x:float=-1. if slot_x<0. else 1.
+		var edge:=absf(slot_x)/730.
+		var offset:=slot_x*factor*(leap+.19*sin(PI*leap))
+		var depth:=REST_Z*travel+(.25-.09*edge)*tail
+		# Fan along the camera orbit so the outer cards stay inside the frame.
+		# Only turn towards the lens near the edge-on instant. A uniform yaw
+		# would show the outer faces earlier than those near the optical axis.
+		var toe:=atan2(-offset,21.-depth)*sin(PI*twist)
+		var yaw:=orbit+toe+sign_x*(PI*(1.-twist)+.38*(1.-leap)-.19*sin(PI*hang))
+		var pitch:=.24*(1.-leap)+.09*sin(PI*hang)
+		var roll:=sign_x*(.33*(1.-leap)+.09*edge*sin(PI*hang)+.038*tail)
+		var lift:=(.43+.52*edge)*sin(PI*travel)
+		card.position=Vector3(cos(orbit)*offset,lift+(540.-REST_Y)*factor*travel,depth-sin(orbit)*offset)
+		card.rotation=Vector3(pitch,yaw,roll)
+		card.scale=Vector3.ONE*size
+		card.lean=Vector2(sin(yaw),pitch)
+		card.surfaces[2].set_shader_parameter("assemble",smoothstep(FLIP,FLIP+.366,age))
+		card.update_surface(t,age>=FLIP,smoothstep(.03,.155,age))
+
+func _group_present(dt:float,t:float,mouse:Vector2,exit_time:float):
+	var n:=active_cards.size()
+	var width:float=HALF_WIDTH[n]
+	var k:=smoothstep(0.,.48,exit_time)
+	for i in n:
+		var card:=active_cards[i]
+		var seat:=award_slot(i)
+		var cursor:=(mouse-seat)/Vector2(width,width*1.47)
+		var active:=absf(cursor.x)<1.04 and absf(cursor.y)<1.08 and exit_time<0.
+		card.hover(dt,t,cursor,active)
+		var depth:=REST_Z+.24*card.lift-9.*k
+		var factor:=(21.-depth)*2.*tan(deg_to_rad(18.))/1080.
+		var drift:=sin(t*1.6+i*.91)*6.+card.lift*9.
+		card.position=Vector3((seat.x-960.)*factor*(1.-k),(540.-seat.y+drift)*factor*(1.-k),depth)
+		card.scale=Vector3.ONE*factor*width*(1.+.055*card.lift)*(1.-.94*k)
+		card.visible=k<.999
+		if exit_time>=0.:
+			card.rotation.y+=k*(1.48 if seat.x>=960. else -1.48)
+			card.update_surface(t,true,1.-k)
 
 func emerge(age:float, t:float):
+	if active_cards.size()>1:
+		_group_emerge(age,t)
+		return
 	# Start in the event horizon. Hold the engraved back during the camera
 	# orbit, then cross the edge-on orientation exactly at FLIP.
 	prize.visible = age>.025
@@ -162,6 +242,9 @@ func emerge(age:float, t:float):
 	prize.update_surface(t,front,smoothstep(.03,.155,age))
 
 func present(dt:float,t:float,mouse:Vector2,exit_time:float):
+	if active_cards.size()>1:
+		_group_present(dt,t,mouse,exit_time)
+		return
 	prize.visible = true
 	var offset := (mouse-Vector2(960,562))/Vector2(213,326)
 	var active := offset.abs().x<=1.06 and offset.abs().y<1.1 and exit_time<0.

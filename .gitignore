@@ -1,3 +1,13 @@
 .godot/
 *.log
 /employees.csv
+/build/
+/employees.xlsx
+/*.nova/
+/preview/onsite-*/
+/preview/test-roster-*.csv
+/preview/desk-*.png
+!/preview/desk-home.png
+!/preview/desk-setup.png
+!/preview/desk-winners.png
+!/preview/desk-summary.png
