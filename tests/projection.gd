@@ -83,6 +83,8 @@ func run():
 	app.setup.dismiss()
 	desk.people=Pool.new().people.slice(0,48)
 	desk.prizes[3].gift="无线降噪耳机"
+	desk.prizes[3].quota=4
+	desk.prizes[2].allow_repeat=true
 	desk.event_title="星耀之夜 · 年度盛典"
 	desk.request_start(true)
 	while not app.stage.galaxy.ready_for_show:
@@ -143,6 +145,10 @@ func run():
 	assert(s.phase=="reset")
 	while not app.stage.idle():
 		await process_frame
+	assert(app.stage.pool.prize==2 and app.stage.pool.remaining.size()==48)
+	assert(app.stage.galaxy.roster.size()==48 and app.remote_state().count==2)
+	await remote("next",app.remote_state().revision)
+	assert(app.stage.pool.prize==3 and app.stage.galaxy.roster.size()==44)
 	await key(KEY_F2)
 	await process_frame
 	assert(not app.phone.url and not app.host and output.slate.visible and not output.image.texture)

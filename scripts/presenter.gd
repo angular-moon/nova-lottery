@@ -89,7 +89,7 @@ func refresh():
 	output.text=app.output.label_for(app.output.mode) if not off else "请重新选择投影设备"
 	live.text="●   观众画面" if not paused and not off else ("●   输出已断开" if off else "●   待场中    /    仅本机预览")
 	live.add_theme_color_override("font_color",RED if off else (GOLD if paused else MINT))
-	state_text.text="候选 %d 人    ·    已中奖 %d 人"%[pool.remaining.size(),pool.records.size()]
+	state_text.text="本档候选 %d 人    ·    已中奖 %d 人次"%[pool.remaining.size(),pool.records.size()]
 	rank.text=Grades.RARITY[i]+"   /   "+Grades.NAMES[i]
 	rank.add_theme_color_override("font_color",shade)
 	prize.text=spec.name
@@ -131,7 +131,7 @@ func refresh():
 		hint="按空格确认本轮并继续"
 		can=can and stage.age>=.32
 	elif not session.next_count():
-		top="已抽完"
+		top="无人可抽" if session.left(i)>0 else "已抽完"
 		hint="请切换奖项或返回控制台"
 		can=false
 	start.text=top

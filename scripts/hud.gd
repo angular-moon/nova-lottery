@@ -208,10 +208,12 @@ func _draw():
 		var batch:int=stage.session.next_count()
 		var hint:="已抽 %d / %d    ·    本轮 %d 人"%[spec.quota-remaining,spec.quota,batch]
 		if not batch:
-			if pool.remaining.is_empty():
-				hint="没有可抽人员   ·   F2 返回控制台"
-			elif stage.session.total()==pool.records.size():
+			if stage.session.total()==pool.records.size():
 				hint="全部奖项已抽完   ·   F2 导出结果"
+			elif not stage.session.can_draw_any():
+				hint="没有可抽人员   ·   F2 返回控制台"
+			elif remaining>0:
+				hint="本档无人可抽   ·   左右键切换奖项"
 			else:
 				hint=("本档未启用" if spec.quota==0 else "本档已抽完")+"   ·   左右键切换奖项"
 		box(Rect2(705,838,510,54),27,Color(.012,.023,.06,.81),Color(GOLD,.26))
@@ -251,6 +253,8 @@ func trigger(t:float):
 	var msg := "开始抽奖" if resting else ("下一轮" if done else "揭晓大奖")
 	if (pool.remaining.is_empty() or (stage.session and not stage.session.next_count())) and resting:
 		msg="未启用" if stage.session and stage.session.data.prizes[pool.prize].quota==0 else "已抽完"
+		if stage.session and stage.session.left(pool.prize)>0:
+			msg="无人可抽"
 	if stage.state==stage.Mode.SPIN and stage.session:
 		label("Esc  取消本轮",960,1040,21,SUB,small)
 	var rect := PRIMARY
@@ -280,7 +284,7 @@ func footer():
 		var c := WHITE if s==0 else SUB
 		draw_circle(q+Vector2(0,-8),6,c,false,2.,true)
 		draw_arc(q+Vector2(0,11),10.,PI,TAU,18,c,2.2,true)
-	label("待抽人数",168,987,23,SUB,small,2.)
+	label("本档候选",168,987,23,SUB,small,2.)
 	label("1,000" if pool.remaining.size()==1000 else str(pool.remaining.size()),282,988,34,WHITE,latin)
 	p = Vector2(1697,987)
 	var tint := GOLD if hover=="history" else WHITE
@@ -332,7 +336,7 @@ func collection_page():
 			label("还没有中奖记录",960,612,32,WHITE,font,3.)
 			return
 		if not stage.clean:
-			label("本场已抽出 %d 人"%total,960,153,24,SUB,small,2.)
+			label("本场已抽出 %d 人次"%total,960,153,24,SUB,small,2.)
 		for i in gallery.count():
 			if detail and i!=gallery.focus:
 				continue

@@ -123,6 +123,7 @@ func command(action: String):
 					collection.focus=collection.hovered(hud.get_local_mouse_position())
 		return
 	if collection.gallery:
+		var prior:=pool.prize
 		match action:
 			"compare":
 				collection.compare(collection.hovered(hud.get_local_mouse_position()))
@@ -148,6 +149,8 @@ func command(action: String):
 				sound.play("tick")
 			"draw":
 				collection.close()
+		if session and prior!=pool.prize:
+			galaxy.assign_cards(pool.remaining)
 		return
 	match action:
 		"console":
@@ -183,6 +186,8 @@ func command(action: String):
 					pool.prize = posmod(pool.prize+(1 if action=="next" else -1),pool.PRIZES.size())
 					if not session or session.data.prizes[pool.prize].quota>0:
 						break
+				if session:
+					galaxy.assign_cards(pool.remaining)
 				sound.play("tick")
 		"draw":
 			if idle() and not pool.remaining.is_empty():
@@ -335,6 +340,8 @@ func _process(dt):
 				if age>1.:
 					if session:
 						session.advance_rank()
+						if rank!=pool.prize:
+							galaxy.assign_cards(pool.remaining)
 					enter(Mode.IDLE)
 	galaxy.rank=rank
 	galaxy.lock_badge(pool.winner,lock)

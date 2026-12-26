@@ -31,7 +31,7 @@ func _initialize():
 	var path := ProjectSettings.globalize_path(PREFIX + Crypto.new().generate_random_bytes(12).hex_encode())
 	assert(not DirAccess.dir_exists_absolute(path))
 	disk = SimulatedDisk.new(path)
-	var ok := _configuration() and _practice() and _rounds() and _failures() and _invalid_events()
+	var ok := _configuration() and _practice() and _rounds() and _repeat_prizes() and _failures() and _invalid_events()
 	_cleanup(path)
 	if ok:
 		print("PASS event_session")
@@ -72,7 +72,7 @@ func _configuration() -> bool:
 		var bad := _people()
 		bad[1].merge(field, true)
 		assert(Session.config_error("测试", bad, _prizes()))
-	for field in [{"quota":-1}, {"quota":"0"}, {"batch":0}, {"batch":5}, {"name":"幸运星"}]:
+	for field in [{"quota":-1}, {"quota":"0"}, {"batch":0}, {"batch":5}, {"name":"幸运星"}, {"allow_repeat":1}]:
 		var bad := _prizes()
 		bad[0].merge(field, true)
 		assert(Session.config_error("测试", _people(), bad))
@@ -179,6 +179,73 @@ func _rounds() -> bool:
 	print("PASS immutable source, pending replay, quotas, final batch, replacement, stale windows")
 	return true
 
+func _repeat_prizes() -> bool:
+	var prizes := Session.defaults(4)
+	for spec in prizes:
+		assert(not spec.allow_repeat)
+	prizes[3].quota = 2
+	prizes[3].batch = 2
+	assert(Session.config_error("普通奖超额", _people(4), prizes))
+	prizes[0].allow_repeat = true
+	prizes[0].quota = 5
+	assert(Session.config_error("单档超额", _people(4), prizes))
+	prizes[0].quota = 4
+	prizes[0].batch = 2
+	var s := Session.new(disk)
+	assert(s.create("全员特等奖", _people(4), prizes, false).is_empty())
+	var key: String = s.data.key
+	var ordinary := {}
+	for rank in [3, 2, 1]:
+		assert(s.pool.prize == rank and s.draw().is_empty())
+		for record in s.current:
+			assert(not ordinary.has(record.id))
+			ordinary[record.id] = true
+		assert(s.acknowledge().is_empty())
+		s.advance_rank()
+	assert(ordinary.size() == 4 and s.pool.prize == 0 and s.pool.remaining == range(4))
+	s.pool.prize = 2
+	assert(s.pool.remaining.is_empty() and not s.next_count() and s.can_draw_any())
+	s.pool.prize = 0
+	assert(s.draw().is_empty() and s.current.size() == 2)
+	var pending := _view(s)
+	s = Session.new(disk)
+	assert(s.restore(key).is_empty() and _view(s) == pending)
+	assert(s.acknowledge().is_empty() and s.pool.remaining.size() == 2)
+	assert(s.draw().is_empty() and s.acknowledge().is_empty())
+	var grand := {}
+	for r in s.data.records.slice(4):
+		assert(r.rank == 0 and ordinary.has(r.id) and not grand.has(r.id))
+		grand[r.id] = true
+	assert(grand.size() == 4 and not s.can_draw_any())
+	# An earlier award can be voided after a valid win in another tier.
+	assert(s.cancel_award(0,"缺席").is_empty() and s.restore(key).is_empty())
+	assert(s.counts == [4,1,1,1] and not s.can_draw_any())
+
+	prizes[0].quota = 2
+	prizes[2].allow_repeat = true
+	assert(s.create("切换奖项", _people(4), prizes, true).is_empty())
+	s.pool.prize = 2
+	assert(s.draw().is_empty() and s.acknowledge().is_empty())
+	var winner: int = s.data.records[0].id
+	s.pool.prize = 3
+	assert(not s.pool.remaining.has(winner))
+	s.pool.prize = 0
+	assert(s.pool.remaining.has(winner))
+	assert(s.cancel_award(0,"未到场").is_empty())
+	for rank in 4:
+		s.pool.prize = rank
+		assert(not s.pool.remaining.has(winner))
+
+	var legacy := _prizes()
+	for spec in legacy:
+		spec.erase("allow_repeat")
+	assert(s.create("旧版活动",_people(),legacy,false).is_empty())
+	assert(s.draw().is_empty() and s.acknowledge().is_empty() and s.restore(s.data.key).is_empty())
+	s.pool.prize = 0
+	assert(s.pool.remaining.size() == 7)
+	print("PASS cross-tier eligibility, per-tier uniqueness, replay, voids and legacy events")
+	return true
+
 func _failures() -> bool:
 	var s := Session.new(disk)
 	assert(s.create("中断测试", _people(), _prizes(), false).is_empty())
@@ -218,7 +285,12 @@ func _invalid_events() -> bool:
 	voided.void_at = "2026-12-31 12:01:00"
 	var unpaired := voided.duplicate()
 	unpaired.void_reason = ""
+	var open_prizes := _prizes()
+	open_prizes[2].allow_repeat = true
 	var cases := [
+		{"prizes":open_prizes, "records":[_record(0,2), _record(0,2,2)]},
+		{"prizes":open_prizes, "records":[_record(0,2), _record(0,3,2)]},
+		{"prizes":open_prizes, "records":[voided, _record(0,2,2)]},
 		{"schema":2}, {"schema":"wrong"}, {"pending":true}, {"records":"bad"}, {"records":[null]},
 		{"records":[_record(-1)]}, {"records":[_record(11)]}, {"records":[_record(1, 4)]},
 		{"records":[_record(0), _record(0)]}, {"records":[_record(0, 3, 2)]},

@@ -6,7 +6,11 @@ var PRIZES := ["特等奖", "一等奖", "二等奖", "三等奖"]
 const ENGLISH = ["GRAND PRIZE", "FIRST PRIZE", "SECOND PRIZE", "THIRD PRIZE"]
 const TEAMS = ["研发中心", "产品设计部", "市场部", "客户成功部", "运营中心", "人力资源部", "财务部", "销售中心"]
 var people := []
-var remaining := []
+var candidates_by_rank := []
+var remaining := []:
+	get:
+		# Standalone demos use a single shuffled list.
+		return candidates_by_rank[prize] if candidates_by_rank else remaining
 var records := []
 var prize := 0
 var winner := -1

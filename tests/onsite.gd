@@ -90,6 +90,10 @@ func run():
 	file.close()
 	d.form[3][0].text="星光同行年度纪念"
 	d.form[3][0].text_changed.emit(d.form[3][0].text)
+	for row in d.form:
+		assert(not row[4].button_pressed)
+	d.form[0][4].button_pressed=true
+	assert(d.prizes[0].allow_repeat)
 	d.roster_dir=store.folder()
 	d.choose_file("import")
 	await snap("chooser")
@@ -105,6 +109,7 @@ func run():
 	assert(not d.filebox)
 	assert(d.people.size()==36)
 	assert(d.form[3][0].text=="星光同行年度纪念")
+	assert(d.form[0][4].button_pressed and not d.form[1][4].button_pressed)
 	d.title_input.text="星耀之夜 · 年度盛典"
 	d.title_input.text_changed.emit(d.title_input.text)
 	d.form[3][1].text="无线降噪耳机"
@@ -182,7 +187,16 @@ func run():
 	assert(not s.session.data.pending and s.pool.remaining.size()==32)
 	for n in [2,3,1]:
 		var rank:int=1 if n==3 else (2 if n==2 else 0)
-		s.pool.prize=rank
+		for step in 4:
+			if s.pool.prize==rank:
+				break
+			await press(KEY_LEFT)
+		assert(s.pool.prize==rank)
+		var expected:=36 if rank==0 else 36-s.pool.records.size()
+		assert(s.pool.remaining.size()==expected and s.galaxy.roster.size()==expected)
+		if rank==0:
+			for id in ids:
+				assert(s.galaxy.roster.has(id))
 		await press(KEY_SPACE)
 		for i in 21:
 			await process_frame
@@ -217,6 +231,9 @@ func run():
 	assert(FileAccess.file_exists(test_dir.path_join("results.csv")))
 	d.duplicate_event()
 	assert(not d.current and d.people.size()==36)
+	assert(d.form[0][4].button_pressed)
+	d.form[0][4].button_pressed=false
+	assert(not d.prizes[0].allow_repeat)
 	assert(store.list_events().size()==1)
 	remove_test(test_dir)
 	print("PASS control desk, rehearsal, 4-person commit + restart, history, switching tiers, void, export")

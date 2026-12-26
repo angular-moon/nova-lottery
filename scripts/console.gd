@@ -133,7 +133,7 @@ func draft():
 	title_input=field(event_title,"输入年会或活动名称",255,159,780,70,32)
 	title_input.text_changed.connect(func(value):event_title=value)
 	slab(1325,184,12,12,MINT,Color.TRANSPARENT,6)
-	caption("本机离线    /    全场不重复    /    正式开奖自动保存",1351,163,490,54,21,SUB)
+	caption("本机离线    /    同奖不重复    /    正式开奖自动保存",1351,163,490,54,21,SUB)
 	slab(94,267,685,555)
 	slab(808,267,1021,555)
 	caption("参与名单",133,291,180,59,30,WHITE,true)
@@ -156,27 +156,53 @@ func draft():
 	caption("奖项设置",849,291,220,59,30,WHITE,true)
 	caption("名额填 0 可停用该档",1408,297,380,48,21,SUB,false,HORIZONTAL_ALIGNMENT_RIGHT)
 	stroke(847,368,943)
-	for item in [["特效",849,94],["奖项名称",953,212],["奖品（选填）",1190,292],["名额",1546,89],["每轮人数",1668,127]]:
+	for item in [["特效",849,94],["奖项名称",950,191],["奖品（选填）",1158,197],["名额",1399,70],["每轮人数",1480,102]]:
 		caption(item[0],item[1],385,item[2],48,21,SUB)
+	caption("允许已中奖人员参与",1584,385,210,48,21,SUB,false,HORIZONTAL_ALIGNMENT_CENTER)
 	for i in 4:
 		var y:=437+84*i
 		var spec:Dictionary=prizes[i]
 		mark(i,848,y+9)
 		var inputs:=[
-			field(str(spec.name),"奖项",949,y,219,62,8),
-			field(str(spec.gift),"奖品名称",1185,y,316,62,24),
-			field(str(spec.quota),"0",1519,y,107,62,4,true),
-			field(str(spec.batch),"1–4",1645,y,143,62,2,true)]
+			field(str(spec.name),"奖项",946,y,194,62,8),
+			field(str(spec.gift),"奖品名称",1154,y,209,62,24),
+			field(str(spec.quota),"0",1377,y,88,62,4,true),
+			field(str(spec.batch),"1–4",1479,y,88,62,2,true),
+			repeat_switch(i,y,spec.get("allow_repeat",false))]
+		inputs[0].add_theme_font_size_override("font_size",20)
 		form.append(inputs)
 		for j in 4:
 			inputs[j].text_changed.connect(edit_spec.bind(i,j))
-	caption("每轮可抽 1 至 4 人，最后一轮按剩余名额抽取。",849,765,950,37,20,DIM)
+	caption("每轮 1 至 4 人。开启后，其他奖项的中奖者也能参与本档，同一奖项每人限中一次。",849,765,950,37,20,DIM)
 	slab(94,859,1735,128,Color("101932f5"))
 	tally=caption("",135,877,940,53,27,WHITE,true)
 	caption("彩排不保存结果。未导入名单时，彩排使用 1,000 位虚拟员工。",135,929,990,36,20,SUB)
 	action("进入彩排",1268,887,211,70,request_start.bind(true),"ghost",25)
 	action("创建正式活动",1498,887,292,70,request_start.bind(false),"primary",26)
 	refresh_count()
+
+func repeat_switch(rank:int,y:int,enabled:bool) -> Button:
+	var button:=Button.new()
+	button.toggle_mode=true
+	button.button_pressed=enabled
+	button.text="已开启" if enabled else "已关闭"
+	button.tooltip_text="允许已中奖人员参与本档，同一工号在本档最多中一次"
+	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	button.add_theme_font_size_override("font_size",21)
+	button.add_theme_color_override("font_color",SUB)
+	button.add_theme_stylebox_override("normal",style(FIELD,EDGE,27))
+	button.add_theme_stylebox_override("hover",style(PANEL,DIM,27))
+	button.add_theme_stylebox_override("focus",style(Color.TRANSPARENT,GOLD,27))
+	for state in ["pressed","hover_pressed"]:
+		button.add_theme_stylebox_override(state,style(Color("14393e"),MINT,27))
+		button.add_theme_color_override("font_"+state+"_color",MINT)
+	button.toggled.connect(func(on:bool):
+		button.text="已开启" if on else "已关闭"
+		prizes[rank].allow_repeat=on
+		changed_prizes=true
+		refresh_count())
+	place(button,1615,y+4,148,54)
+	return button
 
 func edit_spec(value:String,i:int,j:int):
 	var attr:String=["name","gift","quota","batch"][j]
@@ -196,13 +222,13 @@ func refresh_count():
 			tally.add_theme_color_override("font_color",RED)
 			return
 		total+=spec.quota
-	var over:bool=not people.is_empty() and total>people.size()
+	var issue:=Session.quota_error(people.size(),prizes) if people else ""
 	tally.text="名单 %d 人    /    共 %d 个中奖名额"%[people.size(),total]
-	if over:
-		tally.text+="    ·    名额超出 %d 人"%(total-people.size())
+	if issue:
+		tally.text=issue
 	if import_issue:
 		tally.text="导入未成功，请重新选择名单"
-	tally.add_theme_color_override("font_color",RED if over or import_issue else GOLD)
+	tally.add_theme_color_override("font_color",RED if issue or import_issue else GOLD)
 
 func import_roster(path:String):
 	var result:=Files.read_roster(path)
@@ -441,7 +467,10 @@ func summary():
 		mark(i,x+26,300)
 		caption(spec.name,x+119,295,160,54,19 if spec.name.length()>6 else 23,WHITE,true)
 		caption("%d / %d"%[current.counts[i],spec.quota],x+284,297,112,48,21,tone,true,HORIZONTAL_ALIGNMENT_RIGHT)
-		caption(spec.gift if spec.gift else ("每轮 %d 人"%spec.batch if spec.quota else "本档停用"),x+28,352,361,41,20,SUB)
+		var repeat:bool=spec.quota>0 and spec.get("allow_repeat",false)
+		caption(spec.gift if spec.gift else ("每轮 %d 人"%spec.batch if spec.quota else "本档停用"),x+28,352,216 if repeat else 361,41,20,SUB)
+		if repeat:
+			caption("允许跨奖项中奖",x+246,352,148,41,18,MINT,false,HORIZONTAL_ALIGNMENT_RIGHT)
 		_progress(i,x+26,398)
 	slab(94,434,1735,404)
 	action("中奖明细",132,457,171,51,select_tab.bind("records"),"ghost",22).name="Results"
@@ -450,8 +479,8 @@ func summary():
 	table=Control.new()
 	place(table,133,523,1656,309)
 	slab(94,859,1735,128)
-	var msg:="已中奖 %d / %d 人     ·     待抽 %d 人"%[current.pool.records.size(),current.total(),current.pool.remaining.size()]
-	var tip:="每人限中一次。作废会退回名额并保留原记录，该工号不再参与。"
+	var msg:="已抽 %d / %d 个名额     ·     %s候选 %d 人"%[current.pool.records.size(),current.total(),data.prizes[current.pool.prize].name,current.pool.remaining.size()]
+	var tip:="同一奖项每人限中一次。作废会退回名额并保留原记录，该工号不再参与。"
 	var button:="继续抽奖"
 	if data.pending:
 		button="重播已锁定轮次"
@@ -459,7 +488,7 @@ func summary():
 	elif current.pool.records.size()==current.total():
 		button="查看舞台"
 		tip="所有名额已抽完，可导出中奖明细。"
-	elif current.pool.remaining.is_empty():
+	elif not current.can_draw_any():
 		button="查看舞台"
 		tip="已没有可抽人员，作废的工号不会回到奖池。"
 	caption(msg,135,877,1160,53,27,GOLD,true)
@@ -498,7 +527,8 @@ func void_record(reason:String,idx:int):
 	var issue:=current.cancel_award(idx,reason)
 	if not issue:
 		summary()
-		notify("已记录作废原因，返回舞台可补抽该奖项",true)
+		var rank:int=current.data.records[idx].rank
+		notify("已作废，该奖项已无人可补抽" if current.pool.candidates_by_rank[rank].is_empty() else "已记录作废原因，返回舞台可补抽该奖项",true)
 	else:
 		notify(issue)
 
