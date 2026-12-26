@@ -10,6 +10,11 @@ const { setTimeout: delay } = require('node:timers/promises');
 // Byte ranges in the official 4.8-stable TPZ, including each ZIP local header.
 const url = 'https://godot-releases.nbg1.your-objectstorage.com/4.8-stable/Godot_v4.8-stable_export_templates.tpz';
 const templates = {
+  web: {
+    file: 'web_nothreads_release.zip', start: 1123487494, length: 9688944, size: 9705503,
+    archiveHash: 'b04da20d8173b4ceceed7bd3b67dc09410d8ff967a49073af3f73baca8909a3f',
+    hash: 'db4f4b1b66353f7e33e0f190dc2e608e50970a1995e8ad9628e8d2852e57105a',
+  },
   windows: {
     file: 'windows_release_x86_64.exe', start: 1313683665, length: 37354608, size: 104544768,
     archiveHash: '57f8b05a3cbc8d31f55a69d57ef0f60e86ccb30e85d93ca73ce9e0352c34da24',

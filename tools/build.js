@@ -269,4 +269,5 @@ async function buildReleases(source, targets, fetchTemplate) {
   }
 }
 
-module.exports = { buildReleases, selectTargets, canRun, prepareOutput, publishReleases };
+module.exports = { buildReleases, selectTargets, canRun, prepareOutput, publishReleases,
+  stageProject, prepareEditor };

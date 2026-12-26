@@ -1,0 +1,100 @@
+'use strict';
+
+// Optional local end-to-end test, isolated browser profile, loopback only.
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { serve } = require('./serve');
+const { temp } = require('../godot');
+const { chromium } = require(require.resolve('playwright-core', {paths: [__dirname, path.join(temp, 'web-pc')]}));
+
+async function run(channel) {
+  const server = serve(0);
+  await once(server, 'listening');
+  let browser;
+  try {
+    browser = await chromium.launch({ channel, headless: true, args: ['--enable-gpu'] });
+    const context = await browser.newContext({ viewport: {width:1280, height:720}, acceptDownloads: true });
+    const page = await context.newPage();
+    const out = path.join(temp, 'web-pc', channel);
+    fs.mkdirSync(out, { recursive: true });
+    const errors = [];
+    page.on('console', msg => {
+      if (msg.type() === 'error') errors.push(msg.text());
+      if (errors.length < 12) console.log(msg.type(), msg.text().slice(0,250));
+    });
+    page.on('pageerror', error => errors.push(error.message));
+    const wait = ms => page.waitForTimeout(ms);
+    const shot = async name => {
+      await page.screenshot({path:path.join(out, name + '.jpg'), quality:95});
+      console.log(name, Date.now() - start);
+    };
+    const click = (x,y) => page.mouse.click(x/1.5,y/1.5);
+    const key = k => page.keyboard.press(k);
+    const start = Date.now();
+    async function ready() {
+      await page.locator('#status').waitFor({ state: 'detached', timeout: 40000 });
+      await wait(2100);
+      assert.equal(await page.evaluate(() => window.NOVAWeb.writable), true);
+    }
+    const download = async (x,y,name) => {
+      const [file] = await Promise.all([page.waitForEvent('download',{timeout:8000}),click(x,y)]);
+      const target = path.join(out, name + '.csv');
+      await file.saveAs(target);
+      return fs.readFileSync(target,'utf8');
+    };
+    await page.goto('http://127.0.0.1:' + server.address().port + '/');
+    await ready();
+    await shot('home');
+    const duplicate = await context.newPage();
+    await duplicate.goto(page.url(), {waitUntil:'domcontentloaded'});
+    await duplicate.locator('dialog[open]').waitFor({ timeout:5000 });
+    assert.equal(await duplicate.evaluate(() => window.NOVAWeb.writable), false);
+    await duplicate.close();
+    await page.bringToFront();
+    await wait(350);
+    await click(1200,76); await wait(420); await shot('settings'); await click(1710,74); await wait(400);
+    const template = await download(564,310,'sample');
+    assert.match(template, /工号,姓名,部门/);
+    const rows = Array.from({length:24},(_,i) => [(1000+i), '测试员工'+(i+1), '演示组','',''].join(','));
+    const csv = [template.split('\n')[0].trim(), ...rows].join('\n');
+    await wait(800);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),click(355,735)])
+      .catch(async error => {await shot('picker-error');throw error;});
+    await chooser.setFiles(process.argv[3] || {name:'虚拟名单.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+    await wait(1000); await shot('import');
+    await click(1600,904); await wait(420); await shot('check');
+    await click(1174,692); await wait(7000); await shot('formal');
+    await key('Space'); await wait(1900); await shot('spin'); await key('Space');
+    // On Chrome, reload during the reveal to test recovery of an interrupted draw.
+    await wait(channel === 'chrome' ? 800 : 6800); await shot('locked');
+    await page.reload(); await ready(); await shot('history');
+    await click(1550,377); await wait(640); await shot('pending');
+    await click(1695,200); await wait(440);
+    const pending = await download(1175,690,'pending');
+    assert.equal(pending.trimEnd().split('\n').length,5);
+    await wait(400); await click(1600,921); await wait(9000); await shot('replay');
+    await key('F2'); await wait(1600); await shot('summary');
+    const confirmed = await download(1695,200,'confirmed');
+    assert.equal(confirmed, pending, 'The same four winners must be retained.');
+    assert.equal(new Set(confirmed.trimEnd().split('\n').slice(1).map(row=>row.split(',')[5])).size,4);
+    await wait(800);
+    await click(1700,594); await wait(400); await page.keyboard.type('void-test'); await wait(200);
+    await click(1180,690); await wait(600); await shot('void');
+    await click(1600,920); await wait(3500);
+    await key('Space'); await wait(1600); await key('Space'); await wait(6800);
+    await key('F2'); await wait(1200); await shot('redraw');
+    const amended = await download(1695,200,'amended');
+    assert.match(amended, /作废,[^,]+,void-test/);
+    const records = amended.trimEnd().split('\n').slice(1);
+    assert.equal(records.length,8);
+    assert.equal(new Set(records.map(row=>row.split(',')[5])).size,8);
+    assert.deepEqual(errors, []);
+    console.log('PASS import / lock / reload / replay / confirm / void / redraw / export');
+  } finally {
+    await browser?.close();
+    server.close();
+  }
+}
+run(process.argv[2] || 'chrome').catch(e => {console.error(e); process.exitCode = 1;});
