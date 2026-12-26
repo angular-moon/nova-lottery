@@ -106,6 +106,10 @@ func new_activity():
 		new_draft()
 
 func new_draft():
+	reset_draft()
+	draft()
+
+func reset_draft():
 	current=null
 	source=""
 	import_issue=""
@@ -114,7 +118,6 @@ func new_draft():
 	changed_prizes=false
 	changed_amounts=false
 	event_title="星耀盛典"
-	draft()
 
 func duplicate_event():
 	people=current.data.people.duplicate(true)
@@ -424,9 +427,10 @@ func proceed(cb:Callable,edit:LineEdit):
 		close_modal()
 		cb.call()
 
-func events():
+func events(index:=0):
 	history=store.list_events()
 	base("events")
+	number=index
 	caption("历史活动",98,156,313,79,39,WHITE,true)
 	caption("按最近保存排序   ·   存档只保存在这台电脑",354,175,750,55,22,SUB)
 	action("打开存档目录",1580,163,246,62,open_folder)
@@ -449,6 +453,18 @@ func load_activity(key:String):
 		return
 	current=live
 	summary()
+
+func ask_delete_activity(record:Dictionary):
+	var heading:="删除历史活动  ·  存档编号 %s"%record.key.left(8)
+	var body:="「%s」\n将永久删除本场的名单、奖项和全部中奖记录，无法撤销。"%record.title
+	confirm(heading,body,"确认删除",delete_activity.bind(record.key,record.revision))
+
+func delete_activity(key:String,revision:int):
+	var issue:=store.delete_event(key,revision)
+	if not issue and current and current.data.key==key:
+		reset_draft()
+	events(number)
+	notify(issue if issue else "已删除该活动的本机存档",issue.is_empty())
 
 func summary():
 	base("summary")
@@ -599,11 +615,13 @@ func render_table():
 			var record:Dictionary=rows[start+i]
 			caption(record.title,0,y,677,58,27,WHITE,true)
 			if record.issue:
-				caption(record.issue,714,y,926,61,21,RED)
+				caption(record.issue,731,y,782,61,21,RED)
 			else:
 				caption(record.updated,731,y,359,60,23,SUB)
-				caption(record.key.left(8),1144,y,240,60,23,DIM)
-				action("载入活动",1477,y+3,175,54,load_activity.bind(record.key),"gold",22)
+				caption(record.key.left(8),1144,y,180,60,23,DIM)
+				action("载入活动",1344,y+3,175,54,load_activity.bind(record.key),"gold",22)
+			if record.get("can_delete",false):
+				action("删除",1540,y+3,112,54,ask_delete_activity.bind(record),"red",22)
 			stroke(0,y+67,width)
 		else:
 			var idx:int=rows[start+i][0]

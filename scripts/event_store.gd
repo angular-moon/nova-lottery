@@ -63,7 +63,9 @@ func _write(path: String, payload: PackedByteArray) -> bool:
 func _snapshot(key: String) -> Dictionary:
 	if not _valid_key(key):
 		return _failure("活动编号无效")
-	var home := _home(key)
+	return _read_snapshot(key, _home(key))
+
+func _read_snapshot(key: String, home: String) -> Dictionary:
 	var directory := DirAccess.open(home)
 	if directory == null:
 		return _failure("活动存档不存在或无法访问")
@@ -116,12 +118,67 @@ func list_events() -> Array:
 		summaries.append({
 			"key": key, "title": event.get("title", "异常存档 · " + key.left(8)),
 			"revision": event.get("revision", 0), "updated": event.get("updated", ""),
+			"can_delete": _valid_key(key) and not directory.is_link(name),
 			"issue": result.issue, "stamp": result.get("stamp", 0)
 		})
 	summaries.sort_custom(func(a, b): return a.stamp > b.stamp)
 	for item in summaries:
 		item.erase("stamp")
 	return summaries
+
+func delete_event(key: String, revision: int) -> String:
+	if not _valid_key(key):
+		return "活动编号无效"
+	var root := DirAccess.open(_root)
+	var home := _home(key)
+	if root == null or not root.dir_exists(home.get_file()):
+		return "活动存档不存在或无法访问"
+	if root.is_link(home.get_file()):
+		return "无法安全删除，请检查存档目录"
+	# Take the archive out of the save path before checking the confirmed
+	# version. A concurrent save either published first or can no longer commit.
+	var pending := _root.path_join(".deleting-" + key + "-" + _id())
+	if DirAccess.rename_absolute(home, pending) != OK:
+		return "无法删除，请检查存档是否存在、被占用或缺少权限"
+	var issue := _remove_archive(pending, key, revision)
+	if issue and DirAccess.rename_absolute(pending, home) != OK:
+		return "删除未完成，请打开存档目录检查 " + pending.get_file()
+	return issue
+
+func _remove_archive(path: String, key: String, revision: int) -> String:
+	var snapshot := _read_snapshot(key, path)
+	if snapshot.event.get("revision", 0) != revision:
+		return CONFLICT
+	# Never recurse into arbitrary directories or delete user-added files.
+	var unsafe := "存档中有其他文件或链接，请打开存档目录核对后再删除"
+	var failed := "删除未完成，请检查文件占用和写入权限后重试"
+	var directory := DirAccess.open(path)
+	if directory == null:
+		return failed
+	directory.include_hidden = true
+	if directory.get_files():
+		return unsafe
+	var targets := PackedStringArray()
+	for name in directory.get_directories():
+		if name.length() != 10 or name.to_int() < 1 or name != "%010d" % name.to_int() or directory.is_link(name):
+			return unsafe
+		var slot := path.path_join(name)
+		var version := DirAccess.open(slot)
+		if version == null:
+			return failed
+		version.include_hidden = true
+		if version.get_directories():
+			return unsafe
+		for file in version.get_files():
+			if file not in [FILE, BACKUP, RECEIPT, SUPERSEDED] or version.is_link(file):
+				return unsafe
+			targets.append(slot.path_join(file))
+		targets.append(slot)
+	targets.append(path)
+	for target in targets:
+		if DirAccess.remove_absolute(target) != OK:
+			return failed
+	return ""
 
 func _discard_staging(pending: String, slot: String):
 	for name in [FILE, BACKUP, RECEIPT]:

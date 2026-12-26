@@ -129,6 +129,41 @@ func _test(path: String, token: String):
 	assert(store.load_event(event.key).event == current)
 	assert(store.load_event(second.key).event == second)
 	print("PASS corruption blocked, identical backup verified, separate events intact")
+	_test_delete(store, current, second)
+
+func _test_delete(store: Store, event: Dictionary, other: Dictionary):
+	var home := store.folder().path_join(event.key + ".nova")
+	assert(store.delete_event("../" + event.key, event.revision))
+	assert(store.delete_event(event.key, event.revision - 1) == Store.CONFLICT)
+	assert(store.load_event(event.key).event == event)
+	# A file saved alongside our snapshots must block deletion before any
+	# versions have been removed.
+	var extra := home.path_join("0000000004/results.csv")
+	var file := FileAccess.open(extra, FileAccess.WRITE)
+	file.store_string("export")
+	file.close()
+	assert(store.delete_event(event.key, event.revision))
+	assert(FileAccess.get_file_as_string(extra) == "export")
+	assert(store.load_event(event.key).event == event)
+	assert(DirAccess.remove_absolute(extra) == OK)
+	assert(store.delete_event(event.key, event.revision).is_empty())
+	assert(not DirAccess.dir_exists_absolute(home))
+	assert(store.delete_event(event.key, event.revision))
+	assert(store.save(event))
+	var reopened := Store.new(store.folder())
+	assert(reopened.list_events().size() == 1 and reopened.load_event(other.key).event == other)
+	# A broken archive can be removed only after the user sees it as broken.
+	var damaged := store.folder().path_join(other.key + ".nova/0000000001/" + Store.FILE)
+	assert(DirAccess.remove_absolute(damaged) == OK)
+	assert(store.delete_event(other.key, other.revision))
+	var row: Dictionary = store.list_events()[0]
+	assert(row.issue and row.can_delete and row.revision == 0)
+	assert(store.delete_event(row.key, row.revision).is_empty())
+	assert(reopened.list_events().is_empty())
+	var directory := DirAccess.open(store.folder())
+	directory.include_hidden = true
+	assert(directory.get_directories() == PackedStringArray([".pending-abandoned"]))
+	print("PASS delete selected archive, stale version, extra files, restart and damaged archive")
 
 func _cleanup(path: String):
 	assert(path.begins_with(ProjectSettings.globalize_path(PREFIX)))

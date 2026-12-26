@@ -235,6 +235,50 @@ func run():
 	d.form[0][4].button_pressed=false
 	assert(not d.prizes[0].allow_repeat)
 	assert(store.list_events().size()==1)
+	await delete_history(d)
 	remove_test(test_dir)
 	print("PASS control desk, rehearsal, 4-person commit + restart, history, switching tiers, void, export")
 	quit()
+
+func click_delete(d:App.Desk):
+	for button in d.table.get_children():
+		if button is Button and button.text=="删除":
+			button.pressed.emit()
+			assert(d.modal and not d.content.can_process())
+			return
+	assert(false,"Missing history delete button")
+
+func delete_history(d:App.Desk):
+	var key:String=store.list_events()[0].key
+	for i in 7:
+		var other:=App.Desk.Session.new(store)
+		assert(other.create("同名活动".repeat(8),d.people,d.prizes,false).is_empty())
+	d.events()
+	await snap("history")
+	click_delete(d)
+	await snap("delete")
+	await press(KEY_ESCAPE)
+	assert(not d.modal and store.list_events().size()==8)
+	d.turn(1)
+	var selected:String=d.history[6].key
+	click_delete(d)
+	d.modal.get_child(-1).pressed.emit()
+	assert(d.number==1 and d.history.size()==7 and store.load_event(selected).issue)
+	d.back()
+	assert(d.page=="draft" and d.people.size()==36)
+	d.load_activity(key)
+	d.events()
+	click_delete(d)
+	d.modal.get_child(-1).pressed.emit()
+	assert(d.current.data.key==key and d.history.size()==6)
+	d.turn(1)
+	assert(d.number==0)
+	for remaining in range(5,-1,-1):
+		click_delete(d)
+		d.modal.get_child(-1).pressed.emit()
+		assert(d.history.size()==remaining)
+	assert(not d.current and not d.people)
+	assert(store.list_events().is_empty() and FileAccess.file_exists(test_dir.path_join("results.csv")))
+	d.back()
+	assert(d.page=="draft" and not d.people)
+	print("PASS history deletion, cancel, pagination, drafts, current event and CSV retention")
