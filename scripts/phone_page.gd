@@ -23,7 +23,10 @@ main{min-height:100vh;min-height:100svh;max-width:504px;margin:auto;display:flex
 header,footer,.row,.brand,.link,.sound,.switch,.prize{display:flex;align-items:center}
 header,footer,.row{justify-content:space-between;gap:10px}
 header{min-height:54px;border-bottom:1px solid #2c3955}
-.brand{gap:9px;color:var(--gold);font-size:19px;font-weight:650;letter-spacing:.22em}
+.brand{gap:9px;color:var(--gold);font-size:19px;font-weight:650;letter-spacing:.22em;min-width:0}
+.brand svg,.brand img,.link{flex:none}
+#brand{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#logo{object-fit:contain}
 .link{gap:8px;color:var(--muted);font-size:13px}
 .link:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 10px currentColor}
 .on{color:#75ebc7}
@@ -56,12 +59,14 @@ form .main{margin-top:16px;min-height:60px;font-size:19px}
 #mode.practice{color:#94e8ff}
 .sound{flex:none;gap:5px;font-size:14px;padding:0 11px}
 .sound svg{width:18px}
-.prize{position:relative;flex-direction:column;justify-content:center;min-height:clamp(210px,38vh,322px);
+.prize{position:relative;flex-direction:column;justify-content:center;min-height:clamp(190px,30vh,266px);
  margin:14px 0 18px;padding:16px 0;border:1px solid #364361;border-radius:24px;
  background:radial-gradient(ellipse at center,#273758 0%,#132041 50%,#0c152c 90%);overflow:hidden}
 .prize .orbit{position:absolute;width:125%;height:auto;opacity:.35;
  mask-image:radial-gradient(ellipse 43% 48%,#0003,#0007 45%,#000 85%)}
-.grade{position:relative;font-weight:750;letter-spacing:.15em;color:var(--tone);font-size:16px}
+.grade{position:relative;display:flex;gap:12px;align-items:center;font-weight:750;letter-spacing:.15em;color:var(--tone);font-size:16px}
+#motion{display:flex;gap:7px;align-items:center;min-height:44px;border-radius:22px;padding:0 13px;color:var(--tone);font-size:14px;font-weight:500}
+#motion svg{width:17px;height:17px}
 .switch{position:relative;width:100%;padding:0 9px;gap:5px;margin:12px 0;justify-content:space-between}
 .switch button{min-width:46px;height:52px;display:grid;place-items:center;padding:0;border-radius:16px;color:var(--tone)}
 #prize{font-size:clamp(21px,6.8vw,32px);font-weight:750;letter-spacing:.025em;text-wrap:balance;overflow-wrap:anywhere;
@@ -71,20 +76,33 @@ form .main{margin-top:16px;min-height:60px;font-size:19px}
 #hint,#note{min-height:24px;font-size:14px;margin:0 auto 11px;color:var(--muted)}
 #note{color:#ffca99;margin:12px auto 0}
 #note:empty{display:none}
-/* Reserve the cancel slot so the main control stays under the thumb across phases. */
-.secondary{height:60px;padding-top:12px}
-#cancel{background:none;border:0;color:#ffb8a9;width:100%}
+.secondary{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0 4px}
+.secondary button{font-size:15px;padding:0 4px}
+button.active{color:var(--gold);border-color:#a98c55;background:#2d2831}
+#mix{border-top:1px solid #2c3955;margin-top:14px;padding-top:10px}
+.mix-info{display:flex;flex-wrap:wrap;gap:2px 10px;color:var(--muted);font-size:14px;text-align:left;margin-bottom:8px}
+#song{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#voiceStatus{color:var(--gold)}
+.levels{display:grid;grid-template-columns:1fr 1fr 44px 44px 44px;gap:6px;align-items:center}
+.levels button{padding:0;font-size:14px;min-height:44px}
+.levels .step{font-size:21px}
+#sfx{grid-column:span 2}
+#volume,#sfx_volume{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+#cancel{color:#ffb8a9;grid-column:1/-1}
+#progress{position:relative;color:var(--muted);font-size:13px;margin-top:6px}
+#console{font-size:14px;background:transparent;border:0;color:var(--muted)}
 footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
 #forget{color:var(--muted);background:none;border:0;font-size:14px;padding:0 6px}
-@media(max-height:675px){
+@media(max-height:780px){
  .prize{min-height:186px;margin:11px 0;padding:10px 0}.main{min-height:60px}#deck{padding-top:10px}header{min-height:44px}
- .secondary{height:50px;padding-top:2px}#counter{margin-top:8px}#event{font-size:15px;line-height:1.24}.switch{margin:8px 0}
+ .secondary{gap:6px;margin-top:8px}#counter{margin-top:8px}#event{font-size:15px;line-height:1.24}.switch{margin:8px 0}
+ #mix{margin-top:8px;padding-top:6px}.mix-info{margin-bottom:4px}
 }
 @media(max-height:450px) and (min-width:600px){
  main{max-width:810px;padding-top:4px;padding-bottom:4px}header{min-height:40px}
  #deck{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;gap:6px 20px;padding-top:8px}
  .row{grid-column:2}.prize{grid-column:1;grid-row:1/3;margin:0;min-height:164px}
- .actions{align-self:center}.main{min-height:54px}#hint{margin-bottom:4px}
+ .actions{align-self:center;min-width:0}.main{min-height:54px}#hint{margin-bottom:4px}
  #prize{font-size:24px}#setup .orbit{display:none}#setup{padding:4px 0}h1,form{margin:6px auto}
 }
 </style>
@@ -110,7 +128,7 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
 </svg>
 <main>
  <header>
-  <div class="brand"><svg width="35" height="35" aria-hidden="true"><use href="#nova"/></svg>NOVA</div>
+  <div class="brand"><svg id="defaultLogo" width="35" height="35" aria-hidden="true"><use href="#nova"/></svg><img id="logo" width="35" height="35" hidden alt=""><span id="brand">NOVA</span></div>
   <span id="link" class="link" role="status">等待配对</span>
  </header>
  <section id="setup">
@@ -131,22 +149,51 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
   </div>
   <div class="prize" aria-live="polite">
    <svg class="orbit" viewBox="-190 -102 380 204" aria-hidden="true"><use href="#rings" x="-190" y="-102" width="380" height="204"/></svg>
-   <div id="grade" class="grade"></div>
+   <div class="grade">
+    <span id="grade"></span>
+    <button id="motion" hidden disabled>
+     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg>
+     <span id="motionName"></span>
+    </button>
+   </div>
    <div class="switch">
     <button id="prev" aria-label="上一奖项" disabled><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
     <div id="prize"></div>
     <button id="next" aria-label="下一奖项" disabled><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
    </div>
-   <div id="gift"></div><div id="counter"></div>
+   <div id="gift"></div><div id="counter"></div><div id="progress"></div>
   </div>
   <div class="actions">
    <div id="hint" role="status"></div>
    <button class="main" id="draw" disabled>请稍候</button>
-   <div class="secondary"><button id="cancel" hidden disabled>取消本轮</button></div>
+   <div class="secondary">
+    <button id="cancel" hidden disabled>取消本轮</button>
+    <button id="history" disabled>中奖名单</button>
+    <button id="cover" disabled>切至待场</button>
+    <button id="fullscreen" disabled>观众全屏</button>
+    <button id="preview" disabled>本屏预览</button>
+   </div>
+   <div id="mix" role="group" aria-label="音乐与音效" hidden>
+    <div class="mix-info">
+     <span id="song"></span>
+     <span id="voiceStatus" hidden>讲话模式（音乐降至原音量的 20%）</span>
+    </div>
+    <div class="levels">
+     <button id="music" disabled>暂停音乐</button>
+     <button id="voice" aria-describedby="voiceStatus" disabled>讲话模式</button>
+     <button class="step" id="music_down" aria-label="降低音乐音量" disabled>−</button>
+     <span id="volume" aria-label="音乐音量"></span>
+     <button class="step" id="music_up" aria-label="提高音乐音量" disabled>+</button>
+     <button id="sfx" disabled>关闭音效</button>
+     <button class="step" id="sfx_down" aria-label="降低音效音量" disabled>−</button>
+     <span id="sfx_volume" aria-label="音效音量"></span>
+     <button class="step" id="sfx_up" aria-label="提高音效音量" disabled>+</button>
+    </div>
+   </div>
   </div>
  </section>
  <div id="note" role="status"></div>
- <footer><span>星耀盛典 · 手机遥控</span><button id="forget" hidden>断开连接</button></footer>
+ <footer><span>手机遥控</span><button id="console" hidden disabled>返回控制台</button><button id="forget" hidden>断开连接</button></footer>
 </main>
 <script>
 (() => {
@@ -159,8 +206,11 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
  const phases = {
    paused: ['等待舞台', '请在电脑上进入抽奖舞台'],
    loading: ['准备中', '舞台正在准备'],
+   history: ['正在展示中奖名单', '左右翻页，关闭名单后返回舞台'],
+   covered: ['待场中', '观众正在观看待场画面，恢复直播后可抽奖'],
    idle: ['开始抽奖', '确认奖项和人数后开始', 'start'],
-   spin: ['锁定并揭晓', '穿梭中，锁定后无法取消', 'lock'],
+   spin: ['锁定并揭晓', '抽奖中，锁定后无法取消', 'lock'],
+   saving: ['正在保存', '本轮结果保存中，请稍候'],
    reveal: ['正在开奖', '请等待卡牌翻面'],
    win: ['下一轮', '确认本轮结果后进入下一轮', 'advance'],
    reset: ['切换中', '正在准备下一轮']
@@ -182,6 +232,15 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
    el('forget').hidden = !active;
    el('join').disabled = el('code').disabled = active;
    write('join', active ? '正在连接…' : '连接舞台');
+   const brand = state?.brand || 'NOVA';
+   write('brand', brand);
+   document.title = brand + ' · 主持人遥控器';
+   const logo = state?.logo || '';
+   el('logo').hidden = !logo;
+   el('defaultLogo').style.display = logo ? 'none' : '';
+   if (logo && el('logo').getAttribute('src') !== logo) el('logo').src = logo;
+   if (!logo) el('logo').removeAttribute('src');
+   el('console').hidden = !state?.projected;
    if (!state) return;
    const s = state, phase = s.phase;
    const [main, hint, action] = phases[phase];
@@ -189,22 +248,63 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
    const stage = !['paused','loading'].includes(phase);
    const tone = {SP:'#ffcd75', UR:'#ffe091', SSR:'#dfacff', SR:'#97eaff'}[s.grade];
    document.documentElement.style.setProperty('--tone', tone || '#ffdb93');
-   write('event', s.title || 'NOVA');
+   const wall = phase === 'history', covered = phase === 'covered';
+   write('event', s.title || brand);
    write('mode', stage ? (s.rehearsal ? '彩排模式' : '正式活动') : '主持人遥控器');
    el('mode').className = s.rehearsal ? 'practice' : '';
-   write('grade', stage ? s.grade : 'NOVA');
-   write('prize', stage ? s.prize : main);
-   write('gift', stage ? s.gift : '');
-   write('counter', stage && s.count > 0 ? '本轮 ' + s.count + ' 人' : '');
-   write('sound', s.muted ? '开音效' : '静音');
+   write('grade', wall ? '中奖名单' : stage ? s.grade : brand);
+   el('motion').hidden = !stage || wall || !s.motion;
+   el('motion').disabled = !live || phase !== 'idle' || !s.motion;
+   write('motionName', '动画 · ' + (s.motion || ''));
+   el('motion').setAttribute('aria-label', '切换动画，当前为' + (s.motion || ''));
+   write('prize', wall ? '第 ' + s.page + ' / ' + s.pages + ' 页' : stage ? s.prize : main);
+   write('gift', wall ? (s.focus ? '本页第 ' + s.focus + ' 位' : '共 ' + s.total + ' 人次') : stage ? s.gift : '');
+   write('counter', stage && !wall ? '已抽 ' + s.awarded + ' / ' + s.quota + '　·　本轮 ' + s.count + ' 人' : '');
+   write('progress', stage && !wall ? '本档候选 ' + s.candidates + ' 人　·　共中奖 ' + s.total + ' 人次' : '');
+   write('sound', s.muted ? '取消静音' : '全部静音');
    el('wave').setAttribute('d', s.muted ? 'M17 9l5 6m-5 0 5-6' : 'M17 9q3 3 0 6M20 6q6 6 0 12');
-   el('audio').disabled = !live || !stage;
-   el('prev').disabled = el('next').disabled = !live || !s.switchable || phase !== 'idle';
+   el('audio').disabled = !live || !s.audio_available;
+   el('mix').hidden = !s.audio_available;
+   const canMix = live && s.audio_available;
+   const musicOn = s.music_enabled && !s.music_paused;
+   el('music').disabled = el('sfx').disabled = !canMix;
+   el('voice').disabled = !canMix || !s.music_enabled;
+   el('music_down').disabled = !canMix || s.music_volume <= 0;
+   el('music_up').disabled = !canMix || s.music_volume >= 100;
+   write('song', '音乐 · ' + (s.music_title || '暂无播放'));
+   el('voiceStatus').hidden = !s.voice_priority;
+   write('music', musicOn ? '暂停音乐' : '开启音乐');
+   write('voice', s.voice_priority ? '恢复音量' : '讲话模式');
+   write('volume', s.music_volume + '%');
+   el('sfx_down').disabled = !canMix || s.sfx_volume <= 0;
+   el('sfx_up').disabled = !canMix || s.sfx_volume >= 100;
+   write('sfx', s.sfx_enabled ? '关闭音效' : '开启音效');
+   write('sfx_volume', s.sfx_volume + '%');
+   el('prev').disabled = !live || !(wall ? s.can_prev : s.switchable);
+   el('next').disabled = !live || !(wall ? s.can_next : s.switchable);
+   el('prev').setAttribute('aria-label',wall ? (s.focus ? '上一位' : '上一页') : '上一奖项');
+   el('next').setAttribute('aria-label',wall ? (s.focus ? '下一位' : '下一页') : '下一奖项');
+   write('history', wall ? '关闭名单' : '中奖名单');
+   write('cover', covered ? '恢复直播' : '切至待场');
+   write('fullscreen', s.fullscreen ? '退出全屏' : s.projected ? '观众全屏' : '舞台全屏');
+   write('preview', stage && !s.can_preview ? '本屏接管中 · F8 返回' :
+     s.projected ? (s.preview ? '返回导播台' : '本屏预览') : (s.preview ? '显示按钮' : '隐藏按钮'));
+   el('history').disabled = !live || !s.can_history;
+   el('cover').disabled = !live || !s.can_cover;
+   el('cover').hidden = !s.projected;
+   el('fullscreen').disabled = !live || !stage;
+   el('preview').disabled = !live || !s.can_preview;
+   el('console').disabled = !live || !s.can_exit;
+   for (const [id, enabled] of [['history',wall],['cover',covered],['fullscreen',s.fullscreen],['preview',s.preview],
+       ['audio',s.muted],['music',!musicOn],['sfx',!s.sfx_enabled],['voice',s.voice_priority]]) {
+     el(id).classList.toggle('active',!!enabled);
+     el(id).setAttribute('aria-pressed', String(!!enabled));
+   }
    el('cancel').hidden = phase !== 'spin';
    el('cancel').disabled = !live || phase !== 'spin';
    el('draw').disabled = !live || !action || !s.available;
    write('draw', main);
-   write('hint', !ready ? '等待同步，请勿重复操作' :
+   write('hint', !ready ? '等待同步，请勿重复操作' : wall && s.focus ? '左右切换本页获奖人，关闭名单后返回舞台' :
      phase === 'idle' && !s.available ? '本档暂无可抽名额，请核对奖项' : hint);
  }
  function suspend() {
@@ -258,6 +358,10 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
        return;
      }
      if (!reply.ok) throw Error();
+     if (action === 'console') {
+       disconnect('已请求返回控制台，请在电脑上核对结果。重新开场请再次配对');
+       return;
+     }
      const next = await reply.json();
      if (request !== ticket) return;
      if (!next || !Object.prototype.hasOwnProperty.call(phases, next.phase) || typeof next.revision !== 'string') throw Error();
@@ -266,7 +370,7 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
      status('已连接', 'on');
      if (reconnecting || Date.now() >= statusUntil) write('note', '');
      reconnecting = false;
-     if (['spin','reveal','reset','loading','win'].includes(next.phase)) delay = 450;
+     if (['spin','saving','reveal','reset','loading','win'].includes(next.phase)) delay = 450;
    } catch (_) {
      if (request !== ticket) return;
      ready = false;
@@ -284,7 +388,8 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
      }
    }
  }
- for (const id of ['draw','prev','next','cancel','audio']) {
+ for (const id of ['draw','prev','next','cancel','audio','music','voice','music_down','music_up','sfx','sfx_down','sfx_up',
+     'history','cover','fullscreen','preview','console','motion']) {
    const button = el(id);
    button.onpointerdown = () => { pressed = {id, revision:button.disabled ? null : state.revision}; };
    button.onpointercancel = () => { pressed = null; };
@@ -294,6 +399,7 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
      if (stale || !ready || button.disabled || sending || Date.now() < guardUntil) return;
      const action = id === 'draw' ? phases[state.phase][2] : id;
      if (!action) return;
+     if (id === 'console' && !window.confirm('返回电脑控制台并断开遥控？已揭晓的轮次将确认，彩排结果将清空。')) return;
      const guard = id === 'draw' || id === 'cancel' ? 720 : 260;
      guardUntil = Date.now() + guard;
      clearTimeout(cooldown);

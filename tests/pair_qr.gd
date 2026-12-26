@@ -29,6 +29,7 @@ func _initialize():
 	assert(PairQR.make("配对") == null)
 	assert(PairQR.make("") == null)
 	print("PASS pairing QR, 4 independent matrix matches, payload readback, quiet zone and length limits")
+	print("NOVA_TEST_DONE pair_qr")
 	quit()
 
 # Read a clean, upright 3-M sample without using any encoder internals.

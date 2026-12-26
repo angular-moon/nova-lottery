@@ -52,9 +52,10 @@ static func _csv_cell(value:String, is_code:bool) -> String:
 	var text := value.replace("\r", " ").replace("\n", " ").replace("\t", " ").strip_edges()
 	if text.is_empty():
 		return ""
-	# Prevent spreadsheet interpretation of user-entered formulas. A tab marks
-	# numeric identifiers as text for Excel and is stripped again on import.
-	if text[0] in ["=", "+", "-", "@", "＝", "＋", "－", "＠"]:
+	# Escape both formula prefixes and the escape itself for identifiers.
+	# Removing one leading apostrophe or tab from a raw CSV code gives the
+	# original ID, so +001 and '+001 stay distinct. Tabs protect numeric IDs.
+	if (is_code and text[0] == "'") or text[0] in ["=", "+", "-", "@", "＝", "＋", "－", "＠"]:
 		return "'" + text
 	if is_code and (text.is_valid_float() or text.contains("-") or text.contains("/")):
 		return "\t" + text

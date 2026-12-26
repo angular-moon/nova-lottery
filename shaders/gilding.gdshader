@@ -41,7 +41,7 @@ void fragment(){
     }
     col=mix(col,text.rgb*(1.12+line*.26),text.a);
     alpha=max(alpha,text.a);
-    
+
     float spark=glint(p,vec2(-.479,-.58),.105+.051*sin(clock*3.2));
     spark+=glint(p,vec2(.482,.39),.13+.041*sin(clock*3.7));
     spark+=glint(p,vec2(.407,-.668),.071+.037*cos(clock*3.8));

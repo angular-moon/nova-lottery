@@ -15,7 +15,7 @@ void fragment(){
     float edge=1.-smoothstep(-.039,-.03,sd);
     float free_top=1.-smoothstep(-.575,-.43,p.y);
     float silhouette=max(edge,free_top*(1.-smoothstep(.464,.491,abs(p.x))));
-    
+
     float ends=smoothstep(.009,.016,src.y)*(1.-smoothstep(.965,.988,src.y));
     float phase=band(p);
     float glimmer=exp(-abs(phase)*11.);

@@ -1,13 +1,53 @@
+# Godot 缓存和伴随文件。示例名单使用 keep 配置，避免被当作翻译表导入。
 .godot/
+*.import
+!/employees.example.csv.import
+*.uid
+*.translation
+
+# 构建产物、测试数据、审阅截图和日志
 *.log
-/employees.csv
+*.tmp
+/.tmp/
 /build/
-/employees.xlsx
-/*.nova/
+
+# 本地音频原件和放在项目根目录的 Godot 程序
+/audio/.originals/
+/godot
+/godot4
+/Godot*.exe
+/Godot.app/
+/Godot*_linux.*
+
+# 员工名单、导出明细和活动存档
+*.csv
+*.xlsx
+!/employees.example.csv
+*.nova/
+.pending-*/
+.deleting-*/
+
+# 旧版测试留在预览目录中的文件
 /preview/onsite-*/
-/preview/test-roster-*.csv
+/preview/store-test-*/
+/preview/session-test-*/
+/preview/layout-test/
+/preview/projection-test/
 /preview/desk-*.png
 !/preview/desk-home.png
 !/preview/desk-setup.png
+!/preview/desk-motion.png
 !/preview/desk-winners.png
 !/preview/desk-summary.png
+/preview/show-ultrawide.png
+/preview/show-panorama.png
+/preview/show-custom-slate.png
+
+# 本机配置与系统文件
+node_modules/
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+Desktop.ini

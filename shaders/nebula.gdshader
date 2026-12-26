@@ -2,7 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 #include "res://shaders/noise.gdshaderinc"
 void fragment(){
-    vec2 q=(UV-.5)*vec2(2.22,1.25);
+    vec2 q=(UV-.5)*vec2(10./3.,1.25);
     vec2 p=rot(.31)*q;
     vec2 u=p*3.4+vec2(.021,0.);
     float w=fbm(u*1.1+6.);

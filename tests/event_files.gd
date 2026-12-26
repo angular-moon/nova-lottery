@@ -1,19 +1,20 @@
 extends SceneTree
 
 const Files = preload("res://scripts/event_files.gd")
-var base := "res://preview/event-files-%s-" % OS.get_process_id()
+const Paths = preload("res://tests/paths.gd")
+var base := Paths.temp("event-files") + "-"
 var csv := base + "roster.csv"
 var xlsx := base + "roster.xlsx"
 var results := base + "records.csv"
 
 func _initialize():
-	check_csv()
-	check_workbook()
-	check_results()
+	var ok := check_csv() and check_workbook() and check_results() and check_exported_ids()
 	for path in [csv, xlsx, results]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
-	print("PASS event CSV / Excel roster, input validation, template and result export")
-	quit()
+	if ok:
+		print("PASS event CSV / Excel roster, input validation, template and result export")
+		print("NOVA_TEST_DONE event_files")
+	quit(0 if ok else 1)
 
 func write_csv(text:String) -> Dictionary:
 	var file := FileAccess.open(csv, FileAccess.WRITE)
@@ -21,7 +22,7 @@ func write_csv(text:String) -> Dictionary:
 	file.close()
 	return Files.read_roster(csv)
 
-func check_csv():
+func check_csv() -> bool:
 	assert(Files.write_template(csv) == "")
 	var roster := Files.read_roster(csv)
 	assert(not roster.issue, roster.issue)
@@ -49,6 +50,7 @@ func check_csv():
 	assert(write_csv(names).people.size() == 1024)
 	assert(write_csv(names + "1024,超员\n").issue.contains("1024"))
 	assert(Files.read_roster(base + "no.xlsx").people.is_empty())
+	return true
 
 func workbook(sheet_data:String, with_sst := true) -> Dictionary:
 	var package := ZIPPacker.new()
@@ -69,7 +71,7 @@ func workbook(sheet_data:String, with_sst := true) -> Dictionary:
 	assert(package.close() == OK)
 	return Files.read_roster(xlsx)
 
-func check_workbook():
+func check_workbook() -> bool:
 	var header := '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="D1" t="s"><v>1</v></c></row>'
 	var first := '<row r="4"><c r="A4" t="n" s="1"><v>73</v></c><c r="D4" t="s"><v>2</v></c></row>'
 	var second := '<row r="6"><c r="A6" t="inlineStr"><is><t>0045</t></is></c><c r="D6" t="inlineStr"><is><t>林沐&amp;杨</t></is></c></row>'
@@ -88,8 +90,9 @@ func check_workbook():
 	file.store_string("invalid")
 	file.close()
 	assert(not Files.read_roster(xlsx).issue.is_empty())
+	return true
 
-func check_results():
+func check_results() -> bool:
 	var data := {
 		"title": "星耀盛典",
 		"people": [{"code":"0007","title":"=1+1","team":"设计,研发","actor":0}, {"code":"0008","title":"叶初","team":"市场","actor":5}],
@@ -110,3 +113,28 @@ func check_results():
 	assert(first[5].strip_edges() == "0007" and first[6] == "'=1+1" and first[7] == "设计,研发")
 	assert(first[9] == "作废" and first[10] == "12:32" and first[11] == "'+无效")
 	assert(second[9] == "有效" and second[8] == "6" and second[2] == "2")
+	return true
+
+func check_exported_ids() -> bool:
+	var codes := ["+001", "'+001", "''+001", "=", "-7", "@abc", "＝x", "＋8", "－9", "＠a",
+		"001", "12345678901234567890", "1/2", "2026-01", "ABC", "'ABC", "'"]
+	var input := "工号,姓名\n"
+	var records := []
+	for i in codes.size():
+		input += codes[i] + ",测试\n"
+		records.append({"id":i, "rank":0, "at":"12:30", "round":i+1})
+	var roster := write_csv(input)
+	assert(not roster.issue and roster.people.size() == codes.size())
+	var data := {"title":"工号核对", "people":roster.people, "records":records, "prizes":[{"name":"奖项","gift":""}]}
+	assert(not Files.write_results(results, data))
+	var file := FileAccess.open(results, FileAccess.READ)
+	file.get_csv_line()
+	var seen := {}
+	for original in codes:
+		var encoded := file.get_csv_line()[5]
+		assert(not seen.has(encoded))
+		seen[encoded] = true
+		assert(encoded[0] not in "=+-@＝＋－＠")
+		var restored := encoded.substr(1) if encoded[0] in ["'", "\t"] else encoded
+		assert(restored == original)
+	return true

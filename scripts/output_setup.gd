@@ -51,35 +51,39 @@ func option(target:int,title:String,caption_:String,y:int):
 func display():
 	clear(content)
 	status=null
-	ornament(137,76,logo)
-	caption("N O V A",194,43,204,64,40,GOLD,true)
-	caption("投影与遥控",430,47,310,57,34,WHITE,true)
-	slab(392,57,1,36,Color("566384"),Color.TRANSPARENT,0)
+	brand_header(output.brand,"投影与遥控")
 	action("完成",1626,41,201,66,dismiss,"primary",25)
-	stroke(95,131,1734)
 	slab(94,189,854,763)
 	slab(976,189,852,763)
 	caption("舞台输出",156,229,320,60,33,WHITE,true)
 	action("刷新设备",701,231,183,55,open,"text",22)
 	var name_:String="已断开" if app.stage and not output.screen else output.label_for(output.mode)
-	caption("当前输出    /    "+name_,157,309,720,42,23,MINT)
+	caption("当前输出    /    "+name_,157,309,484,42,23,MINT)
+	if output.screen:
+		action("退出观众全屏" if output.fullscreen() else "观众全屏",653,302,231,56,output.toggle_fullscreen,"gold",22)
 	stroke(156,380,728)
-	option(Projector.SINGLE,"单屏互动","保留舞台按钮，适合电脑直接操作",416)
-	option(Projector.CLEAN,"单屏纯净","隐藏按钮，用手机或键盘控制",514)
-	option(Projector.WINDOWED,"独立窗口","电脑保留导播台，可拖动观众窗口",612)
+	option(Projector.SINGLE,"单屏互动","保留舞台按钮，适合电脑直接操作",405)
+	option(Projector.CLEAN,"单屏纯净","隐藏按钮，用手机或键盘控制",489)
+	option(Projector.WINDOWED,"独立窗口","拖动观众窗口，双击或按 F11 全屏",573)
 	if screens:
 		var id:int=screens[index]
-		action("投至屏幕 %d"%(id+1),158,710,236,68,choose.bind(id),"gold" if id==output.mode else "ghost",24)
-		caption(output.label_for(id),422,710,302,68,23,WHITE)
+		action("投至屏幕 %d"%(id+1),158,657,236,68,choose.bind(id),"gold" if id==output.mode else "ghost",24)
+		caption(output.label_for(id),422,657,302,68,23,WHITE)
 		if screens.size()>1:
-			action("换一块",735,710,144,68,cycle_screen,"ghost",22)
+			action("换一块",735,657,144,68,cycle_screen,"ghost",22)
 	else:
-		caption("未检测到扩展屏。接入投影后按 Win + P 选「扩展」，再刷新设备。",157,714,733,60,21,GOLD)
-	stroke(156,815,728)
+		var hint:="按 Win + P 选「扩展」" if OS.get_name()=="Windows" else "在显示设置中启用扩展桌面"
+		caption("未检测到扩展屏。接入投影后"+hint+"，再刷新设备。",157,661,733,60,21,GOLD)
 	var tip:="开场后按 F8 切换纯净画面，按 F2 返回控制台。"
 	if app.stage:
 		tip="演出中可重新连接投影。切回单屏模式前请先返回控制台。"
-	caption(tip,156,846,730,63,22,SUB)
+	caption(tip,156,736,730,60,22,SUB)
+	stroke(156,815,728)
+	caption("舞台画质",156,846,115,63,24,WHITE,true)
+	var smooth:bool=app.quality.smooth
+	action("原画",283,846,116,63,choose_quality.bind(false),"ghost" if smooth else "gold").tooltip_text="使用原始 3D 渲染分辨率"
+	action("流畅",412,846,116,63,choose_quality.bind(true),"gold" if smooth else "ghost").tooltip_text="降低 3D 渲染分辨率，保留完整动画"
+	caption("低配电脑建议选择「流畅」",554,846,330,63,22,SUB)
 	caption("手机遥控",1037,229,310,60,33,WHITE,true)
 	caption("仅在可信局域网内使用，手机与电脑需连接同一网络。",1039,309,740,42,22,SUB)
 	stroke(1037,380,728)
@@ -93,6 +97,12 @@ func display():
 func cycle_screen():
 	index=(index+1)%screens.size()
 	display()
+
+func choose_quality(smooth:bool):
+	var issue:String=app.quality.select(smooth)
+	display()
+	if issue:
+		notify(issue)
 
 func choose(target:int):
 	if not output.select(target):

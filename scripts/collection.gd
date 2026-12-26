@@ -1,10 +1,15 @@
 extends Node3D
 
+signal view_changed
+
 const Relic = preload("res://scripts/relic.gd")
 const Grades = preload("res://scripts/grades.gd")
+const Motion = preload("res://scripts/motion.gd")
+var motion:int = Motion.ORBIT
 const FLIP = Grades.FLIP
 const FINISH = Grades.FINISH
 const SPACING = 447.
+var spread := 1.
 const CARD_Y = 559.
 var cards: Array[Relic] = []
 var prize := Relic.new()
@@ -43,7 +48,7 @@ func setup(font:Font, data, art):
 func bind_winner(card:Relic,rec:Dictionary):
 	var p:Dictionary = pool.people[rec.id]
 	var details:String = ("N° "+p.code) if not p.team else (p.team+"   ·   N° "+p.code)
-	card.engrave(rec.rank,p.title,details)
+	card.engrave(pool.tiers[rec.rank],p.title,details)
 	card.variant_art(library,rec.id+1,rec.actor)
 
 func count() -> int:
@@ -60,7 +65,8 @@ func refresh():
 				bind_winner(card,pool.records[page*4+i])
 		else:
 			var role := comparison if comparison>=0 else sheet*4+posmod(i+sheet/3,4)
-			card.engrave(i,pool.PRIZES[i],Grades.RARITY[i]+"    ·    "+Grades.NAMES[i])
+			var index:int=pool.prize_for_style(i)
+			card.engrave(i,pool.PRIZES[index] if index>=0 else "特效预览",Grades.RARITY[i]+"    ·    "+Grades.NAMES[i])
 			card.variant_art(library,role+1,role)
 
 func compare(index:int):
@@ -70,7 +76,7 @@ func compare(index:int):
 		sheet=comparison/4
 		comparison=-1
 	else:
-		comparison=cards[index if index>=0 else pool.prize].actor
+		comparison=cards[index if index>=0 else pool.tier].actor
 	refresh()
 
 func cycle(direction:int=1):
@@ -88,7 +94,7 @@ func cycle(direction:int=1):
 		refresh()
 
 func slot(i:int) -> Vector2:
-	return Vector2(960.+(i-(count()-1.)*.5)*SPACING,CARD_Y)
+	return Vector2(960.+(i-(count()-1.)*.5)*SPACING*spread,CARD_Y)
 
 func hovered(point:Vector2) -> int:
 	if focus>=0:
@@ -124,6 +130,7 @@ func open(wall:=false):
 	for card in active_cards:
 		card.visible = false
 	refresh()
+	view_changed.emit()
 
 func close():
 	gallery = false
@@ -133,10 +140,9 @@ func close():
 	focus = -1
 	for card in cards:
 		card.visible = false
+	view_changed.emit()
 
-func prepare(group:Array=[]):
-	if group.is_empty():
-		group=[pool.records[0]]
+func prepare(group:Array):
 	active_cards.clear()
 	for i in _award_cards.size():
 		var card := _award_cards[i]
@@ -150,7 +156,7 @@ func award_slot(index:int) -> Vector2:
 	var n:=active_cards.size()
 	if n<2:
 		return Vector2(960.,562.)
-	return Vector2(960.+(index-(n-1)*.5)*AWARD_SPACING[n],REST_Y)
+	return Vector2(960.+(index-(n-1)*.5)*AWARD_SPACING[n]*spread,REST_Y)
 
 func _group_emerge(age:float, t:float):
 	var n:=active_cards.size()
@@ -160,7 +166,6 @@ func _group_emerge(age:float, t:float):
 	var twist:=smoothstep(FLIP-.36,FLIP+.36,age)
 	var travel:=.83*leap+.085*hang+.085*twist
 	var tail:=sin(PI*smoothstep(1.96,FINISH,age))
-	var orbit:float=sin(smoothstep(.19,1.58,age)*PI)*Grades.ARC[prize.tier]
 	var size:float=HALF_WIDTH[n]*factor*(.09+.91*leap)
 	for i in n:
 		var card:=active_cards[i]
@@ -170,15 +175,27 @@ func _group_emerge(age:float, t:float):
 		var edge:=absf(slot_x)/730.
 		var offset:=slot_x*factor*(leap+.19*sin(PI*leap))
 		var depth:=REST_Z*travel+(.25-.09*edge)*tail
-		# Fan along the camera orbit so the outer cards stay inside the frame.
 		# Only turn towards the lens near the edge-on instant. A uniform yaw
 		# would show the outer faces earlier than those near the optical axis.
 		var toe:=atan2(-offset,21.-depth)*sin(PI*twist)
-		var yaw:=orbit+toe+sign_x*(PI*(1.-twist)+.38*(1.-leap)-.19*sin(PI*hang))
+		var yaw:=toe+sign_x*(PI*(1.-twist)+.33*(1.-leap)-.14*sin(PI*hang))
 		var pitch:=.24*(1.-leap)+.09*sin(PI*hang)
 		var roll:=sign_x*(.33*(1.-leap)+.09*edge*sin(PI*hang)+.038*tail)
 		var lift:=(.43+.52*edge)*sin(PI*travel)
-		card.position=Vector3(cos(orbit)*offset,lift+(540.-REST_Y)*factor*travel,depth-sin(orbit)*offset)
+		var accent:=sin(PI*leap)
+		match motion:
+			Motion.HELIX:
+				lift+=sign_x*1.38*accent
+				roll+=sign_x*.34*accent
+			Motion.METEOR:
+				offset+=2.31*accent
+				lift+=1.36*accent
+				roll-=.29*accent
+			Motion.NOVA:
+				offset+=sign_x*.44*accent
+				depth+=1.47*accent
+				pitch+=.34*accent
+		card.position=Vector3(offset,lift+(540.-REST_Y)*factor*travel,depth)
 		card.rotation=Vector3(pitch,yaw,roll)
 		card.scale=Vector3.ONE*size
 		card.lean=Vector2(sin(yaw),pitch)
@@ -209,8 +226,7 @@ func emerge(age:float, t:float):
 	if active_cards.size()>1:
 		_group_emerge(age,t)
 		return
-	# Start in the event horizon. Hold the engraved back during the camera
-	# orbit, then cross the edge-on orientation exactly at FLIP.
+	# Let the engraved back settle, then cross the edge exactly at FLIP.
 	prize.visible = age>.025
 	var leap := 1.-pow(1.-clampf(age/.61,0.,1.),2.15)
 	var hang := smoothstep(.41,FLIP,age)
@@ -219,22 +235,36 @@ func emerge(age:float, t:float):
 	var travel := .83*leap+.085*hang+.085*twist
 	var front := age>=FLIP
 	var pitch := .42*(1.-leap)+.15*sin(PI*hang)
-	var yaw := PI*(1.-twist)+.63*(1.-leap)-.42*sin(hang*PI)
-	var roll := -.84*(1.-leap)-.14*sin(PI*hang)+.09*sin(PI*tail)
+	var yaw := PI*(1.-twist)+.48*(1.-leap)-.26*sin(hang*PI)
+	var roll := -.46*(1.-leap)-.11*sin(PI*hang)+.045*sin(PI*tail)
 	var lift := sin(travel*PI)
-	var x := .58*lift
-	var y := .49*lift
+	var x := .29*lift
+	var y := .39*lift
 	match prize.tier:
-		1: y += .82*lift
+		1: y += .42*lift
 		2:
-			x = -1.25*lift
-			roll += .34*lift
+			x = -.81*lift
+			roll += .24*lift
 		3:
 			x = -.38*lift
 			y = -.53*lift
 			pitch *= .25
 			roll *= .38
-	prize.position = Vector3(x,y-.185*travel,12.86*travel+.31*sin(PI*tail))
+	var accent:=sin(PI*leap)
+	var depth:=12.86*travel+.31*sin(PI*tail)
+	match motion:
+		Motion.HELIX:
+			x+=1.51*accent*cos(PI*leap)
+			y+=1.12*accent
+			roll+=.54*accent
+		Motion.METEOR:
+			x+=2.64*accent
+			y+=1.50*accent
+			roll-=.32*accent
+		Motion.NOVA:
+			depth+=1.84*accent
+			pitch+=.58*accent
+	prize.position = Vector3(x,y-.185*travel,depth)
 	prize.rotation = Vector3(pitch,yaw,roll)
 	prize.scale = Vector3.ONE*(.09+.91*leap)
 	prize.lean = Vector2(sin(yaw),pitch)

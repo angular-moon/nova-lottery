@@ -1,16 +1,28 @@
 extends Node3D
 const Grades = preload("res://scripts/grades.gd")
-var rank := 0
-var selected: MeshInstance3D
+const Motion = preload("res://scripts/motion.gd")
+const Assets = preload("res://scripts/stage_assets.gd")
+var motion:int = Motion.ORBIT
+var motion_fade := 1.
+var rank := -1:
+	set(value):
+		if rank!=value:
+			rank=value
+			accent=Color(Grades.BASES[rank]).srgb_to_linear().lerp(Color(Grades.METALS[rank]).srgb_to_linear(),.17)
+			materials.black_hole.set_shader_parameter("grade",accent)
+			materials.dust.set_shader_parameter("accent",accent)
+			for badge in selected_cards:
+				badge.material_override.set_shader_parameter("gather",rank==3)
+var accent: Color
 var selected_cards: Array[MeshInstance3D] = []
 var _selected_ids := Vector4(-1.,-1.,-1.,-1.)
-var _selected_count := 1
+var _selected_count := 0
 var portrait_library
+var assets:Assets
+var _cancelled:=false
 
 const Badges = preload("res://scripts/badges.gd")
 const RINGS = [5.6, 8.3, 11.5]
-const SLOTS = [0, 21, 25]
-const SIZES = [.65, 1.06, 1.38]
 const TILTS = [.30,.228,.413]
 const ROLLS = [.255,.155,.185]
 var materials := {}
@@ -18,23 +30,15 @@ var camera := Camera3D.new()
 var rig := Node3D.new()
 var core := Node3D.new()
 var sky_plane: MeshInstance3D
-var tunnel := preload("res://scripts/tunnel.gd").new()
-var world := Node3D.new()
-var drift := 0.
-var flight_speed := 0.
-var drive := 0.
-var cards := []
+var streams := preload("res://scripts/streams.gd").new()
 var burst_layers := []
 var roster := []
-var seats := []
-var laps := []
-var cursor := 0
-var atlas: SubViewport
 var rng := RandomNumberGenerator.new()
 var orbit := 0.0
 var time := 0.0
 var beat := 0.0
 var ready_for_show := false
+signal atlas_failed
 
 func material(name_: String, priority := 0) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
@@ -51,9 +55,23 @@ func model(parent: Node3D, geometry: Mesh, mat: Material) -> MeshInstance3D:
 	parent.add_child(node)
 	return node
 
+func cancel_loading():
+	_cancelled=true
+
 func make_atlas(people: Array, font: Font):
-	atlas = SubViewport.new()
-	atlas.size = Vector2i(Badges.CELL * 32.)
+	# Index by the full roster, even when the current prize only covers one team.
+	var grid:=Badges.grid_for(people.size())
+	if assets:
+		var cached:=assets.keep_roster(people)
+		if cached:
+			# Allow the new stage's nebula to bake before uncovering the feed.
+			await RenderingServer.frame_post_draw
+			if not _cancelled and is_inside_tree():
+				_bind_badges(cached,grid)
+			return
+	var pixels:=Vector2i(Badges.CELL)*grid
+	var atlas := SubViewport.new()
+	atlas.size = pixels
 	atlas.disable_3d = true
 	atlas.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(atlas)
@@ -63,12 +81,27 @@ func make_atlas(people: Array, font: Font):
 	badges.library = portrait_library
 	atlas.add_child(badges)
 	await RenderingServer.frame_post_draw
-	var img := atlas.get_texture().get_image()
-	img.generate_mipmaps()
+	if _cancelled or not is_inside_tree():
+		atlas.queue_free()
+		return
+	var texture:=atlas.get_texture()
+	var img:=texture.get_image() if texture else null
+	atlas.queue_free()
+	if not img or img.is_empty() or img.get_size()!=pixels or img.generate_mipmaps()!=OK:
+		atlas_failed.emit()
+		return
 	var badges_tex:=ImageTexture.create_from_image(img)
+	if not badges_tex or not badges_tex.get_rid().is_valid():
+		atlas_failed.emit()
+		return
+	if assets:
+		assets.remember_badges(people,badges_tex)
+	_bind_badges(badges_tex,grid)
+
+func _bind_badges(badges_tex:ImageTexture,grid:Vector2i):
 	for card in selected_cards:
 		card.material_override.set_shader_parameter("badges",badges_tex)
-	atlas.queue_free()
+		card.material_override.set_shader_parameter("badge_grid",Vector2(grid))
 	ready_for_show = true
 
 func setup(people: Array, font: Font, library):
@@ -88,16 +121,14 @@ func setup(people: Array, font: Font, library):
 	env.glow_hdr_threshold = .87
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	camera.environment = env
-	add_child(world)
-	world.add_child(rig)
-	world.add_child(core)
+	add_child(rig)
+	add_child(core)
 	var sky := QuadMesh.new()
-	sky.size = Vector2(2.22,1.25)*30.55
-	sky_plane = model(world,sky,material("sky"))
+	sky_plane = model(self,sky,material("sky"))
 	sky_plane.position.z = -26.
-	# Bake the expensive fractal once. Camera parallax and star shimmer remain live.
+	# Bake the fractal once. Only the gravitational lens and starlight change.
 	var clouds := SubViewport.new()
-	clouds.size = Vector2i(2048,1152)
+	clouds.size = Vector2i(3072,1152)
 	clouds.disable_3d = true
 	clouds.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(clouds)
@@ -123,43 +154,42 @@ func setup(people: Array, font: Font, library):
 			portrait=ShaderMaterial.new()
 			portrait.shader=mat.shader
 			portrait.render_priority=mat.render_priority
-			materials["selected_%d"%i]=portrait
 		var badge:=model(camera,chosen,portrait)
 		badge.visible=false
 		selected_cards.append(badge)
-	selected=selected_cards[0]
-	for k in SLOTS.size():
-		for j in SLOTS[k]:
-			var quad := QuadMesh.new()
-			quad.size = Vector2(1.24,1.536)*SIZES[k]
-			var card := model(rig,quad,mat)
-			cards.append(card)
-	add_child(tunnel)
-	tunnel.setup(mat)
-	assign_cards(range(people.size()))
+	add_child(streams)
+	streams.setup(mat)
 	make_atlas(people,font)
+
+func fit_canvas(canvas:Vector2):
+	# Match the same stage coordinates on 4:3, 16:9 and wide projectors.
+	camera.fov = rad_to_deg(2.*atan(tan(deg_to_rad(18.))*canvas.y/1080.))
+	streams.spread = maxf(1.,canvas.x/1920.)
+	var field:=canvas/1080.
+	sky_plane.mesh.size=field*30.55
+	materials.sky.set_shader_parameter("field",field)
 
 func assign_cards(ids: Array):
 	# Visual order is independent of the actual drawing order.
 	roster = ids.duplicate()
 	roster.shuffle()
-	tunnel.set_roster(roster)
-	cursor = 0
-	seats.clear()
-	laps.clear()
-	for i in cards.size():
-		var filled := roster.size()>=cards.size() or (i+1)*roster.size()/cards.size()>i*roster.size()/cards.size()
-		seats.append(next_entrant() if filled else -1)
-		laps.append(-1)
+	streams.assign(roster)
 
-func next_entrant() -> int:
-	if cursor >= roster.size():
-		return -1
-	var id:int = roster[cursor]
-	cursor += 1
-	if roster.size()>cards.size():
-		cursor %= roster.size()
-	return id
+func set_motion(index:int):
+	motion=index
+	streams.configure(index)
+	for mat:ShaderMaterial in [materials.black_hole,materials.dust]:
+		mat.set_shader_parameter("motion",index)
+
+# Switch geometry only under the fade. Quick repeated taps target the latest
+# selection and do not enqueue extra transitions or reshuffle the roster.
+func transition_motion(dt:float,index:int):
+	if motion!=index:
+		motion_fade=move_toward(motion_fade,0.,dt*8.)
+		if motion_fade==0.:
+			set_motion(index)
+	else:
+		motion_fade=move_toward(motion_fade,1.,dt*4.4)
 
 func plane(k:int) -> Basis:
 	return Basis(Vector3.BACK,ROLLS[k])*Basis(Vector3.RIGHT,TILTS[k])
@@ -169,14 +199,12 @@ func make_belts():
 	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rings := []
 	for k in 3:
-		for j in (5 if k==0 else 10):
+		for j in (4 if k==0 else 6):
 			var rad: float = RINGS[k] + rng.randf_range(-.72,.66)
 			var basis := plane(k)*Basis(Vector3.RIGHT,rng.randf_range(-.044,.044))
 			var warm := (j%5==0)
 			var hue := 1. if warm else rng.randf()*.9
-			rings.append([rad,basis,hue,rng.randf_range(.07,.24),rng.randf_range(.15,.6)])
-	for j in 6:
-		rings.append([9.7+j*.055,Basis(Vector3.BACK,-.31)*Basis(Vector3.RIGHT,.4+j*.003),.31,.12,.17])
+			rings.append([rad,basis,hue,rng.randf_range(.08,.22),rng.randf_range(.11,.33)])
 	for ring in rings:
 		var tone := Color(ring[2],rng.randi_range(1,4)*.2,rng.randf_range(.08,.32),ring[4])
 		for j in 256:
@@ -197,7 +225,7 @@ func make_dust():
 		mesh.transform_format = MultiMesh.TRANSFORM_3D
 		mesh.use_custom_data = true
 		mesh.mesh = QuadMesh.new()
-		mesh.instance_count = [9800,5300,3200,135,2400][k]
+		mesh.instance_count = [6100,3700,1800,78,1240][k]
 		mesh.custom_aabb = AABB(Vector3.ONE*-30.,Vector3.ONE*60.)
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = mesh
@@ -223,11 +251,6 @@ func make_dust():
 			mesh.set_instance_transform(j,Transform3D.IDENTITY)
 			mesh.set_instance_custom_data(j,Color(rng.randf()*TAU,radius,height,k+rng.randf()*.999))
 
-func select_portrait(actor:int):
-	_selected_count=1
-	_selected_ids=Vector4(-1.,-1.,-1.,-1.)
-	_set_portrait(0,actor)
-
 func _set_portrait(index:int,actor:int):
 	var crop:Rect2=portrait_library.face(actor)
 	var mat:ShaderMaterial=selected_cards[index].material_override
@@ -240,125 +263,141 @@ func select_group(group:Array):
 	for i in _selected_count:
 		_selected_ids[i]=float(group[i].id)
 		_set_portrait(i,group[i].actor)
-
-func lock_badge(id:int, progress:float):
-	materials.cards.set_shader_parameter("lock",progress)
-	if _selected_count==1:
-		_selected_ids.x=float(id)
 	materials.cards.set_shader_parameter("winners",_selected_ids)
-	var drain := (smoothstep(0.,.34,progress)*(1.-smoothstep(.58,.8,progress))) if rank==0 else 0.
+
+# Correct for perspective so the short SR moves ease in screen space.
+func _depth_progress(t:float, from_depth:float, to_depth:float) -> float:
+	return t*from_depth/lerpf(to_depth,from_depth,t)
+
+# Form each SR portrait near its own seat. Keep the four paths small enough
+# that even the outside pair stays on screen while the roster fades away.
+func _gather_sr(badge:MeshInstance3D, lane:float, side:float, target:float, t:float):
+	var settle:=smoothstep(.035,.46,t)
+	var left:=1.-settle
+	var arc:=sin(PI*settle)
+	var drift:=Vector2(.58*left,.28*left+.13*arc)*side
+	var bank:=.14*left
+	match motion:
+		Motion.HELIX:
+			drift=Vector2(.51*cos(left*1.72),.48*sin(left*1.72))*left*side
+			bank+=side*.15*arc
+		Motion.METEOR:
+			drift=Vector2(.57,.43)*left
+			bank=-.21*left
+		Motion.NOVA:
+			drift=Vector2(-lane*.21*left,.24*arc)
+			bank=side*.15*arc
+	# Interpolate the apparent width and keep each lane fixed as depth changes.
+	var approach:=_depth_progress(settle,target+2.4,target)
+	var depth:=lerpf(target+2.4,target,approach)
+	badge.position=Vector3((lane+drift.x)*depth/target,drift.y*depth/target,-depth)
+	badge.rotation=Vector3(.09*arc,-side*.28*left,bank)
+	badge.scale=Vector3.ONE*lerpf(.68,1.29,approach)
+
+func lock_badge(progress:float):
+	const START_DEPTH := 13.
+	const RETREAT := 8.
+	materials.cards.set_shader_parameter("lock",progress)
+	var drain := smoothstep(.1,.55,progress) if rank==0 else 0.
 	materials.cards.set_shader_parameter("drain",drain)
 	materials.black_hole.set_shader_parameter("drain",drain)
-	var locking:=progress>=0. and progress<.82
+	var end:=.90 if rank==3 else .82
+	var locking:=progress>0. and progress<end
 	for i in selected_cards.size():
 		selected_cards[i].visible=locking and i<_selected_count
 	if not locking:
 		return
-	var enter := smoothstep(.01,.41,progress)
-	var exit := smoothstep(.54,.82,progress)
-	var target:float=[4.8,4.8,5.1,5.6,6.3][_selected_count]
-	var depth:=lerpf(12.,target,enter)+exit*10.
 	var tint:=Color(Grades.METALS[rank]).srgb_to_linear()
+	var target:float=[4.8,4.8,5.1,5.6,6.3][_selected_count]
+	var exit := smoothstep(.54,end,progress)
+	if rank==3:
+		exit=_depth_progress(exit,target,target+RETREAT)
 	for i in _selected_count:
 		var badge:=selected_cards[i]
 		var employee:=int(_selected_ids[i])
 		var offset:=i-(_selected_count-1)*.5
 		var side:float=-1. if offset<0. or (offset==0. and employee%2==0) else 1.
-		var lane:=offset*1.58*(1.-exit)
-		badge.position=Vector3(lane+side*4.8*(1.-enter),(.42+absf(offset)*.18)*sin(enter*PI),-depth)
-		badge.rotation=Vector3(.22*(1.-enter),-.7*side*(1.-enter)+exit*PI*.5,side*(1.-enter)*.55)
-		badge.scale=Vector3.ONE*(1.+.29*enter)*(1.-.88*exit)
-		badge.set_instance_shader_parameter("badge_data",Vector4(employee,(employee%19)/18.,1.,smoothstep(0.,.15,progress)*(1.-exit)))
+		var lane := offset*1.58
+		var delay:=.025*absf(offset)
+		var opacity := smoothstep(.045,.245,progress-delay) if rank==3 else smoothstep(.0,.20,progress)
+		opacity*=1.-smoothstep(.25,.94,exit)
+		badge.set_instance_shader_parameter("badge_data",Vector4(employee,(employee%19)/18.,1.,opacity))
 		badge.set_instance_shader_parameter("charging",progress)
 		badge.material_override.set_shader_parameter("selected_tint",tint)
+		# All seats have settled before the shared retreat starts at .54.
+		if rank==3 and exit==0.:
+			_gather_sr(badge,lane,side,target,progress-delay)
+			continue
+		var enter := smoothstep(delay,.37+delay,progress)
+		var arc := sin(enter*PI)
+		var x := lane+side*(4.95+absf(offset))*(1.-enter)
+		var y := .17*x*(1.-enter)+side*.88*arc
+		var depth := lerpf(START_DEPTH,target,enter)+exit*RETREAT
+		var bank := .21*(1.-enter)-.39*exit
+		match motion:
+			Motion.HELIX:
+				var spin := (1.-enter)*1.88
+				x = lane+side*5.1*cos(spin)*(1.-enter)
+				y = side*3.4*sin(spin)*(1.-enter)
+				bank += side*.45*arc
+			Motion.METEOR:
+				x = lane+5.4*(1.-enter)-1.35*arc
+				y = 4.25*(1.-enter)-.80*arc
+				bank = -.45*(1.-enter)+.17*arc+.32*exit
+			Motion.NOVA:
+				x = lane*enter+side*.6*arc
+				y = (1.35+.31*absf(offset))*arc
+				depth = lerpf(19.,target,enter)-.91*arc+exit*RETREAT
+				bank = side*.49*arc
+		badge.position=Vector3(x*(1.-exit),y+lane*.39*sin(exit*PI),-depth)
+		badge.rotation=Vector3(.14*arc,-side*(.84*(1.-enter)+exit*PI*.48),bank)
+		badge.scale=Vector3.ONE*(.68+.61*enter+.055*arc)*(1.-.87*exit)
 
-func animate(dt:float, energy:float, collapse:float, dark:float, victory:float, blast:float, phase:float, pace:float, gallery:bool):
+func animate(dt:float, energy:float, collapse:float, dark:float, victory:float, phase:float, pace:float, gallery:bool):
 	time += dt*pace
-	beat += dt*pace*(1.+energy*2.)
-	orbit += dt*pace*(.115+energy*.71)
-	var kick := exp(-phase*6.) if phase>=0. else 0.
-	if phase>1.6 and rank<3:
-		kick += .55*exp(-(phase-1.6)*7.)
-	# Travel along the curved tunnel, with the background at optical infinity.
-	flight_speed = 23.*energy*(1.-smoothstep(.18,1.,collapse))
-	drive = smoothstep(.0,.86,energy)*(1.-smoothstep(.0,1.,collapse))
-	drift += dt*flight_speed
-	if dark>.997 or phase>=0.:
-		drift = 0.
-	world.position.z = -drift
-	var view := tunnel.path(drift) * drive
-	var bank := sin(drift*.117)*.168*drive
-	var arc := .0
-	if phase>=0.:
-		arc = sin(smoothstep(.19,1.58,phase)*PI)*Grades.ARC[rank]
-	var z := 21.+sin(time*.34)*.46*(1.-victory)*(1.-drive)-kick*1.3
-	if gallery:
-		z = 21.
-	camera.position = view + Vector3(kick*.09*sin(154.*phase),kick*.10*cos(127.*phase),z-drift)
-	# The camera moves on a short arc around the rising card during the time ramp.
-	camera.position += Vector3(sin(arc)*9.,sin(arc)*1.2,(cos(arc)-1.)*9.)
-	camera.rotation = Vector3(-.018*drive*sin(.09*drift)-.10*arc,arc+view.x*.04,bank-.27*arc)
-	camera.fov = 36.+drive*25.+kick*6.
-	sky_plane.scale = Vector3.ONE*(1.+drive*1.35+absf(arc)*1.9)
-	sky_plane.position.x = -arc*28.
-	tunnel.advance(drift,drive,collapse,beat)
-	rig.rotation = Vector3(.012*sin(time*.35),0,.033*sin(time*.29)+energy*.13)
-	rig.scale = Vector3.ONE*maxf(.002,(1.-collapse)*(1.+victory*.26))
-	var size := (1.+.017*sin(beat*1.8)+energy*.25+collapse*.85)
-	if phase>=0.:
-		size *= 1.+smoothstep(.25,1.75,phase)*.72
-	core.scale = Vector3.ONE*size
-	core.visible = not gallery and dark<.999 and victory<.999
+	beat += dt*pace*(1.+energy*.87+collapse*.6)
+	orbit += dt*pace*(.067+energy*.17)
+	var draw := energy*(1.-collapse)
+	var stream_fade := (1.-smoothstep(.02,.43,victory))*(1.-smoothstep(.0,.52,collapse))
+	if phase>=0. or gallery or not ready_for_show:
+		stream_fade = 0.
+	streams.advance(dt,draw,collapse,stream_fade*motion_fade,time,accent)
+
+	# The lens grows during the draw, then contracts with the last plaque.
+	# Leave it closed behind the emerging award so it cannot pop back on impact.
+	var shrink := smoothstep(.50,.91,collapse) if rank==0 else smoothstep(.75,1.,collapse)
+	var radius := (1.38+.22*energy+.34*collapse)*(1.-.966*shrink)
+	core.scale = Vector3.ONE*radius
+	if motion==Motion.HELIX:
+		materials.dust.set_shader_parameter("core_scale",radius)
+	core.visible = not gallery and phase<0. and dark<.999 and victory<.999
 	rig.visible = not gallery
-	for key in materials:
-		var mat: ShaderMaterial = materials[key]
+	var lens_radius := 1.31*radius/(42.*tan(deg_to_rad(18.)))
+	materials.sky.set_shader_parameter("radius",lens_radius*(1.-victory) if core.visible else 0.)
+	var shadow := maxf(dark,collapse*.77)
+	if phase>=0.:
+		shadow = 1.-smoothstep(.0,.49,phase)
+	materials.sky.set_shader_parameter("dim",.36 if gallery else shadow)
+	materials.black_hole.set_shader_parameter("dim",maxf(maxf(dark,victory),.78*(1.-motion_fade)))
+	materials.black_hole.set_shader_parameter("collapse",collapse)
+	var shade := maxf(shadow,maxf(victory*.71,collapse*.98))
+	materials.dust.set_shader_parameter("dim",maxf(shade,1.-motion_fade))
+	materials.dust.set_shader_parameter("collapse",collapse)
+	materials.belt.set_shader_parameter("dim",shade)
+	for mat:ShaderMaterial in [materials.sky,materials.black_hole,materials.belt,materials.dust]:
 		mat.set_shader_parameter("power",energy)
 		mat.set_shader_parameter("clock",beat)
-		var shade := dark
-		if key=="black_hole":
-			shade = maxf(dark,victory)
-		elif key=="sky" and gallery:
-			shade = .36
-		elif key=="belt" or key=="dust":
-			shade = maxf(dark,maxf(drive*.75,victory*(.75 if rank<=1 else .52)))
-		mat.set_shader_parameter("dim",shade)
+	materials.cards.set_shader_parameter("clock",beat)
+	for mat:ShaderMaterial in [materials.sky,materials.belt,materials.dust]:
 		mat.set_shader_parameter("victory",victory)
 	materials.dust.set_shader_parameter("orbit",orbit)
+
+func sparks(phase:float,blast:float,opacity:float):
 	materials.dust.set_shader_parameter("phase",phase)
 	materials.dust.set_shader_parameter("blast",blast)
-	# Inactive streaks would otherwise stack thousands of transparent quads at the origin.
+	materials.dust.set_shader_parameter("spark_fade",opacity)
 	for i in burst_layers.size():
-		burst_layers[i].visible = not gallery and blast>0. and blast<5.5 and (i==0 or rank<2)
-		burst_layers[i].multimesh.visible_instance_count = int(burst_layers[i].multimesh.instance_count*[1.,.74,.39,.14][rank])
-	var idx := 0
-	for k in 3:
-		var b := plane(k)
-		var cycle:float = orbit*[1.45,1.,.69][k]
-		for j in SLOTS[k]:
-			var card:MeshInstance3D = cards[idx]
-			var angle:float = TAU*(float(j)/SLOTS[k]+.013*k)+cycle
-			var dir := Vector3(cos(angle),0,sin(angle))
-			var pos:Vector3 = b*(dir*RINGS[k]+Vector3.UP*.108*sin(beat*.8+j*17.))
-			var front := smoothstep(-.87,.86,dir.z)
-			var fade := (1.-smoothstep(.0,.43,victory))*(1.-collapse)*(1.-drive)
-			
-			# Change a seat's occupant only at the far end, while invisible.
-			var back := fposmod(angle+PI*.5,TAU)
-			var lap := floori((angle+PI*.5)/TAU)
-			if laps[idx]!=lap and laps[idx]>=0 and roster.size()>cards.size():
-				seats[idx] = next_entrant()
-			laps[idx] = lap
-			var id:int = seats[idx]
-			fade *= smoothstep(0.,.21,min(back,TAU-back))
-			fade *= smoothstep(1.66,2.68,Vector2(pos.x,pos.y).length())
-			fade *= (.73+.27*front)*(.56+.44*smoothstep(.05,.42,abs(dir.z)))
-			var projected := rig.transform * pos
-			projected *= 21./(z-projected.z)
-			fade *= 1.-smoothstep(3.65,5.1,abs(projected.y))
-			fade *= 1.-(1.-smoothstep(1.45,3.95,abs(projected.x)))*smoothstep(3.52,4.25,abs(projected.y))
-			card.visible = phase<0. and id>=0 and fade>.005 and ready_for_show
-			card.position = pos
-			card.rotation = Vector3(-.06-.18*dir.z,-.65*dir.x,.09*dir.x+.094*sin(angle*3.+j*6.))
-			card.set_instance_shader_parameter("badge_data",Vector4(id, (id%19)/18.,.42+.58*front,fade))
-			idx+=1
+		var active := blast>0. and blast<5.5 if i==0 else rank<2 and phase>1.62 and phase<5.1
+		burst_layers[i].visible = opacity>0. and active
+		burst_layers[i].multimesh.visible_instance_count = int(burst_layers[i].multimesh.instance_count*[1.,.74,.39,.17][rank])
 

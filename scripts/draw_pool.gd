@@ -2,8 +2,12 @@ extends RefCounted
 
 const Portraits = preload("res://scripts/portraits.gd")
 const COUNT := 1000
-var PRIZES := ["特等奖", "一等奖", "二等奖", "三等奖"]
-const ENGLISH = ["GRAND PRIZE", "FIRST PRIZE", "SECOND PRIZE", "THIRD PRIZE"]
+const DEFAULT_NAMES := ["特等奖", "一等奖", "二等奖", "三等奖"]
+var PRIZES := DEFAULT_NAMES.duplicate()
+var tiers := [0,1,2,3]
+var enabled: Array[bool] = []
+var tier:int:
+	get: return tiers[prize]
 const TEAMS = ["研发中心", "产品设计部", "市场部", "客户成功部", "运营中心", "人力资源部", "财务部", "销售中心"]
 var people := []
 var candidates_by_rank := []
@@ -16,6 +20,18 @@ var prize := 0
 var winner := -1
 var issue := ""
 
+func is_enabled(rank:int) -> bool:
+	# Standalone demos have no quota restrictions.
+	return enabled.is_empty() or enabled[rank]
+
+func prize_for_style(style:int) -> int:
+	if tier == style and is_enabled(prize):
+		return prize
+	for rank in tiers.size():
+		if tiers[rank] == style and is_enabled(rank):
+			return rank
+	return -1
+
 func _init(path:String="", roster:Array=[]):
 	if not roster.is_empty():
 		people=roster
@@ -27,9 +43,6 @@ func _init(path:String="", roster:Array=[]):
 		var result:=preload("res://scripts/event_files.gd").read_roster(path)
 		people=result.people
 		issue=result.issue
-		if issue:
-			people.clear()
-			return
 	remaining=range(people.size())
 	remaining.shuffle()
 

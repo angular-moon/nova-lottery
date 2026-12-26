@@ -20,11 +20,35 @@ const CENTRES := [
 	[Vector2(.55,.36),Vector2(.60,.31),Vector2(.59,.35),Vector2(.54,.34)]
 ]
 var sheets: Array[Texture2D] = []
+var _loading:=""
+
+static func _path(i:int) -> String:
+	var suffix := "" if i<3 else "_%d"%(1+i/3)
+	return "res://art/%s%s.png"%[FILES[i%3],suffix]
+
+# Warm one sheet at a time while the operator is at the desk. Keep the same
+# index order even if the stage is opened halfway through a request.
+func warm_up():
+	if _loading:
+		if ResourceLoader.load_threaded_get_status(_loading)==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return
+		finish_request()
+	if sheets.size()<TOTAL/4:
+		var path:=_path(sheets.size())
+		if ResourceLoader.exists(path) and ResourceLoader.load_threaded_request(path)==OK:
+			_loading=path
+
+func finish_request():
+	if _loading:
+		var sheet:=ResourceLoader.load_threaded_get(_loading) as Texture2D
+		_loading=""
+		if sheet:
+			sheets.append(sheet)
 
 func load_art():
-	for i in TOTAL/4:
-		var suffix := "" if i<3 else "_%d"%(1+i/3)
-		var path := "res://art/%s%s.png"%[FILES[i%3],suffix]
+	finish_request()
+	for i in range(sheets.size(),TOTAL/4):
+		var path:=_path(i)
 		if ResourceLoader.exists(path):
 			sheets.append(load(path))
 		else:

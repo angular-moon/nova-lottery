@@ -31,8 +31,9 @@ func _ready():
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	visible = false
 
-func advance(phase:float,age:float):
-	visible = phase>0. and age<2.72
+func advance(phase:float,age:float,fade:float):
+	visible = phase>0. and age<2.72 and fade>0.
 	if visible:
+		mat.set_shader_parameter("fade",fade)
 		mat.set_shader_parameter("age",age)
 		mat.set_shader_parameter("phase",phase)

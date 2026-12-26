@@ -30,9 +30,10 @@ func _ready():
 	quad.size=Vector2(1960,1120)
 	part(quad,seal)
 	add_child(frame)
-	var sculpt:=Flight.new()
-	for style in 4:
-		forms.append(sculpt.build(style))
+	if forms.is_empty():
+		var sculpt:=Flight.new()
+		for style in 4:
+			forms.append(sculpt.build(style))
 	for pair in 3:
 		for side in [-1.,1.]:
 			var wing:=part(forms[pair],feathers,frame)
@@ -86,7 +87,7 @@ func animate(dt:float, rank:int, phase:float, amount:float, card:Relic, folding:
 			wings[i].mesh=forms[3 if rank==1 else 0]
 		last_rank=rank
 	age+=dt
-	# Project the local shoulder socket onto the card, even during the camera orbit.
+	# Keep the shoulder socket aligned with the moving card as the wings unfold.
 	var emerging:=1.-smoothstep(1.24,2.13,phase)
 	var depth:=11.+2.65*emerging+14.*folding
 	var follow:=maxf(emerging,smoothstep(.0,.33,folding))

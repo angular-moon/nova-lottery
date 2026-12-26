@@ -1,0 +1,272 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { root, build, temp, logs, ensureDirectory, runGodot } = require('./godot');
+const { bundledAssets } = require('./assets');
+const { resolveTemplate } = require('./templates');
+const { notices, buildInfo, verifyPackage } = require('./release');
+
+const bundleId = 'org.nova-lottery';
+const hosts = { win32: 'windows', linux: 'linux', darwin: 'macos' };
+const platforms = {
+  windows: { label: 'Windows-x64', platform: 'Windows Desktop', file: 'NOVA.exe' },
+  linux: { label: 'Linux-x64', platform: 'Linux', file: 'NOVA.x86_64' },
+  macos: { label: 'macOS-Universal', platform: 'macOS', file: 'NOVA.app' },
+};
+
+function selectTargets(requested, host = process.platform) {
+  const name = requested === undefined ? hosts[host] : requested.toLowerCase();
+  if (name === 'all') return Object.keys(platforms);
+  if (!Object.hasOwn(platforms, name)) throw new Error('Choose a build target: windows, linux, macos or all.');
+  return [name];
+}
+
+function prepareOutput(output) {
+  ensureDirectory(output);
+  // Godot checks for this marker inside the directory, including on a fresh checkout.
+  const ignore = path.join(output, '.gdignore');
+  if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '', { flag: 'wx' });
+  const cache = path.join(output, '.cache');
+  ensureDirectory(cache);
+  return cache;
+}
+
+function stageProject(project, info) {
+  // Copy only distributable assets. Never import the user's roster, recordings or saves.
+  const copy = name => fs.copyFileSync(path.join(root, name), path.join(project, name));
+  for (const dir of ['scripts', 'shaders', 'art', 'audio/sfx']) ensureDirectory(path.join(project, dir));
+  for (const name of ['project.godot', 'stage.tscn', 'default_bus_layout.tres', ...bundledAssets]) copy(name);
+  const config = path.join(project, 'project.godot');
+  const properties = ['[application]', 'config/version=' + JSON.stringify(info.version),
+    'config/build_label=' + JSON.stringify(info.label)].join('\n');
+  fs.writeFileSync(config, fs.readFileSync(config, 'utf8').replace('[application]', () => properties));
+  for (const name of fs.readdirSync(path.join(root, 'scripts'))) {
+    if (name.endsWith('.gd')) copy('scripts/' + name);
+  }
+  for (const name of fs.readdirSync(path.join(root, 'shaders'))) {
+    if (/\.gdshader(inc)?$/.test(name)) copy('shaders/' + name);
+  }
+}
+
+function preset(target, template, index, version) {
+  const options = target === 'macos' ? `
+binary_format/architecture="universal"
+application/bundle_identifier="${bundleId}"
+application/short_version="${version}"
+application/version="${version}"
+application/icon="res://art/nova.svg"
+codesign/codesign=1
+notarization/notarization=0
+` : `
+binary_format/architecture="x86_64"
+binary_format/embed_pck=true
+debug/export_console_wrapper=0
+`;
+  const windows = target === 'windows' ? `
+application/modify_resources=true
+application/file_version="${version}.0"
+application/product_version="${version}.0"
+application/icon="res://art/nova.svg"
+application/export_angle=2
+application/export_d3d12=2
+` : '';
+  return `[preset.${index}]
+name="NOVA-${target}"
+platform="${platforms[target].platform}"
+runnable=true
+export_filter="all_resources"
+script_export_mode=2
+include_filter=""
+exclude_filter=""
+
+[preset.${index}.options]
+custom_template/release=${JSON.stringify(template.split(path.sep).join('/'))}
+texture_format/s3tc_bptc=true
+texture_format/etc2_astc=false
+${options}${windows}`;
+}
+
+function prepareEditor(source, work) {
+  // Windows uses a console launcher next to the real executable. Keep both in self-contained mode.
+  if (process.platform !== 'win32') return source;
+  const editor = path.join(work, path.basename(source));
+  fs.copyFileSync(source, editor);
+  if (/_console\.exe$/i.test(source)) {
+    fs.copyFileSync(source.replace(/_console\.exe$/i, '.exe'), editor.replace(/_console\.exe$/i, '.exe'));
+  }
+  fs.writeFileSync(path.join(work, '_sc_'), '');
+  return editor;
+}
+
+function checkRelease(target, release, template) {
+  if (target === 'macos') {
+    const contents = path.join(release, 'Contents');
+    const info = fs.readFileSync(path.join(contents, 'Info.plist'), 'utf8');
+    const name = info.match(/<key>CFBundleExecutable<\/key>\s*<string>([^<\/\\]+)<\/string>/)?.[1];
+    const pck = path.join(contents, 'Resources', name + '.pck');
+    if (!name || !info.includes(`<string>${bundleId}</string>`) || fs.statSync(pck).size < 10000000 ||
+        !fs.existsSync(path.join(contents, '_CodeSignature', 'CodeResources'))) {
+      throw new Error('Incomplete macOS bundle: ' + release);
+    }
+    const binary = path.join(contents, 'MacOS', name);
+    const header = readBytes(binary, 0, 48);
+    const cpus = [header.readUInt32BE(8), header.readUInt32BE(28)];
+    if (header.readUInt32BE(0) !== 0xcafebabe || !cpus.includes(0x01000007) || !cpus.includes(0x0100000c)) {
+      throw new Error('Expected a universal x86_64 + arm64 macOS binary.');
+    }
+    return { binary, pack: pck };
+  }
+  const size = fs.statSync(release).size;
+  const header = readBytes(release, 0, 20);
+  const valid = target === 'windows' ? header.toString('ascii', 0, 2) === 'MZ' :
+    header.readUInt32BE(0) === 0x7f454c46 && header.readUInt16LE(18) === 62;
+  if (!valid || size < fs.statSync(template).size + 10000000 || readBytes(release, size - 4, 4).toString() !== 'GDPC') {
+    throw new Error('Expected a standalone binary with an embedded pack: ' + release);
+  }
+  return { binary: release, pack: release };
+}
+
+function readBytes(file, offset, length) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const bytes = Buffer.alloc(length);
+    if (fs.readSync(fd, bytes, 0, length, offset) !== length) throw new Error('Incomplete file: ' + file);
+    return bytes;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function packageFiles(folder, prefix = '') {
+  return fs.readdirSync(folder, { withFileTypes: true }).flatMap(entry => {
+    const name = prefix + entry.name;
+    if (entry.isDirectory()) return packageFiles(path.join(folder, entry.name), name + '/');
+    if (!entry.isFile()) throw new Error('Unexpected link in export: ' + name);
+    return [name];
+  });
+}
+
+function canRun(target, host = process.platform, arch = process.arch) {
+  if (hosts[host] !== target) return false;
+  return arch === 'x64' || (target === 'macos' && arch === 'arm64');
+}
+
+function releaseName(target) {
+  return 'NOVA-' + platforms[target].label;
+}
+
+function exportTarget(target, work, template, engine, run, info) {
+  const { label, file } = platforms[target];
+  const pkg = path.join(work, releaseName(target));
+  ensureDirectory(pkg);
+  const release = path.join(pkg, file);
+  console.log('Exporting ' + label);
+  run(target, '--export-release', 'NOVA-' + target, release);
+  if (fs.readdirSync(pkg).length !== 1) throw new Error('Unexpected files in ' + pkg);
+  const { binary } = checkRelease(target, release, template);
+  const executable = path.relative(pkg, binary).split(path.sep).join('/');
+  if (process.platform !== 'win32') fs.chmodSync(binary, 0o755);
+  const guide = 'NOVA-' + label.split('-')[0] + '.txt';
+  const files = ['GODOT_NOTICES.txt', 'employees.example.csv', guide, ...notices];
+  for (const name of files) {
+    const source = name === guide ? path.join(root, 'docs', 'NOVA.txt') : path.join(notices.includes(name) ? root : work, name);
+    if (fs.statSync(source).size < 100) throw new Error('Incomplete file: ' + name);
+    fs.copyFileSync(source, path.join(pkg, name));
+  }
+  fs.writeFileSync(path.join(pkg, 'BUILD.json'), JSON.stringify({ target, ...info }, null, 2) + '\n');
+  if (fs.readdirSync(pkg).length !== files.length + 2) throw new Error('Unexpected files in ' + pkg);
+  const entries = packageFiles(pkg);
+  run('zip-' + target, '--quit-after', '2', '--script', path.join(__dirname, 'pack.gd'), '--', pkg, executable, ...entries);
+  const unpacked = path.join(work, 'unpacked', releaseName(target));
+  const shipped = checkRelease(target, path.join(unpacked, file), template);
+  if (process.platform !== 'win32') fs.chmodSync(shipped.binary, 0o755);
+  const native = canRun(target);
+  verifyPackage(target, unpacked, engine, shipped.binary, shipped.pack, native, info);
+  console.log(label + (native ? ' native draw and recovery passed.' : ' pack draw and recovery passed. Native launch skipped.'));
+}
+
+function removeTemporaryDirectory(dir, parent) {
+  const resolved = fs.realpathSync(dir);
+  if (path.dirname(resolved) !== fs.realpathSync(parent) || path.basename(resolved) !== path.basename(dir)
+      || !fs.lstatSync(dir).isDirectory()) {
+    throw new Error('Refusing unexpected temporary directory: ' + dir);
+  }
+  fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 5 });
+}
+
+function publishReleases(work, output, targets) {
+  // Only replace known release directories and ZIPs. Leave the cache and unrelated files alone.
+  ensureDirectory(output);
+  const names = Object.keys(platforms).map(releaseName);
+  const legacy = Object.values(platforms).map(({ label }) => 'NOVA-Live-' + label);
+  legacy.push('NOVA-Pictures-Windows-x64', 'NOVA-Wide-Windows-x64');
+  const pair = name => [name, name + '.zip'];
+  const next = targets.map(releaseName).flatMap(pair);
+  const previous = [...names, ...legacy].flatMap(pair).filter(name => {
+    const file = path.join(output, name);
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return false;
+    if (name.endsWith('.zip') ? !stat.isFile() : !stat.isDirectory()) {
+      throw new Error('Refusing linked or unexpected output: ' + file);
+    }
+    return true;
+  });
+
+  // Keep the last successful set until all targets are ready. Undo partial moves on a locked output.
+  const backup = fs.mkdtempSync(path.join(path.dirname(work), 'previous-'));
+  const moved = [];
+  function move(from, to, name) {
+    const src = path.join(from, name);
+    const dest = path.join(to, name);
+    fs.renameSync(src, dest);
+    moved.push([dest, src]);
+  }
+  try {
+    for (const name of previous) move(output, backup, name);
+    for (const name of next) move(work, output, name);
+  } catch (error) {
+    for (const [from, to] of moved.reverse()) fs.renameSync(from, to);
+    fs.rmdirSync(backup);
+    throw error;
+  }
+  removeTemporaryDirectory(backup, path.dirname(work));
+}
+
+async function buildReleases(source, targets, fetchTemplate) {
+  const cache = prepareOutput(build);
+  ensureDirectory(temp);
+  const work = fs.mkdtempSync(path.join(temp, 'build-'));
+  try {
+    const engine = prepareEditor(source, work);
+    const version = execFileSync(engine, ['--version'], { encoding: 'utf8', windowsHide: true }).trim();
+    if (!/^4\.8\.stable\.official\./.test(version)) throw new Error('Expected official Godot 4.8 stable, found ' + version);
+    console.log('Godot ' + version);
+    const templates = {};
+    for (const target of targets) templates[target] = await resolveTemplate(target, work, fetchTemplate, cache);
+    const project = path.join(work, 'project');
+    const info = buildInfo(version);
+    stageProject(project, info);
+    const presets = targets.map((target, i) => preset(target, templates[target], i, info.version));
+    fs.writeFileSync(path.join(project, 'export_presets.cfg'), presets.join('\n'));
+
+    function run(name, ...args) {
+      runGodot(engine, ['--headless', ...args], { project, log: path.join(logs, name + '.log') });
+    }
+    run('import', '--import');
+    const formatFile = path.join(work, 'save-format.txt');
+    run('notices', '--quit-after', '2', '--script', path.join(__dirname, 'write_notices.gd'), '--',
+      path.join(work, 'GODOT_NOTICES.txt'), path.join(work, 'employees.example.csv'), formatFile);
+    info.saveFormat = Number(fs.readFileSync(formatFile, 'utf8'));
+    if (!Number.isSafeInteger(info.saveFormat) || info.saveFormat < 1) throw new Error('Invalid save format.');
+    run('check', '--check-only', '--script', 'res://scripts/app.gd');
+    for (const target of targets) exportTarget(target, work, templates[target], engine, run, info);
+    publishReleases(work, build, targets);
+    for (const target of targets) console.log('Archive: ' + path.join(build, releaseName(target) + '.zip'));
+  } finally {
+    removeTemporaryDirectory(work, temp);
+  }
+}
+
+module.exports = { buildReleases, selectTargets, canRun, prepareOutput, publishReleases };

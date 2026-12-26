@@ -2,9 +2,15 @@ extends Node
 
 # One bounded HTTP request per connection. No filesystem paths or event data
 # are exposed here. The stage owner checks the revision and phase at execution.
-const ACTIONS := ["start", "lock", "advance", "prev", "next", "cancel", "audio"]
-const PUBLIC_FIELDS := ["phase", "revision", "title", "prize", "gift", "grade",
-	"rehearsal", "count", "available", "switchable", "muted"]
+const ACTIONS := preload("res://scripts/music_manager.gd").ACTIONS + [
+	"start", "lock", "advance", "prev", "next", "cancel",
+	"history", "cover", "fullscreen", "preview", "console", "motion"]
+const PUBLIC_FIELDS := ["phase", "revision", "title", "prize", "gift", "grade", "motion",
+	"rehearsal", "count", "available", "switchable", "muted", "brand", "logo",
+	"audio_available", "music_enabled", "music_paused", "voice_priority", "music_volume", "music_title",
+	"sfx_enabled", "sfx_volume",
+	"awarded", "quota", "candidates", "total", "projected", "fullscreen", "preview",
+	"can_cover", "can_preview", "can_history", "can_exit", "page", "pages", "focus", "can_prev", "can_next"]
 const HEADER_LIMIT := 8192
 const BODY_LIMIT := 512
 const MAX_CLIENTS := 8

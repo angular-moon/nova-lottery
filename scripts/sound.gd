@@ -1,128 +1,132 @@
 extends Node
 
-# One-shot stereo effects, generated once. No audio is played until the user acts.
-const HZ := 24000
-const LENGTH := {
-	"tick": .18, "start": 2.05, "flyby": .42, "flyby_reverse": .42,
-	"charge": 1.30, "burst": .83, "brake": .99, "flip": 2.12, "heart": .65
+# Short, stereo one-shots. Keep every stream resident before the first draw.
+const COMMON := {
+	"tick": preload("res://audio/sfx/tick.ogg"),
+	"heart": preload("res://audio/sfx/heart.ogg"),
+	"reset": preload("res://audio/sfx/reset.ogg"),
 }
-# Leave headroom for overlapping passes and for the impact decaying into the brake.
-const PEAK := {
-	"tick": .16, "start": .37, "flyby": .23, "flyby_reverse": .23,
-	"charge": .61, "burst": .71, "brake": .39, "flip": .55, "heart": .52
+# In Motion.NAMES order. The launch crests with the animation's acceleration.
+const SPIN := {
+	"start": [
+		preload("res://audio/sfx/start_orbit.ogg"),
+		preload("res://audio/sfx/start_helix.ogg"),
+		preload("res://audio/sfx/start_meteor.ogg"),
+		preload("res://audio/sfx/start_nova.ogg"),
+	],
+	"flyby": [
+		preload("res://audio/sfx/flyby_orbit.ogg"),
+		preload("res://audio/sfx/flyby_helix.ogg"),
+		preload("res://audio/sfx/flyby_meteor.ogg"),
+		preload("res://audio/sfx/flyby_nova.ogg"),
+	],
 }
-var players := {}
+# In Grades.RARITY order. Each attack and release is cut to the stage clock.
+# SR goes straight from impact to flip, with the short rush in its impact.
+const REVEAL := {
+	"charge": [
+		preload("res://audio/sfx/charge_sp.ogg"),
+		preload("res://audio/sfx/charge_ur.ogg"),
+		preload("res://audio/sfx/charge_ssr.ogg"),
+		preload("res://audio/sfx/charge_sr.ogg"),
+	],
+	"burst": [
+		preload("res://audio/sfx/burst_sp.ogg"),
+		preload("res://audio/sfx/burst_ur.ogg"),
+		preload("res://audio/sfx/burst_ssr.ogg"),
+		preload("res://audio/sfx/burst_sr.ogg"),
+	],
+	"brake": [
+		preload("res://audio/sfx/brake_sp.ogg"),
+		preload("res://audio/sfx/brake_ur.ogg"),
+		preload("res://audio/sfx/brake_ssr.ogg"),
+		null,
+	],
+	"flip": [
+		preload("res://audio/sfx/flip_sp.ogg"),
+		preload("res://audio/sfx/flip_ur.ogg"),
+		preload("res://audio/sfx/flip_ssr.ogg"),
+		preload("res://audio/sfx/flip_sr.ogg"),
+	],
+}
+const PASS_PITCH := [1., .963, 1.024, .985, 1.043]
+const PASS_DB := [0., -2.4, -.5, -3.1, -1.2]
+
+var players: Dictionary[String, AudioStreamPlayer] = {}
 var muted := false
 var pass_number := 0
+var _release: Tween
 
 func _ready():
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 882
-	for key in LENGTH:
-		var source := AudioStreamPlayer.new()
-		source.stream = synthesize(key, rng)
-		add_child(source)
-		players[key] = source
+	for key in COMMON:
+		_add_player(key, COMMON[key])
+	for key in SPIN:
+		_add_player(key, SPIN[key][0])
+	for key in REVEAL:
+		_add_player(key, REVEAL[key][0])
 
-func synthesize(key: String, rng: RandomNumberGenerator) -> AudioStreamWAV:
-	var duration: float = LENGTH[key]
-	var gain: float = PEAK[key] * 32767.
-	var frames := int(HZ * duration)
-	var data := PackedByteArray()
-	data.resize(frames * 4)
-	var low := 0.
-	var mid := 0.
-	var pan := 0.
-	var reverse := key == "flyby_reverse"
-	for i in frames:
-		var t := float(i) / HZ
-		var x := t / duration
-		var white := rng.randf_range(-1., 1.)
-		low = lerpf(low, white, .047)
-		mid = lerpf(mid, white, .28)
-		var air := mid - low
-		var v := 0.
-		var side := 0.
-		match key:
-			"heart":
-				for offset in [0.,.175]:
-					var d:float=t-offset
-					if d>=0.:
-						v+=sin(TAU*(69.-offset*80.)*d+1.-exp(-d*50.))*exp(-d*15.)*smoothstep(0.,.017,d)
-			"tick":
-				v = .77 * sin(t * TAU * 970.) * exp(-24. * t)
-			"start":
-				# Launch impulse under a rising turbine and gathering wind.
-				v = (.93 * sin(TAU * 63. * t - 4. * exp(-t * 58.)) + mid) * exp(-6. * t)
-				v += (.44 * sin(TAU * (49. + 24. * t) * t) + low * 1.7 + air * .62) * sin(PI * x)
-			"flyby", "flyby_reverse":
-				# Doppler shift and stereo crossing peak about 155 ms after trigger.
-				var pass_time := x - .37
-				var envelope := 1. / (1. + 54. * pass_time * pass_time)
-				pan = tanh(5.6 * pass_time) * (-.8 if reverse else .8)
-				var phase := TAU * (345. - 275. * x + 90. * x * x) * t
-				v = (2.5 * air + low + .21 * sin(phase)) * envelope
-				v += .53 * white * exp(-absf(pass_time) * 63.)
-			"charge":
-				# The last 300 ms before ignition are silent.
-				v = (low * 2. + air * (x + .3) + .39 * sin(TAU * (78. + 208. * x * x) * t)) * x * x
-				v += .19 * sin(TAU * 54. * t) * sin(PI * x)
-			"burst":
-				# Initial crack, descending bass impulse and fast-fading debris.
-				v = (.99 * sin(TAU * 48. * t - 13. * exp(-31. * t)) + low * 3.) * exp(-4.7 * t)
-				v += (mid * 1.45 + white * exp(-36. * t)) * exp(-6.4 * t)
-				side = .23 * (white - mid) * exp(-7. * t)
-			"brake":
-				# Time stretches into a low suspended rumble before the reveal.
-				var phase := TAU * (41. * t + 13. * (1. - exp(-28. * t)))
-				v = (.62 * sin(phase) + 1.6 * low + air) * exp(-5.4 * t)
-				v += .3 * sin(TAU * 43. * t) * sin(PI * x)
-				v += air * .82 * x * x * x
-			"flip":
-				# A sharp foil snap and an inharmonic glass resonance. Offset the
-				# reflected partials slightly in stereo to leave room in the center.
-				v = (white * .98 + sin(TAU * t * (2010. - 910. * x))) * exp(-78. * t)
-				v += .67 * sin(TAU * t * 92. - 3. * exp(-63. * t)) * exp(-11. * t)
-				v += (.25 * sin(TAU * 1261. * t) + .14 * sin(TAU * 2165. * t)) * exp(-2.47 * t)
-				v += (.13 * sin(TAU * 3390. * t) + air * .43) * exp(-4.8 * t)
-				side = .13 * sin(TAU * 1263. * t) * sin(t * 16.) * exp(-1.96 * t)
-		var fade := gain * smoothstep(0., .002, t) * smoothstep(0., .037, duration - t)
-		data.encode_s16(i * 4, int(tanh(v * (1. - pan) + side) * fade))
-		data.encode_s16(i * 4 + 2, int(tanh(v * (1. + pan) - side) * fade))
+func _add_player(key:String, stream:AudioStream):
+	var source := AudioStreamPlayer.new()
+	source.bus = &"SFX"
+	source.stream = stream
+	add_child(source)
+	players[key] = source
 
-	var audio := AudioStreamWAV.new()
-	audio.mix_rate = HZ
-	audio.stereo = true
-	audio.format = AudioStreamWAV.FORMAT_16_BITS
-	audio.data = data
-	return audio
+func set_grade(rank:int):
+	for key in REVEAL:
+		players[key].stream = REVEAL[key][rank]
 
-func play(key: String):
-	if muted:
+func start_spin(motion:int):
+	# A cancelled spin can be restarted during its fade.
+	if _release:
+		_release.kill()
+	for key in SPIN:
+		players[key].stop()
+		players[key].stream = SPIN[key][motion]
+	pass_number = 0
+	play("start")
+
+func cancel_spin():
+	_fade_out(SPIN.keys(), .09)
+	play("tick")
+
+func reset_round():
+	_fade_out(["flip"], .26)
+	play("reset")
+
+func _fade_out(keys:Array, seconds:float):
+	if _release:
+		_release.kill()
+		_release = null
+	for key in keys:
+		var player := players[key]
+		if player.playing:
+			if not _release:
+				_release = create_tween().set_parallel()
+			_release.tween_property(player, "volume_linear", 0., seconds)
+			_release.tween_callback(player.stop).set_delay(seconds)
+
+func play(key:String):
+	var player := players[key]
+	if muted or not player.stream:
 		return
-	if key == "start":
-		pass_number = 0
+	player.volume_db = 0.
+	if key == "charge":
+		_fade_out(SPIN.keys(), .075)
 	elif key == "flyby":
-		if pass_number % 2:
-			key = "flyby_reverse"
+		# Subtle changes keep a long spin from sounding like a metronome.
+		player.pitch_scale = PASS_PITCH[pass_number % PASS_PITCH.size()]
+		player.volume_db = PASS_DB[pass_number % PASS_DB.size()]
+		# Let the music carry longer draws while the host is speaking.
+		player.volume_db -= minf(pass_number * .45, 3.)
 		pass_number += 1
-	elif key == "charge":
-		# Fast double taps should still produce silence when the core collapses.
-		players.start.stop()
-		players.flyby.stop()
-		players.flyby_reverse.stop()
-	players[key].play()
+	player.play()
 
 func toggle():
 	muted = not muted
-	for p in players.values():
-		p.stop()
+	if _release:
+		_release.kill()
+	for player in players.values():
+		player.stop()
 	if not muted:
 		play("tick")
-
-func set_grade(rank:int):
-	players.charge.pitch_scale=[.56,1.,1.29,2.1][rank]
-	players.burst.pitch_scale=[.76,.93,1.32,1.77][rank]
-	players.burst.volume_db=[0.,-1.,-3.,-8.][rank]
-	players.flip.pitch_scale=[.85,1.,1.29,1.57][rank]
-	players.brake.pitch_scale=[.54,.8,1.3,1.][rank]

@@ -1,12 +1,17 @@
 extends Node2D
 
 const CELL = Vector2(128,164)
+const MAX_COLUMNS := 32
 const PALETTE = ["45baff","926dff","57e2da","ffab48","f773b7","647eff","f88657","94e369"]
 var people: Array
 var font: Font
 var library
 var disc := PackedVector2Array()
 var crops: Array[PackedVector2Array] = []
+
+static func grid_for(count:int) -> Vector2i:
+	var columns:=clampi(count,1,MAX_COLUMNS)
+	return Vector2i(columns,maxi(1,ceili(float(count)/columns)))
 
 func _ready():
 	for j in 48:
@@ -19,8 +24,9 @@ func _ready():
 		crops.append(uv)
 
 func _draw():
+	var columns:=grid_for(people.size()).x
 	for i in people.size():
-		draw_set_transform(Vector2(i%32,i/32)*CELL)
+		draw_set_transform(Vector2(i%columns,i/columns)*CELL)
 		var actor:int=people[i].actor
 		var accent := Color(PALETTE[actor%8])
 		draw_rect(Rect2(Vector2.ZERO,CELL),Color("09122b"))

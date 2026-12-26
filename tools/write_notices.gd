@@ -1,13 +1,19 @@
 extends SceneTree
 
 const Files = preload("res://scripts/event_files.gd")
+const Store = preload("res://scripts/event_store.gd")
 
 # Take the notices from the same engine version used for the export.
 func _initialize():
 	var args := OS.get_cmdline_user_args()
-	if args.size() != 2:
+	if args.size() != 3:
 		quit(1)
 		return
+	var format_file := FileAccess.open(args[2], FileAccess.WRITE)
+	if not format_file or not format_file.store_string(str(Store.FORMAT)):
+		quit(1)
+		return
+	format_file.close()
 	# Always create fictitious rows. A user may have edited a CSV in the project.
 	var issue := Files.write_template(args[1])
 	if not issue.is_empty():

@@ -27,6 +27,7 @@ func _initialize():
 	server.free()
 	if ok:
 		print("PASS phone server on loopback only")
+		print("NOVA_TEST_DONE phone_server")
 	quit(0 if ok else 1)
 
 func start() -> bool:

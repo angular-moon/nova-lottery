@@ -2,7 +2,8 @@ shader_type canvas_item;
 render_mode unshaded;
 #include "res://shaders/noise.gdshaderinc"
 void fragment() {
-    vec2 p=UV*vec2(1.778,1.);
+    vec2 span=1./SCREEN_PIXEL_SIZE;
+    vec2 p=(UV-.5)*span/min(span.y,span.x*9./16.)+vec2(8./9.,.5);
     vec3 bg=vec3(.021,.032,.083);
     bg+=vec3(.06,.085,.221)*exp(-2.75*length(p-vec2(.3,.28)));
     bg+=vec3(.13,.055,.18)*exp(-4.3*length(p-vec2(1.55,.18)));

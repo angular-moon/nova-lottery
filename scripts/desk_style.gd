@@ -11,35 +11,38 @@ const EDGE:=Color("313f60")
 const PANEL:=Color("111b35f5")
 const FIELD:=Color("0a1228")
 const Grades=preload("res://scripts/grades.gd")
+const Brand=preload("res://scripts/branding.gd")
+const Art=preload("res://scripts/hud_art.gd")
 var regular:=SystemFont.new()
 var bold:=SystemFont.new()
-var content:=Control.new()
+var content:Control
 var host:Control
 var toast:Label
 var notice_id:=0
+var filebox:FileDialog
+var file_shade:ColorRect
 
 func init_style():
 	regular.font_names=PackedStringArray(["Microsoft YaHei UI","Microsoft YaHei","DengXian","Noto Sans CJK SC"])
 	bold.font_names=regular.font_names
 	bold.font_weight=700
-	size=Vector2(1920,1080)
-	var sky:=ColorRect.new()
-	sky.size=size
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var sky:=Art.backdrop()
 	sky.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	var shade:=ShaderMaterial.new()
-	shade.shader=preload("res://shaders/desk.gdshader")
-	sky.material=shade
 	add_child(sky)
-	content.size=size
+	sky.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	content=Control.new()
 	add_child(content)
+	center_panel(content)
 	host=content
 	theme=Theme.new()
 	theme.default_font=regular
 	theme.default_font_size=23
 	toast=Label.new()
 	add_child(toast)
-	toast.position=Vector2(195,994)
 	toast.size=Vector2(1530,64)
+	toast.set_anchors_and_offsets_preset(PRESET_CENTER,PRESET_MODE_KEEP_SIZE)
+	toast.position.y+=486.
 	toast.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	toast.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	toast.add_theme_stylebox_override("normal",style(INK,EDGE,15))
@@ -47,8 +50,13 @@ func init_style():
 	toast.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	toast.hide()
 
+func center_panel(panel:Control):
+	panel.size=Vector2(1920,1080)
+	panel.set_anchors_and_offsets_preset(PRESET_CENTER,PRESET_MODE_KEEP_SIZE)
+
 func notify(text:String,ok:=false):
 	notice_id+=1
+	toast.move_to_front()
 	var shown:=notice_id
 	toast.add_theme_color_override("font_color",MINT if ok else RED)
 	toast.text=text
@@ -62,6 +70,8 @@ func style(fill:Color,border:Color,radius:=12) -> StyleBoxFlat:
 	box.bg_color=fill
 	box.border_color=border
 	box.set_corner_radius_all(radius)
+	box.corner_detail=16
+	box.anti_aliasing_size=1.25
 	box.set_border_width_all(0 if not border.a else 1)
 	box.content_margin_left=13.
 	box.content_margin_right=13.
@@ -73,9 +83,10 @@ func clear(node:Control):
 		c.queue_free()
 
 func place(c:Control,x:float,y:float,w:float,h:float):
+	# Inherit the desk font before Godot computes the control's minimum size.
+	host.add_child(c)
 	c.position=Vector2(x,y)
 	c.size=Vector2(w,h)
-	host.add_child(c)
 
 func slab(x:float,y:float,w:float,h:float,fill:=PANEL,border:=EDGE,radius:=20) -> Panel:
 	var p:=Panel.new()
@@ -100,7 +111,7 @@ func caption(text:String,x:float,y:float,w:float,h:float,pt:=23,ink:=WHITE,stron
 	place(l,x,y,w,h)
 	return l
 
-func action(text:String,x:float,y:float,w:float,h:float,cb:Callable,kind:="ghost",pt:=23) -> Button:
+func action(text:String,x:float,y:float,w:float,h:float,cb:Callable,kind:="ghost",pt:=23,icon:="") -> Button:
 	var b:=Button.new()
 	var primary:=kind=="primary"
 	var fg:Color=INK if primary else (GOLD if kind=="gold" else (RED if kind=="red" else WHITE))
@@ -109,12 +120,16 @@ func action(text:String,x:float,y:float,w:float,h:float,cb:Callable,kind:="ghost
 	if kind=="text" or kind=="red":
 		bg=Color.TRANSPARENT
 		border=Color.TRANSPARENT
+	elif kind=="danger":
+		bg=Color("48242f")
+		border=Color("b85d65")
+		fg=Color("ffb7b0")
 	b.text=text
 	b.add_theme_font_override("font",bold if primary else regular)
 	b.add_theme_font_size_override("font_size",pt)
 	b.add_theme_stylebox_override("normal",style(bg,border,13))
-	b.add_theme_stylebox_override("disabled",style(bg,border,13))
-	b.add_theme_color_override("font_disabled_color",Color(DIM,.62))
+	b.add_theme_stylebox_override("disabled",style(Color("18223b") if primary else bg,EDGE if primary else border,13))
+	b.add_theme_color_override("font_disabled_color",DIM if primary else Color(DIM,.72))
 	b.add_theme_stylebox_override("hover",style(bg.lightened(.17) if bg.a else Color("25355a"),GOLD if primary else DIM,13))
 	b.add_theme_stylebox_override("pressed",style(bg.darkened(.15),GOLD,13))
 	b.add_theme_stylebox_override("focus",style(Color.TRANSPARENT,GOLD,13))
@@ -123,7 +138,35 @@ func action(text:String,x:float,y:float,w:float,h:float,cb:Callable,kind:="ghost
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	b.pressed.connect(cb)
 	place(b,x,y,w,h)
+	if icon:
+		button_icon(b,icon,fg,pt+2,icon=="next")
+		if text and w>=200 and icon!="monitor":
+			center_button_icon(b)
 	return b
+
+func center_button_icon(b:Button):
+	var font:=b.get_theme_font("font")
+	var width:=font.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,b.get_theme_font_size("font_size")).x
+	var group:=width+b.get_theme_constant("icon_max_width")+b.get_theme_constant("h_separation")
+	var inset:=maxf(13.,(b.size.x-group)*.5)
+	for state in ["normal","disabled","hover","pressed","focus"]:
+		var box:=b.get_theme_stylebox(state)
+		box.content_margin_left=inset
+		box.content_margin_right=inset
+
+func button_icon(button:Button,key:String,tint:Color,side:int,right:=false):
+	style_button_icon(button,Art.texture(key),tint,side,right,9)
+
+func style_button_icon(button:Button,icon:Texture2D,tint:Color,width:int,right:bool,gap:int):
+	button.icon=icon
+	button.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	button.expand_icon=true
+	button.icon_alignment=HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
+	button.add_theme_constant_override("icon_max_width",width)
+	button.add_theme_constant_override("h_separation",gap)
+	for state in ["icon_normal_color","icon_hover_color","icon_pressed_color","icon_focus_color","icon_hover_pressed_color"]:
+		button.add_theme_color_override(state,tint)
+	button.add_theme_color_override("icon_disabled_color",DIM)
 
 func field(value:String,hint:String,x:float,y:float,w:float,h:float,limit:int,center:=false) -> LineEdit:
 	var e:=LineEdit.new()
@@ -136,6 +179,8 @@ func field(value:String,hint:String,x:float,y:float,w:float,h:float,limit:int,ce
 	e.add_theme_color_override("font_placeholder_color",DIM)
 	e.add_theme_color_override("caret_color",GOLD)
 	e.add_theme_font_size_override("font_size",23)
+	if center:
+		e.add_theme_constant_override("minimum_character_width",1)
 	e.alignment=HORIZONTAL_ALIGNMENT_CENTER if center else HORIZONTAL_ALIGNMENT_LEFT
 	e.select_all_on_focus=center
 	place(e,x,y,w,h)
@@ -147,26 +192,45 @@ func stroke(x:float,y:float,w:float,color:=EDGE):
 	line.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	place(line,x,y,w,1)
 
-func sparkle(c:Control,pos:Vector2,r:float,color:Color):
-	var points:=PackedVector2Array()
-	for i in 8:
-		points.append(pos+Vector2.from_angle(i*PI*.25)*r*(.23 if i%2 else 1.))
-	c.draw_colored_polygon(points,color)
+func volume_control(value:int,x:int,y:int,width:int,changed:Callable) -> HSlider:
+	var slider:=HSlider.new()
+	slider.value=value
+	slider.scrollable=false
+	slider.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	for state in ["slider","grabber_area","grabber_area_highlight"]:
+		var rail:=style(EDGE if state=="slider" else GOLD,Color.TRANSPARENT,4)
+		rail.content_margin_top=4.
+		rail.content_margin_bottom=4.
+		slider.add_theme_stylebox_override(state,rail)
+	slider.value_changed.connect(changed)
+	place(slider,x,y,width,44)
+	return slider
 
-func ornament(x:float,y:float,art:Callable):
+func sparkle(c:Control,pos:Vector2,r:float,color:Color):
+	c.draw_texture_rect(Art.texture("star"),Rect2(pos-Vector2.ONE*r,Vector2.ONE*2.*r),false,color)
+
+func ornament(x:float,y:float,art:Callable) -> Control:
 	var c:=Control.new()
+	c.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	c.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	place(c,x,y,1,1)
 	c.draw.connect(art.bind(c))
+	return c
+
+func brand_header(brand:Dictionary,heading:String,width:=310,pt:=34):
+	var icon:=Brand.texture(brand)
+	if icon:
+		ornament(137,76,func(c):Brand.paint(c,icon,Vector2.ZERO,78))
+	else:
+		ornament(137,76,logo)
+	var label:String="N O V A" if brand.name==Brand.DEFAULT_NAME else brand.name
+	caption(label,194,43,186,64,Brand.fit(bold,label,40,182),GOLD,true)
+	slab(392,57,1,36,Color("566384"),Color.TRANSPARENT,0)
+	caption(heading,430,47,width,57,pt,WHITE,true)
+	stroke(95,131,1734)
 
 func logo(c:Control):
-	sparkle(c,Vector2.ZERO,34.,GOLD)
-	var pts:=PackedVector2Array()
-	for j in 72:
-		var a:=TAU*(j/71.*.89+.04)
-		pts.append(Vector2(cos(a)*40.,sin(a)*11.).rotated(-.6))
-	c.draw_polyline(pts,Color("fff2ce"),2.,true)
-	sparkle(c,Vector2(24.,-23.),6.,WHITE)
+	c.draw_texture_rect(Art.texture("logo"),Rect2(-41,-41,82,82),false)
 
 func deck(c:Control):
 	for r in [91.,116.,146.]:
@@ -197,8 +261,42 @@ func screen_mode():
 	var full:=DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 
-# Keep the picker inside the same 16:9 canvas as the rest of the desk.
-func style_picker(picker:FileDialog,roster_dir:String,package_dir:String):
+func add_shade() -> ColorRect:
+	var shade:=ColorRect.new()
+	shade.color=Color(.013,.023,.066,.83)
+	add_child(shade)
+	shade.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	return shade
+
+func create_picker(mode:=FileDialog.FILE_MODE_OPEN_FILE):
+	filebox=FileDialog.new()
+	filebox.access=FileDialog.ACCESS_FILESYSTEM
+	# Keep the chooser on the projection surface even after a focus switch.
+	filebox.use_native_dialog=false
+	filebox.exclusive=true
+	filebox.transient=true
+	filebox.file_mode=mode
+	filebox.current_dir=OS.get_system_dir(OS.SYSTEM_DIR_DESKTOP)
+
+func show_picker(callback:Callable,accept:String,roster_dir:="",package_dir:="",pictures_dir:=""):
+	file_shade=add_shade()
+	style_picker(filebox,roster_dir,package_dir,pictures_dir)
+	add_child(filebox)
+	filebox.file_selected.connect(callback)
+	filebox.canceled.connect(close_file)
+	filebox.popup_centered(Vector2i(1200,735))
+	filebox.get_ok_button().text=accept
+	filebox.get_cancel_button().text="取消"
+
+func close_file():
+	if filebox:
+		filebox.queue_free()
+		filebox=null
+		file_shade.queue_free()
+		file_shade=null
+
+# Keep the picker centered over the desk.
+func style_picker(picker:FileDialog,roster_dir:String,package_dir:String,pictures_dir:String):
 	picker.display_mode=FileDialog.DISPLAY_LIST
 	picker.favorites_enabled=false
 	picker.recent_list_enabled=false
@@ -246,7 +344,14 @@ func style_picker(picker:FileDialog,roster_dir:String,package_dir:String):
 	var places:=HBoxContainer.new()
 	body.add_child(places)
 	body.move_child(places,0)
-	var paths:={"桌面":OS.get_system_dir(OS.SYSTEM_DIR_DESKTOP),"文档":OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS),"下载":OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)}
+	var paths:={}
+	if pictures_dir:
+		paths["我的图片"]=pictures_dir
+		for list in body.find_children("*","ItemList",true,false):
+			list.draw.connect(draw_empty_images.bind(list))
+	paths["桌面"]=OS.get_system_dir(OS.SYSTEM_DIR_DESKTOP)
+	paths["文档"]=OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+	paths["下载"]=OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
 	if FileAccess.file_exists(package_dir.path_join("employees.example.csv")):
 		paths["模板目录"]=package_dir
 	if roster_dir:
@@ -256,9 +361,14 @@ func style_picker(picker:FileDialog,roster_dir:String,package_dir:String):
 		if path and DirAccess.dir_exists_absolute(path):
 			var b:=Button.new()
 			b.text=title
+			b.tooltip_text=path
 			b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 			b.pressed.connect(func():picker.current_dir=path)
 			places.add_child(b)
 	for btn in [picker.get_cancel_button(),picker.get_ok_button()]:
 		btn.custom_minimum_size=Vector2(185,54)
 	picker.get_ok_button().add_theme_color_override("font_color",GOLD)
+
+func draw_empty_images(list:ItemList):
+	if list.item_count==0:
+		list.draw_string(regular,Vector2(0,list.size.y*.5+8),"没有匹配的图片，请切换文件夹或检查筛选条件",HORIZONTAL_ALIGNMENT_CENTER,list.size.x,22,SUB)

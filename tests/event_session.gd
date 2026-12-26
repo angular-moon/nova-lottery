@@ -1,9 +1,10 @@
 extends SceneTree
 
 const Session = preload("res://scripts/event_session.gd")
+const Motion = preload("res://scripts/motion.gd")
 const Store = preload("res://scripts/event_store.gd")
 const Portraits = preload("res://scripts/portraits.gd")
-const PREFIX := "res://preview/session-test-"
+const Paths = preload("res://tests/paths.gd")
 
 class SimulatedDisk extends Store:
 	var fail := false
@@ -28,13 +29,15 @@ class InterruptedSelection extends Session:
 var disk: SimulatedDisk
 
 func _initialize():
-	var path := ProjectSettings.globalize_path(PREFIX + Crypto.new().generate_random_bytes(12).hex_encode())
+	var path := ProjectSettings.globalize_path(Paths.temp("session-test"))
 	assert(not DirAccess.dir_exists_absolute(path))
 	disk = SimulatedDisk.new(path)
-	var ok := _configuration() and _practice() and _rounds() and _repeat_prizes() and _failures() and _invalid_events()
-	_cleanup(path)
+	var ok := _configuration() and _practice() and _quota_scopes() and _order_risk() and _rounds() and _repeat_prizes() \
+		and _incremental_rounds() and _custom_prizes() and _motion_settings() and _failures() and _void_timing() and _invalid_events()
+	Paths.cleanup(path)
 	if ok:
 		print("PASS event_session")
+		print("NOVA_TEST_DONE event_session")
 	quit(0 if ok else 1)
 
 func _people(n: int = 11) -> Array:
@@ -59,6 +62,7 @@ func _prizes() -> Array:
 func _view(s: Session) -> Dictionary:
 	return {"data":s.data, "rehearsal":s.rehearsal, "counts":s.counts, "current":s.current,
 		"remaining":s.pool.remaining, "winner":s.pool.winner, "prize":s.pool.prize,
+		"candidates":s.pool.candidates_by_rank,
 		"records":s.pool.records, "people":s.pool.people, "names":s.pool.PRIZES}.duplicate(true)
 
 func _configuration() -> bool:
@@ -110,6 +114,113 @@ func _practice() -> bool:
 	assert(largest.draw())
 	assert(disk.writes == 0)
 	print("PASS rehearsal never writes, voided participants stay excluded, 1024-person draw")
+	return true
+
+func _quota_scopes() -> bool:
+	var people := _people(2)
+	people[0].team = "甲"
+	people[1].team = "乙"
+	var prizes := Session.defaults(2).slice(0, 2)
+	for spec in prizes:
+		spec.teams = ["甲"]
+	var problem := {}
+	var message := Session.prize_error(people, prizes, problem)
+	assert(message.contains("缺 1 人") and message.contains(prizes[0].name) and message.contains(prizes[1].name))
+	assert(problem.index == 1 and problem.field == "teams")
+	var too_many := prizes.duplicate(true)
+	too_many[0].quota = 2
+	assert(Session.prize_error(people, too_many, problem).contains("缺 1 人"))
+	assert(problem.index == 0 and problem.field == "quota")
+	too_many[0].teams = []
+	assert(Session.prize_error(people, too_many, problem).contains("缺 1 人"))
+	assert(problem.index == 1 and problem.field == "quota")
+	var session := Session.new(disk)
+	var writes := disk.writes
+	assert(session.create("联合超额", people, prizes, false))
+	assert(session.create("联合超额彩排", people, prizes, true) and disk.writes == writes)
+	prizes[1].allow_repeat = true
+	assert(not Session.prize_error(people, prizes, problem) and problem.is_empty())
+	assert(not session.create("旧活动", people, prizes, true))
+	session.data.prizes[1].allow_repeat = false
+	session.data.records = [_record(0, 1)]
+	assert(not disk.save(session.data))
+	assert(not session.restore(session.data.key) and session.pool.records.size() == 1)
+	assert(not session.can_draw_any() and Session.config_error("复用", people, session.data.prizes))
+
+	# The third award can only be placed by moving A to B, then B to C.
+	people = _people(4)
+	for i in people.size():
+		people[i].team = ["甲", "乙", "", "丙"][i]
+	prizes = Session.defaults(4)
+	prizes[0].teams = ["甲", "乙"]
+	prizes[1].teams = ["乙", ""]
+	prizes[2].teams = ["甲"]
+	assert(not Session.prize_error(people, prizes, problem))
+	prizes[3].teams = ["乙", "甲", ""]
+	assert(Session.prize_error(people, prizes, problem).contains("缺 1 人"))
+	assert(problem.index == 3 and problem.field == "teams")
+	prizes[3].quota = 0
+	assert(not Session.prize_error(people, prizes, problem))
+
+	people = _people(1024)
+	people[0].team = "其他"
+	prizes = Session.defaults().slice(0, 2)
+	for spec in prizes:
+		spec.teams = ["测试部"]
+		spec.quota = 512
+	assert(Session.config_error("边界名额", people, prizes).contains("缺 1 人"))
+	prizes[1].quota = 511
+	assert(not Session.config_error("边界名额", people, prizes))
+	print("PASS overlapping departments, reassignment, repeat exception and legacy access")
+	return true
+
+func _order_risk() -> bool:
+	var people := _people(4)
+	for i in people.size():
+		people[i].team = ["甲", "乙", "丙", "丁"][i]
+	var prizes := Session.defaults(4)
+	assert(not Session.order_hint(people, prizes))
+	prizes[0].teams = ["甲"]
+	var hint := Session.order_hint(people, prizes)
+	assert(hint.contains(prizes[0].name) and hint.contains("先抽范围小"))
+	var session := Session.new(disk)
+	assert(not session.create("顺序提醒", people, prizes, true))
+	assert(session.pool.candidates_by_rank[3].size() == 4, "A warning must not reserve winners")
+	for i in prizes.size():
+		prizes[i].teams = [people[i].team]
+	assert(not Session.order_hint(people, prizes))
+
+	# Two repeat prizes both draw from team A. They cannot consume two
+	# distinct candidates from the target pool A+B.
+	prizes[0].teams = ["甲", "乙"]
+	for i in [1, 2]:
+		prizes[i].teams = ["甲"]
+		prizes[i].allow_repeat = true
+	assert(not Session.order_hint(people, prizes))
+	prizes[2].teams = ["乙"]
+	assert(Session.order_hint(people, prizes).contains(prizes[0].name))
+	prizes[2].quota = 0
+	assert(not Session.order_hint(people, prizes))
+
+	# Every team is exposed, but a single award across B+C can only take one.
+	prizes[0].teams = ["甲", "乙", "丙"]
+	prizes[2].quota = 1
+	prizes[2].teams = ["甲"]
+	prizes[3].teams = ["乙", "丙"]
+	prizes[3].allow_repeat = true
+	assert(not Session.order_hint(people, prizes))
+	prizes[3].quota = 2
+	assert(Session.order_hint(people, prizes).contains(prizes[0].name))
+
+	prizes = Session.defaults(4)
+	prizes[3].allow_repeat = true
+	prizes[3].quota = 2
+	assert(not Session.prize_error(people, prizes))
+	assert(Session.order_hint(people, prizes).contains("先抽不复中"))
+	for spec in prizes:
+		spec.allow_repeat = true
+	assert(not Session.order_hint(people, prizes))
+	print("PASS nonblocking draw-order advice, disjoint pools and repeat awards")
 	return true
 
 func _rounds() -> bool:
@@ -246,6 +357,131 @@ func _repeat_prizes() -> bool:
 	print("PASS cross-tier eligibility, per-tier uniqueness, replay, voids and legacy events")
 	return true
 
+func _incremental_rounds() -> bool:
+	var people := _people(12)
+	for i in people.size():
+		people[i].team = ["甲", "乙", "丙"][i % 3]
+	var prizes := _prizes()
+	for i in prizes.size():
+		prizes[i].quota = [12, 4, 8, 4][i]
+		prizes[i].batch = [3, 2, 3, 4][i]
+		prizes[i].teams = [[], ["乙", "丙"], ["甲", "乙"], ["甲"]][i]
+		prizes[i].allow_repeat = i in [0, 2]
+	var s := Session.new(disk)
+	assert(not s.create("增量候选", people, prizes, false))
+	assert(s.prepare_acknowledge() == {"issue":"", "candidate":{}})
+	var replay := Session.new(disk)
+	var pools := s.pool.candidates_by_rank.duplicate()
+	for round_index in 10:
+		for locking in [true, false]:
+			var before := _view(s)
+			var writes := disk.writes
+			var plan := s.prepare_draw() if locking else s.prepare_acknowledge()
+			assert(not plan.issue and plan.candidate.pending == locking)
+			assert(_view(s) == before and disk.writes == writes)
+			assert(not disk.save(plan.candidate) and _view(s) == before)
+			s.apply_committed(plan.candidate)
+			for rank in pools.size():
+				assert(is_same(pools[rank], s.pool.candidates_by_rank[rank]))
+			if locking:
+				assert(s.current[0].round == round_index + 1)
+				assert(s.prepare_draw().candidate.is_empty())
+			else:
+				assert(s.pool.candidates_by_rank == before.candidates and s.pool.records == before.records)
+				s.advance_rank()
+			# Compare every pool, reveal order, history order and counts to a full reload.
+			assert(not replay.restore(s.data.key) and _view(replay) == _view(s))
+	assert(s.counts == [12, 4, 8, 4] and not s.can_draw_any())
+	print("PASS staged commits leave live data untouched and match replay across mixed scopes")
+	return true
+
+func _custom_prizes() -> bool:
+	var roster:=_people(20)
+	for i in roster.size():
+		roster[i].team=["甲","乙","丙",""][i%4]
+	var prizes:=_prizes()
+	for i in 5:
+		prizes.append({"name":"自定义%d"%i,"gift":"","quota":1,"batch":1})
+	prizes[8].merge({"teams":["甲","乙"],"quota":4,"batch":4,"tier":1},true)
+	prizes[7].teams=[""]
+	prizes[6].teams=["甲","乙"]
+	prizes[6].allow_repeat=true
+	var s:=Session.new(disk)
+	var brand:=Session.Brand.defaults()
+	brand.name="城光"
+	brand.message="欢迎光临"
+	assert(s.create("年度盛会",roster,prizes,false,brand).is_empty())
+	assert(s.pool.prize==8 and s.pool.tier==1 and s.counts.size()==9)
+	assert(s.pool.remaining==[0,1,4,5,8,9,12,13,16,17])
+	assert(s.pool.candidates_by_rank[7]==[3,7,11,15,19])
+	assert(s.draw().is_empty() and s.current.size()==4)
+	assert(s.restore(s.data.key).is_empty() and s.data.brand==brand)
+	assert(s.pool.prize==8 and s.pool.remaining.size()==6 and s.pool.candidates_by_rank[6].size()==10)
+	for r in s.current:
+		assert(r.rank==8 and roster[r.id].team in ["甲","乙"])
+	assert(s.acknowledge().is_empty())
+	s.advance_rank()
+	assert(s.pool.prize==7 and s.pool.tier==3)
+	assert(s.cancel_award(0,"缺席").is_empty() and s.pool.prize==8 and s.next_count()==1)
+	assert(s.pool.candidates_by_rank[6].size()==9 and s.draw().is_empty())
+	var invalid:=s.data.duplicate(true)
+	invalid.records[-1].id=2
+	assert(disk.save(invalid).is_empty() and s.restore(invalid.key))
+	for scope in [["不存在"],["甲","甲"],"甲",[null]]:
+		prizes[8].teams=scope
+		assert(Session.config_error("限定部门",roster,prizes))
+	prizes[8].teams=["乙"]
+	prizes[8].quota=6
+	assert(Session.config_error("部门超额",roster,prizes))
+	assert(s.create("单奖项",roster,[prizes[0]],true).is_empty() and s.pool.PRIZES.size()==1)
+	var styles := Session.defaults(4)
+	styles[0].quota = 0
+	styles[1].tier = 0
+	assert(not s.create("同档特效", roster, styles, true))
+	assert(s.pool.prize_for_style(0) == 1 and s.can_switch())
+	styles[1].quota = 0
+	styles[2].quota = 0
+	assert(not s.create("仅剩一档", roster, styles, true))
+	assert(s.pool.prize_for_style(0) == -1 and not s.can_switch())
+	var legacy:=s.data.duplicate(true)
+	legacy.erase("brand")
+	legacy.erase("default_motion")
+	legacy.prizes=Session.defaults()
+	for spec in legacy.prizes:
+		spec.erase("tier")
+		spec.erase("teams")
+		spec.erase("motion")
+	assert(disk.save(legacy).is_empty() and s.restore(legacy.key).is_empty())
+	assert(s.data.brand==Session.Brand.defaults() and s.pool.tiers==[0,1,2,3] and s.pool.remaining.size()==20)
+	assert(s.data.default_motion==Motion.ORBIT and s.motion_for(s.pool.prize)==Motion.ORBIT)
+	print("PASS custom prizes, team scopes, shared effects, branding, legacy and out-of-scope replay")
+	return true
+
+func _motion_settings() -> bool:
+	var prizes:=Session.defaults(4)
+	prizes[0].motion=Motion.ORBIT
+	prizes[1].motion=Motion.INHERIT
+	prizes[2].erase("motion")
+	prizes[3].motion=Motion.NOVA
+	var s:=Session.new(disk)
+	var brand:=Session.Brand.defaults()
+	var writes:=disk.writes
+	assert(s.create("无效默认动画",_people(4),prizes,false,brand,Motion.INHERIT))
+	assert(s.create("彩排",_people(4),prizes,true,brand,Motion.METEOR).is_empty())
+	assert(s.motion_for(0)==Motion.ORBIT and s.motion_for(1)==Motion.METEOR)
+	assert(s.motion_for(2)==Motion.METEOR and s.motion_for(3)==Motion.NOVA)
+	assert(disk.writes==writes)
+	assert(s.create("正式",_people(4),prizes,false,brand,Motion.HELIX).is_empty())
+	prizes[3].motion=Motion.ORBIT
+	assert(s.draw().is_empty() and s.restore(s.data.key).is_empty())
+	assert(s.data.pending and s.pool.prize==3 and s.motion_for(3)==Motion.NOVA)
+	assert(s.acknowledge().is_empty())
+	s.advance_rank()
+	assert(s.pool.prize==2 and s.motion_for(2)==Motion.HELIX)
+	assert(s.motion_for(1)==Motion.HELIX and s.motion_for(0)==Motion.ORBIT)
+	print("PASS prize motion overrides, inherited defaults, rehearsal and pending replay")
+	return true
+
 func _failures() -> bool:
 	var s := Session.new(disk)
 	assert(s.create("中断测试", _people(), _prizes(), false).is_empty())
@@ -275,6 +511,30 @@ func _failures() -> bool:
 func _record(id: int, rank: int = 3, number: int = 1) -> Dictionary:
 	return {"id":id, "rank":rank, "round":number, "at":"2026-12-31 12:00:00", "void_reason":"", "void_at":""}
 
+func _void_timing() -> bool:
+	var s := Session.new(disk)
+	assert(not s.create("作废时序", _people(), _prizes(), true))
+	var before := _view(s)
+	var event := s.data.duplicate(true)
+	var first := _record(0, 0)
+	first.void_reason = "缺席"
+	first.void_at = "2026-12-31 12:01:00"
+	first.void_after_round = 2
+	event.records = [first, _record(1, 0, 2)]
+	assert(not disk.save(event))
+	assert(s.restore(event.key).contains("超过名额") and _view(s) == before)
+	first.void_after_round = 1
+	assert(not disk.save(event))
+	assert(not s.restore(event.key) and s.counts[0] == 1)
+	# Archives without an explicit void round used the award's round.
+	first.erase("void_after_round")
+	assert(not disk.save(event) and not s.restore(event.key))
+	event.prizes[0].quota = 0
+	event.records = [first]
+	assert(not disk.save(event) and s.restore(event.key).contains("超过名额"))
+	print("PASS voids release quota after the indicated round, including legacy voids")
+	return true
+
 func _invalid_events() -> bool:
 	# All these snapshots have valid storage checksums, but violate business rules.
 	var s := Session.new(disk)
@@ -288,6 +548,7 @@ func _invalid_events() -> bool:
 	var open_prizes := _prizes()
 	open_prizes[2].allow_repeat = true
 	var cases := [
+		{"default_motion":Motion.INHERIT}, {"default_motion":Motion.NAMES.size()}, {"default_motion":"0"},
 		{"prizes":open_prizes, "records":[_record(0,2), _record(0,2,2)]},
 		{"prizes":open_prizes, "records":[_record(0,2), _record(0,3,2)]},
 		{"prizes":open_prizes, "records":[voided, _record(0,2,2)]},
@@ -299,6 +560,10 @@ func _invalid_events() -> bool:
 		{"records":[unpaired]}, {"records":[voided], "pending":true},
 		{"records":[voided, null], "pending":true}
 	]
+	for mode in [-2,Motion.NAMES.size(),"0",null]:
+		var prizes:=_prizes()
+		prizes[0].motion=mode
+		cases.append({"prizes":prizes})
 	for malformed in cases:
 		var corrupted := s.data.duplicate(true)
 		corrupted.merge(malformed, true)
@@ -306,16 +571,3 @@ func _invalid_events() -> bool:
 		assert(s.restore(corrupted.key) and _view(s) == original)
 	print("PASS rejected ", cases.size(), " malformed snapshots")
 	return true
-
-func _cleanup(path: String):
-	assert(path.begins_with(ProjectSettings.globalize_path(PREFIX)))
-	var directory := DirAccess.open(path)
-	if directory == null:
-		return
-	directory.include_hidden = true
-	for name in directory.get_files():
-		DirAccess.remove_absolute(path.path_join(name))
-	for name in directory.get_directories():
-		assert(not directory.is_link(name))
-		_cleanup(path.path_join(name))
-	DirAccess.remove_absolute(path)

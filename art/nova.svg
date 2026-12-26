@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="night" cx=".4" cy=".4" r=".72">
+      <stop stop-color="#344581"/><stop offset="1" stop-color="#0b112c"/>
+    </radialGradient>
+    <linearGradient id="gold" x2=".2" y2="1">
+      <stop stop-color="#fff9d7"/><stop offset="1" stop-color="#ffba53"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="248" height="248" rx="57" fill="url(#night)"/>
+  <path d="M125 21L141 109L206 128L141 147L125 235L109 147L44 128L109 109Z" fill="url(#gold)"/>
+  <ellipse cx="125" cy="128" rx="112" ry="31" transform="rotate(-30 125 128)" fill="none" stroke="#fff2ce" stroke-width="9"/>
+  <path d="M191 22L196 40L213 45L196 50L191 68L186 50L169 45L186 40Z" fill="#fff"/>
+</svg>
