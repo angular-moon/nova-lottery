@@ -9,7 +9,7 @@ const STANDALONE:={
 	0:["hanli",Vector2(1672,941)],1:["nangongwan",Vector2(1672,941)],
 	2:["ziling_ref",Vector2(800,1163)],3:["yinyue",Vector2(1672,941)],
 	18:["zhongshenshi",Vector2(1122,1402)],
-	24:["mupeiling_green_ref",Vector2(513,605)],
+	24:["mupeiling_green_ref",Vector2(814,841)],
 	58:["mupeiling_red",Vector2(1122,1402)],
 }
 const ROLES:=[
@@ -37,7 +37,7 @@ const ROLES:=[
 	["风希","男","贵人鸟风息.png",Rect2(23,0,548,685),Rect2(178,223,239,239)], # 70
 	["温夫人","女","温夫人.png",Rect2(126,0,416,520),Rect2(238,130,191,191)], # 71
 	["王蝉","男","王婵.jpg",Rect2(507,105,348,435),Rect2(613,207,134,134)], # 72
-	["慕沛灵·绿衣","女","fanren_mupeiling_green_ref.png",Rect2(0,0,513,605),Rect2(110,137,260,260)], # 73
+	["慕沛灵·绿衣","女","fanren_mupeiling_green_ref.png",Rect2(0,0,814,841),Rect2(254,95,436,436)], # 73
 	["钟吾","男","肿吴.png",Rect2(122,0,388,485),Rect2(234,68,164,164)], # 74
 	["陈巧倩","女","青绿汉服女子角色设定图.png",Rect2(30,0,524,655),Rect2(175,150,239,239)], # 75
 	["青易","男","青易.png",Rect2(30,5,424,530),Rect2(156,131,175,175)], # 76

@@ -19,8 +19,8 @@ Fork 项目的维护者及其他第三方如需转载、再分发或在其他项
 | `art/fanren_ziling_ref.png`、`art/fanren_ziling.png` | 51 号紫灵的卡面和头像使用用户提供的正面近照。透明立绘由内置 imagegen 参考用户提供的三张图补全发髻和肩部 | 不在 MIT 许可范围内 |
 | `art/fanren_cast_*.png` | 用户提供的 52 张角色设定图的运行时图集。各编号与文件见[角色对照表](docs/fanren.md) | 不在 MIT 许可范围内 |
 | `art/fanren_zhongshenshi.png` | 基于用户提供的仲神师截图，使用 imagegen 制作透明背景立绘 | 不在 MIT 许可范围内 |
-| `art/fanren_mupeiling_green_ref.png` | 用户提供的绿衣慕沛灵近照，用于 73 号卡面五官和抽奖头像 | 不在 MIT 许可范围内 |
-| `art/fanren_mupeiling_red.png`、`art/fanren_mupeiling_green.png` | 以用户提供的红衣和绿衣慕沛灵单人参考图为基础，使用 imagegen 生成透明背景立绘 | 不在 MIT 许可范围内 |
+| `art/fanren_mupeiling_green_ref.png`、`art/fanren_mupeiling_green.png` | 用户提供的绿衣慕沛灵右转近照用于 73 号卡面和圆头像。内置 imagegen 参考四张截图补全发髻、金饰和衣肩，生成透明立绘 | 不在 MIT 许可范围内 |
+| `art/fanren_mupeiling_red.png` | 以用户提供的红衣慕沛灵单人参考图为基础，使用 imagegen 生成透明背景立绘 | 不在 MIT 许可范围内 |
 | `art/fanren_sword.png` | 使用 imagegen 生成的旧版飞剑概念图。此图不再随应用打包 | 未另列许可 |
 | `scripts/bamboo_swords.gd`、`shaders/bamboo_*.gdshader`（阵盘、剑光与拖尾）、`shaders/fanren_sword.gdshader` | 依据用户提供的飞剑正视图和阵形参考图编写。造型参考链接为 [Emerald Excalibur](https://www.meshy.ai/zh/posts/Emerald-Excalibur-01a08df7-9602-73fd-8f2e-e58b2f7c0784)。运行时程序化建模，未导入或打包网站模型、贴图及动画截图 | 代码适用 MIT 许可，参考图及原作权利不在许可范围内 |
 | `art/fanren_mountains.png`、`art/fanren_jade.png` | 使用 imagegen 生成的山海背景和金边卡底，见 [主题说明](docs/fanren.md) | 未另列许可 |

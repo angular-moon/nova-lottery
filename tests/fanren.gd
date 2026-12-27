@@ -417,6 +417,10 @@ func run():
 	await wait_ready()
 	var green:=app.stage.library.texture(72) as Texture2D
 	assert(green.resource_path=="res://art/fanren_mupeiling_green_ref.png")
+	assert(Art.bounds(72)==Rect2(0,0,1,1))
+	# Both eyes must sit inside the circular badge after a costume change.
+	for eye in [Vector2(443,276),Vector2(586,291)]:
+		assert(((eye/Vector2(814,841)-Art.face(72).get_center())/Art.face(72).size).length()<.5)
 	var crop_size:=Art.face(72).size*green.get_size()
 	assert(is_equal_approx(crop_size.x,crop_size.y))
 	assert(green!=app.stage.library.texture(106))

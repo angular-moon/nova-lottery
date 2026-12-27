@@ -25,11 +25,17 @@ vec4 portrait(vec2 uv, vec2 src){
         // Center the original, unwarped close-up on the midpoint of the eyes.
         // Use design coordinates so a mobile import can downsize the cutout.
         vec4 bust=texture(green_cutout,uv);
-        vec2 face=(uv*vec2(1122.,1402.)-vec2(433.,621.))/2.144+vec2(199.,250.);
-        vec2 oval=face-vec2(225.,259.);
-        oval.x-=.18*oval.y;
-        float weight=1.-smoothstep(.78,1.,length(oval/vec2(115.,163.)));
-        vec3 original=texture(heroes,face/vec2(513.,605.)).rgb;
+        vec2 face=(uv*vec2(1122.,1402.)-vec2(698.,599.))/1.41+vec2(514.5,283.5);
+        vec2 oval=face-vec2(468.,305.);
+        oval.x+=.11*oval.y;
+        float radius=length(oval/vec2(170.,232.));
+        // The video still is softer than the cutout. Keep the fine lashes
+        // and hair from the cutout while restoring the source expression.
+        float weight=.38*(1.-smoothstep(.78,1.,radius));
+        vec3 original=texture(heroes,face/vec2(814.,841.)).rgb;
+        // Match the fill of the new bust while retaining the original eye shadows.
+        vec3 gain=vec3(1.25,1.21,1.24)-.1*smoothstep(.2,.9,radius);
+        original*=OUTPUT_IS_SRGB?gain:gain*gain;
         return vec4(mix(bust.rgb,original,weight)*bust.a,bust.a);
     }
     vec4 sample_rgba=texture(heroes,uv);
@@ -91,7 +97,7 @@ void fragment(){
     if(role_number==68) height=.894;
     if(role_number==73){
         height=.858;
-        q.x-=.055;
+        q.x+=.055;
     }
     if(role_number==107) q.x-=.032;
     vec2 src=(q+vec2(0.,height))/vec2(1.034,1.2925)+vec2(.5,0.);

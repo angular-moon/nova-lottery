@@ -121,7 +121,9 @@ godot --headless --path . --script res://tools/pack_fanren.gd -- 'D:\GitHub\fan-
 godot --headless --path . --import
 ```
 
-[人物着色器](../shaders/fanren_portrait.gdshader)在显示时去除白底，为宋玉的白色发冠和耳饰单独保留高光。64 号火龙童子放宽半身像取景，在卡面保留更多肩部和衣领。67 号仲神师的卡面和抽奖头像使用按用户截图重新制作的[透明立绘](../art/fanren_zhongshenshi.png)。73 号以双眼中点为基准，等比对齐[用户提供的近照](../art/fanren_mupeiling_green_ref.png)和[透明立绘](../art/fanren_mupeiling_green.png)。卡面五官和抽奖圆头像直接取自近照，发顶、衣肩及轮廓使用透明立绘。107 号沿用红衣立绘的透明通道。银月的两套造型在耳根附近局部缩小耳尖，保留脸部比例。91 号原图在画面右侧截断了耳尖，绘制时用同一张图中另一侧耳尖的镜像补齐。背景和卡底使用 imagegen 生成，提示词见 [主题美术记录](../art/fanren-prompts.txt)。转载或再分发相关素材前，请查看[第三方使用说明](../ASSET_LICENSES.md#第三方使用说明)。
+73 号慕沛灵·绿衣采用[面向画面右侧的平视近照](../art/fanren_mupeiling_green_ref.png)。卡面按双眼中点等比对齐近照与[透明立绘](../art/fanren_mupeiling_green.png)，提亮面部后融合两张图，保留睫毛、发丝和金饰的细节。抽奖圆头像直接取自近照。
+
+[人物着色器](../shaders/fanren_portrait.gdshader)在显示时去除白底，为宋玉的白色发冠和耳饰单独保留高光。64 号火龙童子放宽半身像取景，在卡面保留更多肩部和衣领。67 号仲神师的卡面和抽奖头像使用按用户截图重新制作的[透明立绘](../art/fanren_zhongshenshi.png)。107 号沿用红衣立绘的透明通道。银月的两套造型在耳根附近局部缩小耳尖，保留脸部比例。91 号原图在画面右侧截断了耳尖，绘制时用同一张图中另一侧耳尖的镜像补齐。背景和卡底使用 imagegen 生成，提示词见 [主题美术记录](../art/fanren-prompts.txt)。转载或再分发相关素材前，请查看[第三方使用说明](../ASSET_LICENSES.md#第三方使用说明)。
 
 运行 `node nova.js test --with-display` 检查图鉴翻页、236 种造型和档位组合、中奖名单及原版切换。用下面两条命令依次生成实机截图和编号图。截图存放于 `.tmp/review/`。
 
