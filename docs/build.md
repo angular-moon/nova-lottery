@@ -169,12 +169,14 @@ git push origin refs/tags/v1.2.3
 
 发布前请核对[素材许可](../ASSET_LICENSES.md)，包括角色图及参考素材的授权范围。两个网页 ZIP 会随 Release 公开，网站也会提供其中的运行资源。
 
-1. 正式版和网页独立版共用同一生产站。GitHub Actions 的 `deploy` 任务按发布时间在两类 Release 中选择最近的一次，跳过草稿、候选版和其他标签。它会核对标签指向的提交，并比对 GitHub 附件摘要与发布任务计算的 SHA-256。若已有更新的正式版或网页独立版，重跑旧任务会跳过部署。GitHub Latest 始终用于六端正式版。
+1. 正式版和网页独立版共用同一生产站。GitHub Actions 的 `deploy` 任务按发布时间在两类 Release 中选择最近的一次，跳过草稿、所有预发布版和其他标签。它会核对标签指向的提交，并比对 GitHub 附件摘要与发布任务计算的 SHA-256。若已有更新的正式版或网页独立版，重跑旧任务会跳过部署。GitHub Latest 始终用于六端正式版。
 2. [准备脚本](../tools/vercel/prepare.js)只把 [构建脚本](../tools/vercel/build.js)、[配置](../tools/vercel/vercel.json)、入口页和本次清单放入独立临时目录。工作流通过 [GitHub OIDC](https://vercel.com/docs/cli/oidc) 获取短期凭据，运行 Vercel CLI 直接部署到生产项目。无需关联 Git 仓库或保存个人令牌。
 3. Vercel 按标签下载公开的 `NOVA-Web.zip` 和 `NOVA-Mobile.zip`，校验摘要、版本和运行资源，两端都通过才上线。构建失败时保留上一次成功的部署。
 4. [主入口](https://nova.angular-moon.com/) 按设备跳转到 [PC](https://nova.angular-moon.com/pc/) 或[手机](https://nova.angular-moon.com/mobile/)。工作流核对 [deployment.json](https://nova.angular-moon.com/deployment.json) 中的运行编号和尝试次数，再检查两个入口下的 `BUILD.json`，确保域名已切换到本次部署。
 
 **重试**　在 Actions 中重跑失败的部署任务。若已在 `main` 修复工作流，可在 **NOVA CI and release → Run workflow** 选择 `main`，保留默认目标 `all` 并勾选仅重新部署选项（`deploy_latest`）。此组合使用当前部署脚本和按上述规则选出的两份已发布网页包，跳过应用打包、签名和创建 Release。
+
+手动重新部署会下载两个网页 ZIP，核对 GitHub 附件摘要、平台、标签和工作区状态。两份 `BUILD.json` 必须指向同一提交。若发布后有人移动过标签，工作流发出警告并沿用两份已验证发行包中的原始提交号。新标签自动发布仍严格要求标签、提交和发布包一致。
 
 **重新配置站点**
 

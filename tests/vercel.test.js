@@ -9,7 +9,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 const { build, stage } = require('../tools/vercel/build');
-const { prepare, latestProduction } = require('../tools/vercel/prepare');
+const { prepare, latestProduction, archivedBuild } = require('../tools/vercel/prepare');
 const { buildInfo } = require('../tools/release');
 
 test('the root selects a fixed edition and keeps query strings and fragments', () => {
@@ -91,7 +91,7 @@ test('production follows the newest published stable or web tag, excluding unrel
   assert.equal(latestProduction(ignored), undefined);
   assert.equal(latestProduction([...ignored, stable]), stable);
   assert.equal(latestProduction([stable, ...ignored, web]), web);
-  assert.equal(latestProduction([{ ...web, prerelease: true }, stable]).tag_name, web.tag_name);
+  assert.equal(latestProduction([{ ...web, prerelease: true }, stable]), stable);
   assert.equal(latestProduction([newer, web, stable]), newer);
   assert.equal(latestProduction([web, { ...newer, published_at: web.published_at }]).id, newer.id);
 });
@@ -127,6 +127,28 @@ test('tag publishing and a manual retry prepare the same verified release', t =>
   assert.throws(() => prepare(retry, { ...latest, draft: true }, resolve), /published/);
   latest.assets[1].state = 'open';
   assert.throws(() => prepare(retry, latest, resolve), /NOVA-Mobile/);
+});
+
+test('manual deployment checks both original ZIP digests and recovers only a consistent source revision', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-retry-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { release } = fixture(t);
+  for (const name of Object.keys(release.sha256)) fs.writeFileSync(path.join(dir, name), name);
+  const commit = 'b'.repeat(40);
+  let change = {};
+  const read = (cmd, [flag, zip, entry]) => {
+    const target = zip.endsWith('NOVA-Web.zip') ? 'web' : 'mobile';
+    assert.equal(cmd, 'unzip');
+    assert.equal(flag, '-p');
+    assert.equal(entry, path.basename(zip, '.zip') + '/BUILD.json');
+    return JSON.stringify({ tag: release.tag, commit, target, dirty: false, ...(target === 'web' && change) });
+  };
+  assert.deepEqual(archivedBuild(release, dir, read), { ...release, commit });
+  for (change of [{ tag: 'other' }, { target: 'mobile' }, { dirty: true }, { commit: release.commit }, { commit: '' }]) {
+    assert.throws(() => archivedBuild(release, dir, read), /metadata/);
+  }
+  fs.writeFileSync(path.join(dir, 'NOVA-Mobile.zip'), 'modified');
+  assert.throws(() => archivedBuild(release, dir, assert.fail), /SHA-256/);
 });
 
 test('Vercel builds both editions from the exact release and keeps only static files', async t => {
