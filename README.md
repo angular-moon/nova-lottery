@@ -11,19 +11,19 @@
 
 ## 桌面版实机演示
 
-**2 分钟** · [1080p 原片](preview/NOVA-Guide.mp4) · [跳到 30 秒主题短片](#角色主题对比)
+**2 分钟** · 1080p 60fps · [原片](preview/NOVA-Guide.mp4) · [跳到主题短片](#角色主题对比)
 
 「星光派对」来了 36 位嘉宾，谁能带走首轮的 4 副无线耳机？跟着主持人导入名单、设置奖项、彩排、开奖，最后导出中奖明细。两段视频都有中文字幕，打开声音可听普通话讲解。
 
-https://github.com/user-attachments/assets/ef3813fd-599b-4d0f-94ed-75e2cd86ffe2
+https://github.com/user-attachments/assets/9a3d1038-203d-4d66-9a3a-bf716c2cdfc4
 
 ## 角色主题对比
 
-**30 秒** · [1080p 原片](preview/NOVA-Themes.mp4) · [查看全部 59 套人界篇造型](preview/fanren-roles.jpg)
+**30 秒** · 1080p 60fps · [原片](preview/NOVA-Themes.mp4) · [59 套人界篇造型](preview/fanren-roles.jpg)
 
 从 NOVA 原版切换到[凡人修仙传 · 人界篇](docs/fanren.md)，翻看闪卡图鉴，欣赏特等奖的青竹蜂云剑阵。片尾并排展示同一位嘉宾的两种造型。切换主题不改变名单和中奖概率。
 
-https://github.com/user-attachments/assets/b71003cf-f7b5-40d0-842e-4d57cc04f047
+https://github.com/user-attachments/assets/ec562f51-05f7-4454-96d7-65301558e61f
 
 ## 下载与试用
 
