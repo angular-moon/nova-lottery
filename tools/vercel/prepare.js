@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
-const { validate } = require('./build');
+const { validate, browserArchives } = require('./build');
 const { classifyTag } = require('../release-plan');
 
 // Both channels ship a complete web pair. GitHub's "Latest" badge is reserved for stable releases.
@@ -34,7 +34,9 @@ function prepare(env, latest, resolveCommit) {
   const commit = resolveCommit(tag);
   if (publish && commit !== env.RELEASE_COMMIT) throw Error('Published tag changed');
   const sha256 = {};
-  for (const [name, expected] of [['NOVA-Web.zip', env.WEB_SHA256], ['NOVA-Mobile.zip', env.MOBILE_SHA256]]) {
+  const archives = browserArchives(latest.assets.map(asset => asset.name));
+  for (const { archive: name, target } of archives) {
+    const expected = target === 'web' ? env.WEB_SHA256 : env.MOBILE_SHA256;
     const file = latest.assets.find(asset => asset.name === name && asset.state === 'uploaded');
     const hash = /^sha256:([a-f0-9]{64})$/.exec(file?.digest)?.[1];
     if (!hash || (publish && hash !== expected)) throw Error('Missing or mismatched release digest for ' + name);
@@ -49,8 +51,7 @@ function prepare(env, latest, resolveCommit) {
 // differ from the current ref if someone moved the tag after publication.
 function archivedBuild(manifest, directory, extract = execFileSync) {
   let commit;
-  for (const [folder, target] of [['NOVA-Mobile', 'mobile'], ['NOVA-Web', 'web']]) {
-    const file = folder + '.zip';
+  for (const { archive: file, folder, target } of validate(manifest)) {
     const archive = path.join(directory, file);
     const digest = createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
     if (digest !== manifest.sha256[file]) throw Error('SHA-256 mismatch for ' + file);
@@ -69,8 +70,7 @@ function main(env) {
   const repo = 'repos/' + env.GITHUB_REPOSITORY;
   // --jq outputs one compact JSON object per release, across all pages including RC-only pages.
   const rows = api(repo + '/releases?per_page=100', '--paginate', '--jq',
-    '.[] | {id,tag_name,draft,prerelease,published_at,assets:[.assets[] | ' +
-    'select(.name == "NOVA-Web.zip" or .name == "NOVA-Mobile.zip") | {name,state,digest}]}');
+    '.[] | {id,tag_name,draft,prerelease,published_at,assets:[.assets[] | {name,state,digest}]}');
   const latest = latestProduction(rows ? rows.split(/\r?\n/).map(line => JSON.parse(line)) : []);
   let manifest = prepare(env, latest, tag => api('--method', 'GET', repo + '/commits',
     '-f', 'sha=refs/tags/' + tag, '-F', 'per_page=1', '--jq', '.[0].sha'));
@@ -81,7 +81,7 @@ function main(env) {
   if (env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
     const dir = fs.mkdtempSync(path.join(env.RUNNER_TEMP, 'published-'));
     execFileSync('gh', ['release', 'download', manifest.tag, '--repo', manifest.repository, '--dir', dir,
-      '--pattern', 'NOVA-Web.zip', '--pattern', 'NOVA-Mobile.zip'], { timeout: 240000 });
+      ...Object.keys(manifest.sha256).flatMap(name => ['--pattern', name])], { timeout: 240000 });
     const original = archivedBuild(manifest, dir);
     if (original.commit !== manifest.commit) {
       console.warn('::warning::Tag moved after publication. Both verified archives were built from ' + original.commit);

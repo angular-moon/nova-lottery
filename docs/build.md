@@ -2,7 +2,7 @@
 
 安装 Node.js 20 或更高版本和官方标准版 Godot 4.8 stable，在项目根目录运行命令。Windows、Linux 和 macOS 构建机都可以导出下表中的六个目标。Android 目标另需 JDK 17 和 Android SDK 36。桌面版使用系统中文字体。两个网页版附带静态服务和中文字体，提供服务的电脑需要 Node.js，手机仅需浏览器。
 
-| 目标 | 构建命令 | 交付文件 | 解压后启动 |
+| 目标 | 构建命令 | 本地构建产物 | 解压后启动 |
 | --- | --- | --- | --- |
 | Windows x64 | `node nova.js build windows` | `build/NOVA-Windows-x64.zip` | 双击 `NOVA.exe` |
 | Linux x64 | `node nova.js build linux` | `build/NOVA-Linux-x64.zip` | 在解压目录运行 `./NOVA.x86_64` |
@@ -151,10 +151,14 @@ node nova.js test mobile
 
 | 标签 | 发布内容 | 更新生产网站 |
 | --- | --- | --- |
-| `v1.2.3` | 统一重建六端，附正式签名的独立 `NOVA.apk`，设为 GitHub Latest | 是 |
-| `web-v1.2.4` | 独立发布 `NOVA-Web.zip` 和 `NOVA-Mobile.zip`，不替换 Latest | 是 |
+| `v1.2.3` | 统一重建六端，发布三个桌面 ZIP、两个网页 ZIP 和正式签名的 `NOVA.apk`，设为 GitHub Latest | 是 |
+| `web-v1.2.4` | 独立发布 `NOVA-Desktop-Web.zip` 和 `NOVA-Mobile-Web.zip`，不替换 Latest | 是 |
 | `v1.3.0-rc.1` | 按变更打包候选版，标为 Pre-release，不替换 Latest。若包含 Android，提供测试签名的 `NOVA-Android-Test.zip`，包名为 `org.novalottery.app.local` | 否 |
 | 其他标签 | 不构建、不创建 Release | 否 |
+
+GitHub 下载页用 `NOVA-Desktop-Web.zip` 表示电脑网页版，`NOVA-Mobile-Web.zip` 表示手机网页版。解压后的目录仍为 `NOVA-Web/` 和 `NOVA-Mobile/`。本地构建命令和输出路径见本文开头的表格。
+
+Android 正式版只提供 `NOVA.apk`。本地构建和签名任务仍生成 `NOVA-Android.zip`，供发布前核验 APK、签名信息及校验值。应用内可查看许可声明。
 
 以下命令发布正式版。请将示例标签替换为[预检通过](#检查版本号)的标签。若只发布网页，两行都使用网页标签，如 `web-v1.2.4`。
 
@@ -180,7 +184,7 @@ git push origin refs/tags/v1.2.3
 
 1. 正式版和网页独立版共用同一生产站。GitHub Actions 的 `deploy` 任务按发布时间在两类 Release 中选择最近的一次，跳过草稿、所有预发布版和其他标签。它会核对标签指向的提交，并比对 GitHub 附件摘要与发布任务计算的 SHA-256。若已有更新的正式版或网页独立版，重跑旧任务会跳过部署。GitHub Latest 始终用于六端正式版。
 2. [准备脚本](../tools/vercel/prepare.js)只把 [构建脚本](../tools/vercel/build.js)、[配置](../tools/vercel/vercel.json)、入口页和本次清单放入独立临时目录。工作流通过 [GitHub OIDC](https://vercel.com/docs/cli/oidc) 获取短期凭据，运行 Vercel CLI 直接部署到生产项目。无需关联 Git 仓库或保存个人令牌。
-3. Vercel 按标签下载公开的 `NOVA-Web.zip` 和 `NOVA-Mobile.zip`，校验摘要、版本和运行资源，两端都通过才上线。构建失败时保留上一次成功的部署。
+3. Vercel 按标签下载公开的 `NOVA-Desktop-Web.zip` 和 `NOVA-Mobile-Web.zip`，校验摘要、版本和运行资源，两端都通过才上线。重新部署旧版时也支持成对的 `NOVA-Web.zip` 和 `NOVA-Mobile.zip`，不能混用新旧文件名。构建失败时保留上一次成功的部署。
 4. [主入口](https://nova.angular-moon.com/) 按设备跳转到 [PC](https://nova.angular-moon.com/pc/) 或[手机](https://nova.angular-moon.com/mobile/)。工作流核对 [deployment.json](https://nova.angular-moon.com/deployment.json) 中的运行编号和尝试次数，再检查两个入口下的 `BUILD.json`，确保域名已切换到本次部署。
 
 **重试**　在 Actions 中重跑失败的部署任务。若已在 `main` 修复工作流，可在 **NOVA CI and release → Run workflow** 选择 `main`，保留默认目标 `all` 并勾选仅重新部署选项（`deploy_latest`）。此组合使用当前部署脚本和按上述规则选出的两份已发布网页包，跳过应用打包、签名和创建 Release。

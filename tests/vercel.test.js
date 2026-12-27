@@ -32,7 +32,10 @@ test('the root selects a fixed edition and keeps query strings and fragments', (
   assert.equal(config.git.deploymentEnabled, false);
 });
 
-function fixture(t) {
+const currentArchives = ['NOVA-Desktop-Web.zip', 'NOVA-Mobile-Web.zip'];
+const legacyArchives = ['NOVA-Web.zip', 'NOVA-Mobile.zip'];
+
+function fixture(t, archives = currentArchives) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-site-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const output = path.join(root, 'public');
@@ -40,7 +43,7 @@ function fixture(t) {
     repository: 'angular-moon/nova-lottery', tag: 'test/v1+2', commit: 'a'.repeat(40), run: '52132006100-1', sha256: {},
   };
   const urls = [];
-  for (const archive of ['NOVA-Web.zip', 'NOVA-Mobile.zip']) {
+  for (const archive of archives) {
     release.sha256[archive] = createHash('sha256').update(archive).digest('hex');
   }
   t.mock.method(globalThis, 'fetch', async url => {
@@ -52,8 +55,9 @@ function fixture(t) {
     assert.equal(command, 'unzip');
     assert.equal(flag, '-q');
     assert.equal(fs.readFileSync(path.join(cwd, archive), 'utf8'), archive);
-    const folder = archive.slice(0, -4);
-    const target = folder === 'NOVA-Web' ? 'web' : 'mobile';
+    assert.ok(archives.includes(archive));
+    const target = archive === archives[0] ? 'web' : 'mobile';
+    const folder = target === 'web' ? 'NOVA-Web' : 'NOVA-Mobile';
     const data = {
       'BUILD.json': JSON.stringify({ target, tag: release.tag, commit: release.commit, dirty: false }),
       'index.wasm': '\0asm', 'index.pck': 'GDPC',
@@ -106,7 +110,7 @@ test('tag publishing and a manual retry prepare the same verified release', t =>
   const common = { GITHUB_REPOSITORY: release.repository, GITHUB_RUN_ID: '52132006100', GITHUB_RUN_ATTEMPT: '1' };
   const tag = {
     ...common, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/tags/' + release.tag, RELEASE_COMMIT: release.commit,
-    WEB_SHA256: release.sha256['NOVA-Web.zip'], MOBILE_SHA256: release.sha256['NOVA-Mobile.zip'],
+    WEB_SHA256: release.sha256['NOVA-Desktop-Web.zip'], MOBILE_SHA256: release.sha256['NOVA-Mobile-Web.zip'],
   };
   const retry = { ...common, GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main' };
   function resolve(name) {
@@ -122,11 +126,15 @@ test('tag publishing and a manual retry prepare the same verified release', t =>
   assert.throws(() => prepare({ ...retry, GITHUB_REF: 'refs/heads/dev' }, latest, resolve), /main/);
   assert.throws(() => prepare({ ...tag, GITHUB_REF: 'refs/heads/main' }, latest, resolve), /tag/);
   assert.throws(() => prepare(tag, latest, () => 'b'.repeat(40)), /tag changed/);
-  assert.throws(() => prepare({ ...tag, WEB_SHA256: 'b'.repeat(64) }, latest, resolve), /NOVA-Web/);
+  assert.throws(() => prepare({ ...tag, WEB_SHA256: 'b'.repeat(64) }, latest, resolve), /NOVA-Desktop-Web/);
   assert.throws(() => prepare({ ...tag, MOBILE_SHA256: '' }, latest, resolve), /NOVA-Mobile/);
   assert.throws(() => prepare(retry, { ...latest, draft: true }, resolve), /published/);
+  latest.assets.push(...legacyArchives.map(name => ({ name, state: 'uploaded', digest: 'sha256:' + 'c'.repeat(64) })));
+  assert.deepEqual(prepare(retry, latest, resolve), release);
   latest.assets[1].state = 'open';
   assert.throws(() => prepare(retry, latest, resolve), /NOVA-Mobile/);
+  latest.assets.splice(1, 1);
+  assert.throws(() => prepare(retry, latest, resolve), /NOVA-Mobile-Web/);
 });
 
 test('manual deployment checks both original ZIP digests and recovers only a consistent source revision', t => {
@@ -137,17 +145,17 @@ test('manual deployment checks both original ZIP digests and recovers only a con
   const commit = 'b'.repeat(40);
   let change = {};
   const read = (cmd, [flag, zip, entry]) => {
-    const target = zip.endsWith('NOVA-Web.zip') ? 'web' : 'mobile';
+    const target = zip.endsWith('NOVA-Desktop-Web.zip') ? 'web' : 'mobile';
     assert.equal(cmd, 'unzip');
     assert.equal(flag, '-p');
-    assert.equal(entry, path.basename(zip, '.zip') + '/BUILD.json');
+    assert.equal(entry, target === 'web' ? 'NOVA-Web/BUILD.json' : 'NOVA-Mobile/BUILD.json');
     return JSON.stringify({ tag: release.tag, commit, target, dirty: false, ...(target === 'web' && change) });
   };
   assert.deepEqual(archivedBuild(release, dir, read), { ...release, commit });
   for (change of [{ tag: 'other' }, { target: 'mobile' }, { dirty: true }, { commit: release.commit }, { commit: '' }]) {
     assert.throws(() => archivedBuild(release, dir, read), /metadata/);
   }
-  fs.writeFileSync(path.join(dir, 'NOVA-Mobile.zip'), 'modified');
+  fs.writeFileSync(path.join(dir, 'NOVA-Desktop-Web.zip'), 'modified');
   assert.throws(() => archivedBuild(release, dir, assert.fail), /SHA-256/);
 });
 
@@ -157,7 +165,7 @@ test('Vercel builds both editions from the exact release and keeps only static f
   fs.writeFileSync(path.join(output, 'index.html'), 'router');
   await build(release, output);
   const base = 'https://github.com/angular-moon/nova-lottery/releases/download/test%2Fv1%2B2/';
-  assert.deepEqual(urls, [base + 'NOVA-Web.zip', base + 'NOVA-Mobile.zip']);
+  assert.deepEqual(urls, [base + 'NOVA-Desktop-Web.zip', base + 'NOVA-Mobile-Web.zip']);
   assert.equal(fs.readFileSync(path.join(output, 'index.html'), 'utf8'), 'router');
   for (const [route, extras] of [['pc', ['nova-browser.js']], ['mobile', ['mobile.js', 'mobile.css', 'storage.js', 'jsQR.js', 'jsQR-LICENSE.txt']]]) {
     const files = fs.readdirSync(path.join(output, route));
@@ -166,6 +174,28 @@ test('Vercel builds both editions from the exact release and keeps only static f
     }
     assert.ok(!files.some(name => /\.(cmd|cjs|csv|zip)$|roster-page\.html/.test(name)));
   }
+});
+
+test('legacy release pairs still support manual deployments with checked assets and metadata', async t => {
+  const { output, release, urls } = fixture(t, legacyArchives);
+  release.tag = 'v1.0.0';
+  const retry = { GITHUB_REPOSITORY: release.repository, GITHUB_RUN_ID: '52132006100', GITHUB_RUN_ATTEMPT: '1',
+    GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main' };
+  const latest = {
+    tag_name: release.tag, draft: false, prerelease: false, published_at: '2026-12-27T15:55:40Z',
+    assets: Object.entries(release.sha256).map(([name, hash]) => ({ name, state: 'uploaded', digest: 'sha256:' + hash })),
+  };
+  const manifest = prepare(retry, latest, () => release.commit);
+  assert.deepEqual(manifest, release);
+  const dir = path.dirname(output);
+  for (const name of legacyArchives) fs.writeFileSync(path.join(dir, name), name);
+  const original = archivedBuild(manifest, dir, (command, [flag, zip, entry]) => {
+    assert.equal(entry, path.basename(zip, '.zip') + '/BUILD.json');
+    return JSON.stringify({ tag: release.tag, commit: release.commit, dirty: false,
+      target: zip.endsWith('NOVA-Web.zip') ? 'web' : 'mobile' });
+  });
+  await build(original, output);
+  assert.deepEqual(urls.map(url => path.basename(url)), legacyArchives);
 });
 
 test('Vercel identifies each deployment attempt even when the release is unchanged', async t => {
@@ -187,8 +217,12 @@ test('Vercel rejects invalid sources before downloading and corrupt ZIPs before 
   for (const run of [undefined, ['1-1'], '42', '0-1', '1-0', '01-1', '1-01', '1-1extra']) {
     await assert.rejects(build({ ...release, run }, output), /manifest/);
   }
+  for (const [desktop, mobile] of [[currentArchives[0], legacyArchives[1]], [legacyArchives[0], currentArchives[1]]]) {
+    const sha256 = { [desktop]: 'b'.repeat(64), [mobile]: 'c'.repeat(64) };
+    await assert.rejects(build({ ...release, sha256 }, output), /manifest/);
+  }
   assert.equal(urls.length, 0);
-  release.sha256['NOVA-Mobile.zip'] = 'b'.repeat(64);
+  release.sha256['NOVA-Mobile-Web.zip'] = 'b'.repeat(64);
   await assert.rejects(build(release, output), /SHA-256 mismatch for NOVA-Mobile/);
   assert.equal(unzip.mock.callCount(), 1);
   assert.ok(!fs.existsSync(output));

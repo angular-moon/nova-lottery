@@ -328,29 +328,34 @@ jobs:
               --arg tag "$GITHUB_REF_NAME" --arg commit "$commit" --arg target "$target" --arg version "$version" \
               '.target == $target and .tag == $tag and .commit == $commit and .version == $version
                and .dirty == false and .saveFormat > 0' >/dev/null
-            if [[ "$target" == android && "$CHANNEL" == rc ]]; then
-              unzip -p "$file" "$folder/BUILD.json" | jq -e \
-                '.packageId == "org.novalottery.app.local" and .signing == "local"' >/dev/null
-            fi
+            # Keep local build paths and ZIP contents stable. Only rename public downloads.
+            case "$target" in
+              web) mv "$file" NOVA-Desktop-Web.zip; file=NOVA-Desktop-Web.zip ;;
+              mobile) mv "$file" NOVA-Mobile-Web.zip; file=NOVA-Mobile-Web.zip ;;
+              android)
+                if [[ "$CHANNEL" == rc ]]; then
+                  unzip -p "$file" "$folder/BUILD.json" | jq -e \
+                    '.packageId == "org.novalottery.app.local" and .signing == "local"' >/dev/null
+                else
+                  unzip -p "$file" "$folder/BUILD.json" | jq -e --arg digest "$ANDROID_SHA256" \
+                    '.packageId == "org.novalottery.app" and .signing == "custom"
+                     and .versionCode > 0 and .sha256 == $digest' >/dev/null
+                  unzip -p "$file" "$folder/NOVA.apk" > NOVA.apk
+                  echo "$ANDROID_SHA256  NOVA.apk" | sha256sum -c -
+                  file=NOVA.apk
+                fi ;;
+            esac
             files+=("$file")
           done
           (( ${#files[@]} > 0 ))
-          if [[ "$CHANNEL" == stable ]]; then
-            unzip -p NOVA-Android.zip NOVA-Android/BUILD.json | jq -e --arg digest "$ANDROID_SHA256" \
-              '.packageId == "org.novalottery.app" and .signing == "custom"
-               and .versionCode > 0 and .sha256 == $digest' >/dev/null
-            unzip -p NOVA-Android.zip NOVA-Android/NOVA.apk > NOVA.apk
-            echo "$ANDROID_SHA256  NOVA.apk" | sha256sum -c -
-            files+=(NOVA.apk)
-          fi
           sha256sum "${files[@]}" > SHA256SUMS.txt
           node ../tools/release-version.js
           gh release create --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}" \
             --title "$GITHUB_REF_NAME" -- "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS.txt
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           if [[ "$CHANNEL" != rc ]]; then
-            echo "web=$(awk '$2 == "NOVA-Web.zip" {print $1}' SHA256SUMS.txt)" >> "$GITHUB_OUTPUT"
-            echo "mobile=$(awk '$2 == "NOVA-Mobile.zip" {print $1}' SHA256SUMS.txt)" >> "$GITHUB_OUTPUT"
+            echo "web=$(awk '$2 == "NOVA-Desktop-Web.zip" {print $1}' SHA256SUMS.txt)" >> "$GITHUB_OUTPUT"
+            echo "mobile=$(awk '$2 == "NOVA-Mobile-Web.zip" {print $1}' SHA256SUMS.txt)" >> "$GITHUB_OUTPUT"
           fi
 
   deploy:

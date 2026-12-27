@@ -14,18 +14,26 @@ const common = [
   'GODOT_NOTICES.txt', 'NotoSansSC-OFL.txt',
 ];
 const editions = [
-  { folder: 'NOVA-Web', target: 'web', route: 'pc', files: [...common, 'nova-browser.js'] },
-  { folder: 'NOVA-Mobile', target: 'mobile', route: 'mobile',
+  { archive: 'NOVA-Desktop-Web.zip', folder: 'NOVA-Web', target: 'web', route: 'pc', files: [...common, 'nova-browser.js'] },
+  { archive: 'NOVA-Mobile-Web.zip', folder: 'NOVA-Mobile', target: 'mobile', route: 'mobile',
     files: [...common, 'mobile.css', 'mobile.js', 'storage.js', 'jsQR.js', 'jsQR-LICENSE.txt'] },
 ];
 
+// Release filenames changed together. Never combine a new ZIP with a legacy one.
+function browserArchives(names) {
+  if (editions.some(({ archive }) => names.includes(archive))) return editions;
+  return editions.map(edition => ({ ...edition, archive: edition.folder + '.zip' }));
+}
+
 function validate({ repository, tag, commit, run, sha256 }) {
+  const archives = browserArchives(Object.keys(sha256 || {}));
   if (repository !== 'angular-moon/nova-lottery' || typeof tag !== 'string' || !tag || tag.includes('..') ||
       tag === '.' || typeof commit !== 'string' || !/^[a-f0-9]{40}$/.test(commit) ||
       typeof run !== 'string' || !/^[1-9]\d*-[1-9]\d*$/.test(run) ||
-      editions.some(({ folder }) => !/^[a-f0-9]{64}$/.test(sha256?.[folder + '.zip']))) {
+      archives.some(({ archive }) => !/^[a-f0-9]{64}$/.test(sha256?.[archive]))) {
     throw Error('Invalid NOVA release manifest');
   }
+  return archives;
 }
 
 function verify(directory, { target, files }, release) {
@@ -63,12 +71,11 @@ function stage(release, packages, output) {
 }
 
 async function build(release, output) {
-  validate(release);
+  const archives = validate(release);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-vercel-'));
   try {
     const base = 'https://github.com/' + release.repository + '/releases/download/' + encodeURIComponent(release.tag);
-    for (const { folder, files } of editions) {
-      const archive = folder + '.zip';
+    for (const { archive, folder, files } of archives) {
       const response = await fetch(base + '/' + archive, { signal: AbortSignal.timeout(300000) });
       if (!response.ok) throw Error('Failed to download ' + archive + ': HTTP ' + response.status);
       const bytes = Buffer.from(await response.arrayBuffer());
@@ -82,7 +89,7 @@ async function build(release, output) {
   } finally { fs.rmSync(work, { recursive: true, force: true }); }
 }
 
-module.exports = { build, stage, validate };
+module.exports = { build, stage, validate, browserArchives };
 if (require.main === module) {
   build(require('./release.json'), path.join(__dirname, 'public')).catch(error => {
     console.error(error.message);
