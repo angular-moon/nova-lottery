@@ -34,7 +34,10 @@ static func _check(app: Node, step: String, folder: String) -> bool:
 	if step == "lock":
 		if app.desk.page != "draft":
 			return false
-		app.desk.import_roster(folder.path_join("sample.csv"))
+		app.desk.preview_import(folder.path_join("sample.csv"))
+		if not app.desk.modal or not app.desk.modal.has_node("ImportAndUse"):
+			return false
+		app.desk.modal.get_node("ImportAndUse").pressed.emit()
 		if app.desk.people.size() != 4 or app.desk.create_button.disabled:
 			return false
 		app.desk.start_event(false, app.desk.people)

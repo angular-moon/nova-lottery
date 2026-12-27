@@ -332,8 +332,10 @@ func _input(event):
 		return
 	if music_setup and music_setup.visible:
 		return
-	if not stage and (not output.screen or desk.filebox or get_viewport().gui_get_focus_owner() is LineEdit):
-		return
+	if not stage:
+		var focus:=get_viewport().gui_get_focus_owner()
+		if not output.screen or desk.filebox or focus is LineEdit or focus is TextEdit:
+			return
 	match event.keycode:
 		KEY_M:
 			# In single-screen mode the stage routes M and the speaker icon together.

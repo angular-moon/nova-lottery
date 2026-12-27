@@ -9,7 +9,7 @@ const Files=preload("res://scripts/event_files.gd")
 var app:App
 var test_dir:=Paths.temp("onsite")
 var store:=Store.new(test_dir)
-var path:=test_dir.path_join("qa.csv")
+var path:=test_dir.path_join("年度盛典嘉宾.csv")
 
 func _initialize():
 	run.call_deferred()
@@ -25,7 +25,7 @@ func start():
 func snap(tag:String):
 	for i in 3:
 		await process_frame
-	if "--stills" in OS.get_cmdline_user_args() and tag in ["home","setup","motion","winners","summary"]:
+	if "--stills" in OS.get_cmdline_user_args() and tag in ["home","setup","roster-library","motion","winners","summary"]:
 		await RenderingServer.frame_post_draw
 		assert(root.get_texture().get_image().save_png("res://preview/desk-"+tag+".png")==OK)
 	if "--review" in OS.get_cmdline_user_args():
@@ -46,12 +46,209 @@ func fill(edit:LineEdit,value:String):
 	edit.text=value
 	edit.text_changed.emit(value)
 
+func roster_controls(d:App.Desk):
+	click(find_action(d.content,"添加人员"))
+	var fields:=d.modal.find_children("*","LineEdit",true,false)
+	assert(fields[0].has_focus())
+	fill(fields[0],"林夏")
+	await snap("add-person")
+	click(find_action(d.modal,"添加到名单"))
+	assert(d.people.size()==1 and d.people[0].code=="0001" and not d.create_button.disabled)
+	assert(d.prizes==App.Desk.Session.defaults(1))
+	click(find_action(d.content,"添加人员"))
+	click(find_action(d.modal,"批量添加"))
+	var text:TextEdit=d.modal.find_children("*","TextEdit",true,false)[0]
+	text.text="工号\t姓名\n008\t余宁\n0001\t李星"
+	click(find_action(d.modal,"添加到名单"))
+	assert(d.modal and d.people.size()==1 and text.text.contains("余宁"))
+	text.text="周扬\n王宇\n高月\n徐霖"
+	await snap("bulk-add")
+	click(find_action(d.modal,"添加到名单"))
+	assert(d.people.size()==5 and d.people[4].code=="0005")
+	click(find_action(d.table,"下一页"))
+	click(find_action(d.table,"编辑"))
+	fields=d.modal.find_children("*","LineEdit",true,false)
+	assert(fields[0].text=="徐霖" and fields[3].text.to_int()==d.people[4].actor+1)
+	fill(fields[1],"0001")
+	click(find_action(d.modal,"保存修改"))
+	assert(d.modal and d.people[4].code=="0005")
+	fill(fields[1],"0007")
+	fill(fields[2],"研发")
+	click(find_action(d.modal,"女"))
+	fill(fields[3],"05")
+	click(find_action(d.modal,"保存修改"))
+	assert(d.number==1 and d.people[4].actor==4 and d.people[4].sex=="女")
+	d.table.search("研发")
+	click(find_action(d.table,"编辑"))
+	await snap("edit-person")
+	click(find_action(d.modal,"移除此人"))
+	await press(KEY_ESCAPE)
+	assert(d.people.size()==5)
+	d.prizes[0].teams=["研发"]
+	fill(d.form[0][2],"1")
+	var prizes:=d.prizes.duplicate(true)
+	click(find_action(d.table,"编辑"))
+	click(find_action(d.modal,"移除此人"))
+	click(find_action(d.modal,"确认移除"))
+	assert(d.people.size()==4 and d.people[0].title=="林夏" and d.people[-1].title=="高月")
+	assert(d.prizes==prizes and d.create_button.disabled and d.problem.field=="teams")
+	d.new_draft()
+	click(find_action(d.content,"添加人员"))
+	fill(d.modal.find_children("*","LineEdit",true,false)[0],"张星")
+	await press(KEY_ENTER)
+	assert(d.people.size()==1)
+	click(find_action(d.table,"编辑"))
+	click(find_action(d.modal,"移除此人"))
+	click(find_action(d.modal,"确认移除"))
+	assert(not d.people and d.create_button.disabled and not d.practice_button.disabled)
+	assert(d.prizes==App.Desk.Session.defaults())
+	print("PASS manual roster entry, batch append, filtered edit, deletion and eligibility")
+
+func library_controls(d:App.Desk):
+	click(find_action(d.content,"名单库"))
+	assert(d.modal and d.library.list_rosters().entries.is_empty())
+	assert(find_action(d.modal,"导出全部").disabled and not find_action(d.modal,"导入名单").disabled)
+	assert(not find_action(d.modal,"下载模板").disabled)
+	d._files_dropped(PackedStringArray(["res://employees.example.csv"]))
+	assert(not d.people and not d.library.list_rosters().entries)
+	click(find_action(d.modal,"取消"))
+	assert(not d.people and not d.library.list_rosters().entries)
+	d._files_dropped(PackedStringArray(["res://employees.example.csv"]))
+	click(find_action(d.modal,"导入并选用"))
+	assert(d.people.size()==4 and d.saved_name=="employees.example")
+	click(find_action(d.content,"名单库"))
+	await process_frame
+	click(find_action(d.modal,"删除"))
+	click(find_action(d.modal,"确认删除"))
+	click(find_action(d.modal,"关闭"))
+	assert(not d.saved_name and d.library.list_rosters().entries.is_empty())
+	var original:=d.people.duplicate(true)
+	click(find_action(d.content,"保存名单"))
+	click(find_action(d.modal,"保存到名单库"))
+	assert(d.modal and d.library.list_rosters().entries.is_empty())
+	fill(d.modal.find_children("*","LineEdit",true,false)[0],"  年会嘉宾  ")
+	await snap("save-roster")
+	await press(KEY_ENTER)
+	assert(not d.modal and d.saved_name=="年会嘉宾" and store.list_events().is_empty())
+	click(find_action(d.table,"编辑"))
+	fill(d.modal.find_children("*","LineEdit",true,false)[0],"新姓名")
+	click(find_action(d.modal,"保存修改"))
+	click(find_action(d.content,"名单库"))
+	await snap("roster-library")
+	click(find_action(d.modal,"扫码分享"))
+	assert(d.sender and not d.sender.url)
+	# Test the active sharing view on loopback only. Never persist a live QR.
+	var item:Dictionary=d.library.list_rosters().entries[0]
+	d.share_options(item,["127.0.0.1"],0)
+	click(find_action(d.modal,"生成二维码"))
+	assert(d.sender.url.begins_with("http://127.0.0.1:") and d.sender.code.length()==12)
+	var receiver:=d.sender
+	click(find_action(d.modal,"结束分享"))
+	assert(not d.sender and not receiver.url and not receiver.code)
+	await process_frame
+	var backup:=test_dir.path_join("guest-list.json")
+	click(find_action(d.modal,"导出"))
+	await snap("roster-export")
+	click(find_action(d.modal,"NOVA JSON"))
+	await process_frame
+	assert(d.filebox and d.filebox.current_file.ends_with(".json"))
+	d.filebox.file_selected.emit(backup.get_basename())
+	await process_frame
+	var packet:=App.Desk.Library.decode_transfer(FileAccess.get_file_as_bytes(backup))
+	assert(not packet.issue and packet.rosters[0].people==original and d.people[0].title=="新姓名")
+	click(find_action(d.modal,"选用"))
+	click(find_action(d.modal,"取消"))
+	assert(d.people[0].title=="新姓名")
+	click(find_action(d.content,"名单库"))
+	await process_frame
+	click(find_action(d.modal,"选用"))
+	click(find_action(d.modal,"确认替换"))
+	assert(d.people==original)
+	click(find_action(d.content,"添加人员"))
+	fill(d.modal.find_children("*","LineEdit",true,false)[0],"新嘉宾")
+	click(find_action(d.modal,"添加到名单"))
+	click(find_action(d.content,"保存名单"))
+	click(find_action(d.modal,"保存到名单库"))
+	assert(d.modal and d.library.list_rosters().entries[0].count==4)
+	click(find_action(d.modal,"确认覆盖"))
+	var saved:=d.people.duplicate(true)
+	d.new_draft()
+	fill(d.title_input,"第二场")
+	fill(d.form[0][1],"纪念品")
+	fill(d.form[0][2],"2")
+	var prizes:=d.prizes.duplicate(true)
+	click(find_action(d.content,"名单库"))
+	await process_frame
+	click(find_action(d.modal,"选用"))
+	assert(not d.modal and d.people.size()==5 and d.people==saved)
+	assert(d.prizes==prizes and d.event_title=="第二场")
+	click(find_action(d.content,"名单库"))
+	await process_frame
+	click(find_action(d.modal,"删除"))
+	click(find_action(d.modal,"确认删除"))
+	assert(d.library.list_rosters().entries.is_empty() and d.people==saved)
+	click(find_action(d.modal,"导入名单"))
+	await process_frame
+	assert(d.filebox and d.filebox.file_mode==FileDialog.FILE_MODE_OPEN_FILE)
+	d.filebox.file_selected.emit(backup)
+	await process_frame
+	click(find_action(d.modal,"取消"))
+	assert(d.library.list_rosters().entries.is_empty() and d.people==saved)
+	d._files_dropped(PackedStringArray([backup]))
+	click(find_action(d.modal,"确认导入"))
+	await process_frame
+	assert(d.library.list_rosters().entries.size()==1 and d.prizes==prizes and d.people==saved)
+	click(find_action(d.modal,"导入名单"))
+	await process_frame
+	d.filebox.file_selected.emit(backup)
+	await snap("roster-transfer")
+	click(find_action(d.modal,"确认导入"))
+	await process_frame
+	assert(d.library.list_rosters().entries.size()==2 and store.list_events().is_empty())
+	click(find_action(d.modal,"导出全部"))
+	click(find_action(d.modal,"NOVA JSON"))
+	await process_frame
+	d.filebox.file_selected.emit(backup)
+	await process_frame
+	click(find_action(d.modal,"确认覆盖"))
+	await process_frame
+	packet=App.Desk.Library.decode_transfer(FileAccess.get_file_as_bytes(backup))
+	assert(not packet.issue and packet.rosters.size()==2 and packet.rosters[1].people==original)
+	assert(packet.rosters[0].title!=packet.rosters[1].title and d.people==saved)
+	assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(backup))==OK)
+	click(find_action(d.modal,"导出全部"))
+	click(find_action(d.modal,"Excel（.xlsx）"))
+	await process_frame
+	assert(d.filebox.current_file.ends_with(".xlsx"))
+	var excel:=test_dir.path_join("all.xlsx")
+	d.filebox.file_selected.emit(excel)
+	await process_frame
+	var workbook:=App.Desk.Library.decode_transfer(FileAccess.get_file_as_bytes(excel))
+	assert(not workbook.issue and workbook.rosters==packet.rosters)
+	click(find_action(d.modal,"导入名单"))
+	await process_frame
+	d.filebox.file_selected.emit(excel)
+	await process_frame
+	click(find_action(d.modal,"确认导入"))
+	await process_frame
+	assert(d.library.list_rosters().entries.size()==4 and d.people==saved and d.prizes==prizes)
+	assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(excel))==OK)
+	await snap("roster-transferred")
+	click(find_action(d.modal,"关闭"))
+	d.new_draft()
+	print("PASS named roster, draft isolation, deletion, JSON, Excel import/export and QR revocation")
+
 func draft_controls(d:App.Desk):
 	click(d.create_button)
 	assert(not d.modal and not app.stage)
-	click(find_action(d.content,"选择名单文件"))
+	click(find_action(d.content,"名单库"))
+	click(find_action(d.modal,"导入名单"))
 	await process_frame
 	assert(d.filebox and d.filebox.visible)
+	for ext in ["*.csv","*.xlsx","*.json"]:
+		assert(ext in d.filebox.filters[0])
+	await press(KEY_ESCAPE)
+	assert(not d.filebox and d.modal)
 	await press(KEY_ESCAPE)
 	fill(d.title_input," ")
 	assert(d.practice_button.disabled and d.tally.text.contains("活动名称"))
@@ -96,7 +293,8 @@ func draft_controls(d:App.Desk):
 	click(find_action(d.modal,"重置草稿"))
 	assert(d.reset_button.disabled and not d.practice_button.disabled)
 	assert(d.default_motion==Motion.ORBIT and d.form[0][6].text=="跟随默认")
-	d.import_roster("res://employees.example.csv")
+	d.preview_import("res://employees.example.csv")
+	click(find_action(d.modal,"导入并选用"))
 	assert(d.people.size()==4 and not d.create_button.disabled)
 	d.prizes[0].teams=[d.people[0].team]
 	d.refresh_count()
@@ -110,12 +308,19 @@ func draft_controls(d:App.Desk):
 	d.prizes[0].teams=[]
 	fill(d.form[1][2],"1")
 	assert(not d.create_button.disabled and d.readiness.text=="已就绪")
-	d.import_roster(test_dir.path_join("missing.csv"))
-	assert(d.people.size()==4 and d.create_button.disabled and d.practice_button.disabled)
-	click(find_action(d.content,"保留原名单"))
-	assert(not d.create_button.disabled and d.people.size()==4)
+	var previous:=d.people.duplicate(true)
+	d.preview_import(test_dir.path_join("missing.csv"))
+	assert(d.people==previous and not d.create_button.disabled and not d.practice_button.disabled)
+	click(find_action(d.table,"编辑"))
+	assert(d.modal)
+	await press(KEY_ESCAPE)
+	d._files_dropped(PackedStringArray(["res://employees.example.csv"]))
+	assert(d.modal and not d.modal.has_node("ImportAndUse"))
+	click(find_action(d.modal,"确认导入"))
+	assert(d.people==previous and d.saved_name=="employees.example")
+	click(find_action(d.modal,"关闭"))
 	d.new_draft()
-	print("PASS desk buttons, prize validation, reset and failed replacement")
+	print("PASS desk buttons, prize validation, reset and draft isolation on failed import")
 
 func ready_stage():
 	while not app.stage.galaxy.ready_for_show:
@@ -213,6 +418,8 @@ func run():
 	assert(d.page=="draft")
 	assert(d.create_button.disabled and not d.practice_button.disabled and d.reset_button.disabled)
 	await snap("home")
+	await roster_controls(d)
+	await library_controls(d)
 	await draft_controls(d)
 	d.music_requested.emit()
 	var menu:=app.music_setup
@@ -286,7 +493,8 @@ func run():
 	print("PASS live channel switches and levels saved through the desk")
 	assert(DirAccess.make_dir_recursive_absolute(store.folder())==OK)
 	var sample:=store.folder().path_join("template.csv")
-	d.choose_file("template")
+	click(find_action(d.content,"名单库"))
+	click(find_action(d.modal,"下载模板"))
 	await process_frame
 	d.filebox.current_path=sample
 	await process_frame
@@ -309,19 +517,21 @@ func run():
 	d.form[0][4].button_pressed=true
 	assert(d.prizes[0].allow_repeat)
 	d.roster_dir=store.folder()
-	d.choose_file("import")
+	click(find_action(d.content,"名单库"))
+	click(find_action(d.modal,"导入名单"))
 	await snap("chooser")
 	assert(d.filebox.is_embedded() and d.filebox.visible)
 	await press(KEY_ESCAPE)
 	assert(not d.filebox and not d.people)
-	d.choose_file("import")
+	click(find_action(d.modal,"导入名单"))
 	await process_frame
 	d.filebox.current_path=ProjectSettings.globalize_path(path)
 	await process_frame
 	d.filebox.get_ok_button().pressed.emit()
 	await process_frame
-	assert(not d.filebox)
-	assert(d.people.size()==36)
+	assert(not d.filebox and d.modal and not d.people)
+	click(find_action(d.modal,"导入并选用"))
+	assert(d.people.size()==36 and d.saved_name=="年度盛典嘉宾")
 	assert(not d.create_button.disabled and not d.reset_button.disabled)
 	assert(d.form[3][0].text=="星光同行年度纪念")
 	assert(d.form[0][4].button_pressed and not d.form[1][4].button_pressed)
@@ -482,8 +692,15 @@ func run():
 	await process_frame
 	assert(FileAccess.file_exists(test_dir.path_join("results.csv")))
 	assert(discard_uncommitted_copy(d))
+	d.select_tab("people")
+	assert(not d.table.get_children().any(func(c):return c is Button and c.text=="编辑"))
+	var original:=d.current
 	d.duplicate_event()
 	assert(not d.current and d.people.size()==36)
+	click(find_action(d.table,"编辑"))
+	fill(d.modal.find_children("*","LineEdit",true,false)[0],"新场人员")
+	click(find_action(d.modal,"保存修改"))
+	assert(d.people[0].title=="新场人员" and original.data.people[0].title!="新场人员")
 	assert(d.brand.name=="星轨科技" and d.brand.logo and d.prizes[4].teams.size()==2)
 	assert(d.default_motion==Motion.HELIX and d.prizes[0].motion==Motion.NOVA)
 	assert(d.form[2][6].text=="跟随默认" and d.form[1][6].text=="流星飞雨")

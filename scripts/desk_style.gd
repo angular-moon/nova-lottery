@@ -136,7 +136,8 @@ func action(text:String,x:float,y:float,w:float,h:float,cb:Callable,kind:="ghost
 	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color","font_hover_pressed_color"]:
 		b.add_theme_color_override(state,fg)
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	b.pressed.connect(cb)
+	if cb.is_valid():
+		b.pressed.connect(cb)
 	place(b,x,y,w,h)
 	if icon:
 		button_icon(b,icon,fg,pt+2,icon=="next")
@@ -300,7 +301,7 @@ func style_picker(picker:FileDialog,roster_dir:String,package_dir:String,picture
 	picker.display_mode=FileDialog.DISPLAY_LIST
 	picker.favorites_enabled=false
 	picker.recent_list_enabled=false
-	picker.overwrite_warning_enabled=false # selected_file confirms the final .csv path.
+	picker.overwrite_warning_enabled=false # The caller confirms the final path, including the suffix.
 	var skin:=Theme.new()
 	skin.default_font=regular
 	skin.default_font_size=22

@@ -2,6 +2,10 @@ extends "res://scripts/desk_style.gd"
 
 const Files=preload("res://scripts/event_files.gd")
 const Store=preload("res://scripts/event_store.gd")
+const Library=preload("res://scripts/roster_library.gd")
+const Share=preload("res://scripts/roster_share.gd")
+const SharePage=preload("res://scripts/roster_page.gd")
+const QR=preload("res://scripts/pair_qr.gd")
 const Session=preload("res://scripts/event_session.gd")
 const Motion=preload("res://scripts/motion.gd")
 const Pool=preload("res://scripts/draw_pool.gd")
@@ -11,6 +15,9 @@ signal outputs_requested
 signal music_requested
 var output_button:Button
 var store:Store
+var library:Library
+var sender:Share
+var saved_name:=""
 var current:Session
 var source:=""
 var people:=[]
@@ -40,7 +47,6 @@ var problem:Dictionary={}
 const PRIZE_FIELDS:=["name","gift","quota","batch","allow_repeat","teams","motion"]
 var sample_people:=Pool.new().people
 var history:=[]
-var import_issue:=""
 var roster_dir:=""
 var busy:=false
 var changed_prizes:=false
@@ -49,6 +55,7 @@ var form:=[]
 var title_input:LineEdit
 
 func _ready():
+	library=Library.new(store.folder())
 	init_style()
 	get_window().files_dropped.connect(_files_dropped)
 	get_window().size_changed.connect(update_screen_button)
@@ -80,14 +87,14 @@ func _input(event):
 			turn(1)
 
 func _files_dropped(paths:PackedStringArray):
-	if not is_visible_in_tree() or modal or filebox or busy:
+	if not is_visible_in_tree() or (modal and modal.name!="RosterLibrary") or filebox or busy:
 		return
 	if page!="draft":
 		notify("请先新建活动，再拖入员工名单")
 	elif paths.size()!=1:
 		notify("每次请拖入一份名单")
 	else:
-		import_roster(paths[0])
+		preview_import(paths[0])
 
 func base(mode:String):
 	page=mode
@@ -134,7 +141,7 @@ func back():
 		draft()
 
 func has_draft() -> bool:
-	return not people.is_empty() or not import_issue.is_empty() or changed_prizes or event_title!=Brand.DEFAULT_TITLE or brand!=Brand.defaults()
+	return not people.is_empty() or changed_prizes or event_title!=Brand.DEFAULT_TITLE or brand!=Brand.defaults()
 
 func ask_reset():
 	confirm("重置当前草稿？","将清空参与名单，恢复默认活动名称、品牌和奖项。已存档的活动不受影响。","重置草稿",new_draft,true)
@@ -146,7 +153,7 @@ func new_draft():
 func reset_draft():
 	current=null
 	source=""
-	import_issue=""
+	saved_name=""
 	people=[]
 	prizes=Session.defaults()
 	default_motion=Motion.ORBIT
@@ -166,9 +173,9 @@ func duplicate_event():
 	prize_page=0
 	event_title=current.data.title.left(27)+" · 新场"
 	source="复用已存档名单"
+	saved_name=""
 	changed_prizes=true
 	changed_amounts=true
-	import_issue=""
 	current=null
 	draft()
 
@@ -181,25 +188,27 @@ func draft():
 		refresh_count()
 		identity_changed.emit(value,brand))
 	action("品牌与待场",1041,160,210,66,customize,"ghost",23,"brand").tooltip_text="设置品牌名称、图标和观众屏待场文案"
-	caption("草稿仅在本次运行中保留",1270,161,345,64,20,SUB,false,HORIZONTAL_ALIGNMENT_RIGHT)
+	caption("未保存的草稿仅本次有效",1270,161,345,64,20,SUB,false,HORIZONTAL_ALIGNMENT_RIGHT)
 	reset_button=action("重置草稿",1642,165,187,56,ask_reset,"text",21,"cycle")
 	slab(94,258,562,562)
 	slab(682,258,1147,562)
 	step_heading(1,"参与名单",126,284)
 	if people:
-		caption("%d 人"%people.size(),311,283,80,54,20,MINT)
-		action("重新导入",382,286,113,50,choose_file.bind("import"),"primary" if import_issue else "ghost",20)
-	action("下载模板",499,286,143,50,choose_file.bind("template"),"text",20,"download")
+		action("名单库",355,286,119,50,roster_library,"ghost",21)
+		action("保存名单",488,286,136,50,save_roster_dialog,"gold",21)
+	else:
+		caption("每份最多 1,024 人",376,286,248,50,20,SUB,false,HORIZONTAL_ALIGNMENT_RIGHT)
 	stroke(126,359,498)
 	if not people:
 		empty_roster()
 	else:
-		if import_issue:
-			caption("导入失败，仍显示原名单",126,371,318,43,21,RED)
-			action("保留原名单",451,370,173,45,keep_roster,"ghost",20)
-		else:
-			caption(source,126,371,498,44,20,SUB)
+		caption("%d 人"%people.size(),126,371,82,44,20,MINT)
+		caption(source,208,371,254,44,20,SUB)
+		var add:=action("添加人员",478,369,146,46,edit_person.bind(people.size()),"ghost",20,"plus")
+		add.disabled=people.size()>=Files.MAX_PEOPLE
+		add.tooltip_text="名单已满，最多 1,024 人" if add.disabled else "单人或批量添加"
 		make_table(126,482,498,324)
+		table.edit_requested.connect(edit_person)
 		search(126,425,498)
 		table.show_roster(people,true)
 	make_prize_panel()
@@ -231,20 +240,431 @@ func step_heading(step:int,title:String,x:int,y:int):
 	caption(title,x+58,y,180,52,29,WHITE,true)
 
 func empty_roster():
-	var pick:=choose_file.bind("import")
-	var area:=action("",125,383,500,408,pick,"text")
+	var area:=action("",125,383,500,408,roster_library,"text")
 	area.focus_mode=Control.FOCUS_NONE
 	area.add_theme_stylebox_override("normal",style(Color("0d1730"),Color("3b537c"),16))
 	area.add_theme_stylebox_override("hover",style(Color("17294a"),Color("7ba7e2"),16))
 	area.add_theme_stylebox_override("pressed",style(FIELD,GOLD,16))
 	ornament(375,498,deck).scale=Vector2.ONE*.73
-	caption("拖入 Excel 或 CSV 名单",133,605,484,47,27,WHITE,true,HORIZONTAL_ALIGNMENT_CENTER)
-	caption("首行需包含工号和姓名  ·  最多 1,024 人",133,655,484,36,20,SUB,false,HORIZONTAL_ALIGNMENT_CENTER)
-	action("选择名单文件",238,706,274,62,pick,"primary",24,"upload")
+	caption("从名单库选用或导入名单",133,605,484,47,27,WHITE,true,HORIZONTAL_ALIGNMENT_CENTER)
+	caption("也可拖入 Excel、CSV 或 NOVA JSON 文件",133,655,484,36,20,SUB,false,HORIZONTAL_ALIGNMENT_CENTER)
+	action("名单库",149,706,226,62,roster_library,"primary",23,"upload")
+	action("添加人员",391,706,210,62,edit_person.bind(0),"ghost",23,"plus").tooltip_text="单人或批量添加"
 
-func keep_roster():
-	import_issue=""
+func save_roster_dialog():
+	open_modal()
+	slab(532,314,856,452)
+	caption("保存名单",595,354,728,68,35,GOLD,true)
+	caption("保存当前 %d 人的副本，不包含奖项和抽奖记录。"%people.size(),595,429,728,45,23,SUB)
+	var input:=field(saved_name,"给名单起个名字，例如「年会嘉宾」",595,494,728,66,32)
+	input.text_changed.connect(func(_value):toast.hide())
+	caption("仅保存在当前浏览器和网址，清除网站数据会删除名单。" if OS.has_feature("web") else "保存在这台电脑上。下次新建活动时，可从「名单库」选用。",595,575,728,52,21,SUB)
+	var submit:=func():save_roster(input.text.strip_edges())
+	input.text_submitted.connect(submit.unbind(1))
+	action("取消",844,660,190,62,close_modal)
+	action("保存到名单库",1054,660,269,62,submit,"primary")
+	input.grab_focus()
+	input.select_all()
+	host=content
+
+func save_roster(title:String,expected:=""):
+	var result:=library.save_roster(title,people,expected)
+	if result.issue:
+		notify(result.issue)
+		return
+	close_modal()
+	if result.has("existing"):
+		var old:Dictionary=result.existing
+		confirm("覆盖同名名单？","「%s」已有 %d 人，保存于 %s。\n确认用当前 %d 人替换？历史活动不受影响。"%[
+			title,old.count,old.updated,people.size()],"确认覆盖",save_roster.bind(title,old.version),true)
+		return
+	saved_name=title
+	source=title
 	draft()
+	notify("已保存「%s」 · %d 人，下次可从「名单库」选用。"%[title,people.size()],true)
+
+func roster_library():
+	open_modal()
+	modal.name="RosterLibrary"
+	var result:=library.list_rosters()
+	var entries:Array=result.entries
+	var inset:=(5-clampi(entries.size(),2,5))*48
+	slab(405,179+inset,1110,722-inset*2)
+	caption("名单库",464,218+inset,258,62,35,GOLD,true)
+	action("下载模板",724,220+inset,185,56,choose_file.bind("template"),"text",22,"download").tooltip_text="下载 UTF-8 CSV 名单模板"
+	action("导入名单",929,220+inset,166,56,transfer_picker.bind({}),"primary",22)
+	var all_lists:=action("导出全部",1113,220+inset,166,56,export_rosters.bind(entries),"ghost",22)
+	all_lists.disabled=entries.is_empty() or not result.issue.is_empty()
+	action("关闭",1297,220+inset,155,56,close_modal)
+	caption("可导入 Excel（.xlsx）、UTF-8 CSV 和 NOVA JSON。Excel 中每张工作表为一份名单。",464,285+inset,988,45,21,SUB)
+	stroke(464,352+inset,989)
+	if not entries:
+		caption(result.issue if result.issue else "暂无已保存的名单",465,535,990,60,30,RED if result.issue else WHITE,true,HORIZONTAL_ALIGNMENT_CENTER)
+		if not result.issue:
+			caption("点「导入名单」选择文件，或在草稿中添加人员后点「保存名单」。",465,605,990,48,23,SUB,false,HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		var scroll:=ScrollContainer.new()
+		scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.follow_focus=true
+		place(scroll,464,365+inset,1005,484-inset*2)
+		var rows:=VBoxContainer.new()
+		rows.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		scroll.add_child(rows)
+		for item in entries:
+			var row:=Control.new()
+			row.custom_minimum_size.y=92
+			rows.add_child(row)
+			host=row
+			caption(item.title,0,0,466,45,25,WHITE,true)
+			caption("%d 人    ·    %s"%[item.count,item.updated],0,44,466,39,20,SUB)
+			action("选用",480,13,115,58,ask_use_roster.bind(item),"gold",22)
+			action("导出",611,13,107,58,export_rosters.bind([item]),"ghost",22)
+			action("扫码分享",734,13,146,58,share_roster.bind(item),"ghost",22)
+			action("删除",889,13,88,58,ask_delete_roster.bind(item),"red",21)
+			stroke(0,91,977)
+	host=content
+	if entries and result.issue:
+		notify(result.issue)
+
+func export_rosters(entries:Array):
+	close_modal()
+	open_modal()
+	slab(510,279,900,522)
+	caption("导出名单",574,316,442,64,35,GOLD,true)
+	action("返回",1200,320,146,55,back_to_library)
+	var title:String="「%s」"%entries[0].title if entries.size()==1 else "全部 %d 份名单"%entries.size()
+	caption(title+"  ·  仅包含已保存的人员信息",574,397,776,52,22,SUB)
+	action("Excel（.xlsx）",574,484,285,70,export_format.bind(entries,true),"primary",24)
+	caption("每份名单一张工作表，可编辑后再导入。",890,484,478,70,22,WHITE)
+	action("NOVA JSON",574,589,285,70,export_format.bind(entries,false),"ghost",24)
+	caption("方便把原名单完整迁移到其他设备。",890,589,478,70,22,WHITE)
+	caption("两种文件都含明文人员信息，请通过可信方式传输。",574,695,785,54,21,SUB)
+	host=content
+
+func back_to_library():
+	close_modal()
+	roster_library()
+
+func export_format(entries:Array,excel:bool):
+	var output:=library.export_transfer(entries,excel)
+	if output.issue:
+		notify(output.issue)
+	else:
+		back_to_library()
+		transfer_picker(output)
+
+func share_roster(item:Dictionary):
+	close_modal()
+	open_modal()
+	sender=Share.new()
+	add_child(sender)
+	share_options(item,[],0)
+	var current_sender:=sender
+	var networks:=await sender.networks()
+	if sender!=current_sender or not is_instance_valid(current_sender):
+		return
+	share_options(item,networks,0)
+	if not networks:
+		modal.get_node("AddressStatus").text="未发现局域网地址。请接入可信 Wi-Fi 或有线网络后重试。"
+
+func share_options(item:Dictionary,networks:Array,index:int):
+	clear(modal)
+	host=modal
+	slab(465,235,990,610)
+	caption("扫码分享",527,270,505,68,35,GOLD,true)
+	action("返回",1236,276,135,55,back_to_library)
+	caption("「%s」  ·  %d 人"%[item.title,item.count],527,348,847,52,25,WHITE,true)
+	if not networks:
+		caption("正在查找局域网地址…",527,440,833,51,24,SUB).name="AddressStatus"
+		host=content
+		return
+	caption("让手机和电脑连接同一可信局域网，选择手机可访问的电脑地址。",527,425,855,48,23,WHITE)
+	slab(527,492,839,74,FIELD,EDGE,13)
+	caption(networks[index],552,493,554,72,27,GOLD,true)
+	if networks.size()>1:
+		action("切换地址",1176,501,173,56,share_options.bind(item,networks,(index+1)%networks.size()),"ghost",21)
+	caption("只分享这一份名单，2 分钟内限领一次。关闭窗口可提前结束。",527,591,858,52,22,WHITE)
+	caption("通过局域网 HTTP 明文传输，请不要将二维码投到大屏。",527,642,858,48,21,SUB)
+	action("生成二维码",1072,725,295,64,begin_share.bind(item,networks[index]),"primary",24)
+	host=content
+
+func begin_share(item:Dictionary,ip:String):
+	var output:=library.export_transfer([item])
+	if output.issue:
+		notify(output.issue)
+		return
+	var current_sender:=sender
+	# While the local launcher binds the network address only Cancel stays active.
+	for b in modal.find_children("*","Button",true,false):
+		b.disabled=b.text!="返回"
+	var issue:=await sender.begin(ip,SharePage.HTML,output.bytes)
+	if sender!=current_sender or not is_instance_valid(current_sender):
+		return
+	var texture:=QR.make(sender.url+"#"+sender.code) if not issue else null
+	if issue or not texture:
+		back_to_library()
+		notify(issue if issue else "无法生成二维码，请重试")
+		return
+	clear(modal)
+	host=modal
+	slab(417,236,1086,608)
+	caption("扫码分享",478,267,490,68,35,GOLD,true)
+	action("结束分享",1266,274,174,56,back_to_library)
+	caption("「%s」  ·  %d 人"%[item.title,item.count],478,343,960,49,24,WHITE,true)
+	var qr:=TextureRect.new()
+	qr.texture=texture
+	qr.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	qr.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	slab(478,419,333,333,FIELD,EDGE,18)
+	var completed:=caption("已领取",480,533,329,104,34,GOLD,true,HORIZONTAL_ALIGNMENT_CENTER)
+	place(qr,478,419,333,333)
+	var status:=caption("",858,410,584,60,25,MINT,true)
+	caption("Android 应用",858,485,557,42,22,GOLD,true)
+	caption("在「名单库」点「扫码接收」，对准此码。",858,528,584,45,22,WHITE)
+	caption("手机网页版",858,599,569,42,22,GOLD,true)
+	caption("「名单库」→「扫码接收」→「拍摄二维码」",858,643,585,45,22,WHITE)
+	caption("仅限可信局域网 · 请勿转发或投屏",858,711,583,42,20,SUB)
+	var timer:=Timer.new()
+	modal.add_child(timer)
+	timer.timeout.connect(func():
+		var seconds:=ceili((sender.expires_at-Time.get_ticks_msec())/1000.0)
+		if sender.used or seconds<=0:
+			timer.stop()
+			qr.hide()
+			completed.text="已领取" if sender.used else "已过期"
+			status.text="名单已领取，二维码已失效" if sender.used else "已过期，请返回后重新分享"
+			if sender.used:
+				sender.stop()
+		else:
+			status.text="限领一次  ·  %d 秒后失效"%seconds)
+	timer.start(0.5)
+	timer.timeout.emit()
+	host=content
+
+func transfer_picker(output:Dictionary):
+	if filebox or busy:
+		return
+	var saving:=not output.is_empty()
+	create_picker(FileDialog.FILE_MODE_SAVE_FILE if saving else FileDialog.FILE_MODE_OPEN_FILE)
+	filebox.title="导出名单" if saving else "导入名单"
+	if not saving:
+		filebox.add_filter("*.xlsx,*.csv,*.json","Excel、CSV 或 NOVA 名单")
+	elif output.filename.ends_with(".xlsx"):
+		filebox.add_filter("*.xlsx","Excel 工作簿")
+	else:
+		filebox.add_filter("*.json","NOVA 名单")
+	var package_dir:=OS.get_executable_path().get_base_dir()
+	if roster_dir and DirAccess.dir_exists_absolute(roster_dir):
+		filebox.current_dir=roster_dir
+	elif not saving and FileAccess.file_exists(package_dir.path_join("employees.example.csv")):
+		filebox.current_dir=package_dir
+	if saving:
+		filebox.current_file=output.filename
+	show_picker(select_transfer.bind(output),"保存" if saving else "预览名单",roster_dir,package_dir)
+
+func select_transfer(path:String,output:Dictionary):
+	close_file()
+	if not output:
+		preview_import(path)
+		return
+	var suffix:String=output.filename.get_extension()
+	if path.get_extension().is_empty():
+		path+="."+suffix
+	if path.get_extension().to_lower()!=suffix:
+		notify("请使用 .%s 扩展名保存名单"%suffix)
+		return
+	if FileAccess.file_exists(path):
+		close_modal()
+		confirm("覆盖已有文件",path.get_file()+" 已存在，确认用名单文件替换？","确认覆盖",write_transfer.bind(path,output.bytes),true)
+	else:
+		write_transfer(path,output.bytes)
+
+func write_transfer(path:String,data:PackedByteArray):
+	var issue:=library.write_transfer(path,data)
+	if not modal:
+		roster_library()
+	notify(issue if issue else "已导出到 "+path,issue.is_empty())
+
+func preview_import(path:String):
+	var file:=FileAccess.open(path,FileAccess.READ)
+	if not file:
+		notify("无法读取名单文件，请检查文件权限")
+		return
+	var size:=file.get_length()
+	if size>Library.TRANSFER_LIMIT:
+		notify(Library.TRANSFER_SIZE)
+		return
+	var data:=file.get_buffer(size)
+	file.close()
+	if data.size()!=size:
+		notify("文件读取不完整，请重试")
+		return
+	var prepared:=library.prepare_import(data,path.get_file())
+	if prepared.issue:
+		notify(prepared.issue)
+		return
+	roster_dir=ProjectSettings.globalize_path(path).get_base_dir()
+	close_modal()
+	var quick:bool=prepared.rosters.size()==1 and people.is_empty()
+	open_modal()
+	slab(532,314,856,452,Color("151f39"),Color("655a49"),25)
+	caption("导入名单",595,354,735,72,35,GOLD,true)
+	var details:=caption(prepared.preview,595,439,728,193,24,WHITE)
+	details.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	details.vertical_alignment=VERTICAL_ALIGNMENT_TOP
+	action("取消",595 if quick else 844,660,190,62,close_modal)
+	if quick:
+		action("导入并选用",805,660,229,62,import_library.bind(prepared.rosters,true),"gold").name="ImportAndUse"
+	action("确认导入",1054,660,269,62,import_library.bind(prepared.rosters,false),"primary")
+	host=content
+
+func import_library(rosters:Array,use_now:bool):
+	close_modal()
+	var result:=library.import_rosters(rosters)
+	if not result.issue and use_now and rosters.size()==1 and not people:
+		apply_roster(rosters[0].title,rosters[0].people)
+		return
+	roster_library()
+	notify(result.issue if result.issue else "已导入 %d 份名单，点「选用」加入草稿。"%result.count,result.issue.is_empty())
+
+func ask_use_roster(item:Dictionary):
+	close_modal()
+	if people:
+		confirm("替换当前名单？","将用「%s」的 %d 人替换草稿中的 %d 人。\n未保存的人员修改会丢失，已设置的奖项和品牌保留。"%[
+			item.title,item.count,people.size()],"确认替换",use_roster.bind(item))
+	else:
+		use_roster(item)
+
+func use_roster(item:Dictionary):
+	var result:=library.load_roster(item.title,item.version)
+	if result.issue:
+		notify(result.issue)
+		return
+	apply_roster(item.title,result.people)
+
+func apply_roster(title:String,participants:Array):
+	people=participants
+	saved_name=title
+	source=title
+	refresh_roster()
+	notify("已选用「%s」 · %d 人，请核对名额和候选部门。"%[title,people.size()],true)
+
+func ask_delete_roster(item:Dictionary):
+	close_modal()
+	var remove:=func():
+		var issue:=library.delete_roster(item.title,item.version)
+		if not issue and saved_name==item.title:
+			saved_name=""
+		roster_library()
+		if issue:
+			notify(issue)
+	confirm("删除已保存的名单？","将永久删除「%s」（%d 人）。\n当前草稿和历史活动不受影响。"%[item.title,item.count],"确认删除",remove,true)
+
+func edit_person(index:int):
+	if page!="draft" or modal or busy:
+		return
+	var adding:=index==people.size()
+	var person:Dictionary={} if adding else people[index]
+	open_modal()
+	slab(510,200,900,680)
+	var heading:=caption("添加人员" if adding else "编辑人员",565,233,550,60,34,GOLD,true)
+	var single:=Control.new()
+	place(single,0,0,1920,1080)
+	single.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	host=single
+	caption("姓名",565,312,370,42,22,SUB)
+	caption("工号",975,312,370,42,22,SUB)
+	var person_name:=field(person.get("title",""),"填写姓名",565,359,380,60,64)
+	var code:=field(person.get("code",""),"留空自动编号" if adding else "填写唯一工号",975,359,380,60,64)
+	caption("部门",565,433,380,42,22,SUB)
+	var team:=field(person.get("team",""),"选填，可按部门设置候选范围",565,480,790,60,128)
+	caption("性别",565,554,380,42,22,SUB)
+	var sex:=ButtonGroup.new()
+	var sexes:=["","男","女"]
+	for i in sexes.size():
+		var option:=action(sexes[i] if i else "未填写",565+i*130,601,120,60,Callable(),"ghost",22)
+		option.toggle_mode=true
+		option.button_group=sex
+		option.set_meta("sex",sexes[i])
+		option.add_theme_stylebox_override("pressed",style(Color("393142"),GOLD,13))
+		option.add_theme_color_override("font_pressed_color",GOLD)
+		option.button_pressed=person.get("sex","")==sexes[i]
+	caption("角色编号  ·  1 至 48",975,554,380,42,22,SUB)
+	var role:=field("" if adding else "%02d"%(person.actor+1),"留空自动分配",975,601,380,60,8)
+	host=modal
+	var error:=caption("",565,678,790,52,21,RED)
+	var clear_error:=func():error.text=""
+	sex.pressed.connect(clear_error.unbind(1))
+	var names:TextEdit
+	if adding:
+		names=TextEdit.new()
+		names.placeholder_text="林雨桐\n何沐阳\n叶星辰"
+		names.add_theme_font_size_override("font_size",23)
+		for state in ["normal","focus"]:
+			var box:=style(FIELD,GOLD if state=="focus" else EDGE,11)
+			box.content_margin_top=12
+			names.add_theme_stylebox_override(state,box)
+		place(names,565,409,790,252)
+		names.text_changed.connect(clear_error)
+		names.text_set.connect(clear_error)
+		var note:=caption("每行填写一个姓名，自动分配工号。也可粘贴含工号、姓名表头的 Excel 表格。\n新人员会追加到当前名单，已有人员保持不变。",565,306,790,91,21,SUB)
+		note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		names.hide()
+		note.hide()
+		var switch:=action("批量添加",1175,235,180,54,Callable(),"ghost",22)
+		switch.pressed.connect(func():
+			single.visible=not single.visible
+			names.visible=not single.visible
+			note.visible=names.visible
+			switch.text="单人添加" if names.visible else "批量添加"
+			heading.text="批量添加" if names.visible else "添加人员"
+			error.text=""
+			if names.visible:
+				names.grab_focus()
+			else:
+				person_name.grab_focus())
+	else:
+		action("移除此人",565,765,173,62,ask_remove_person.bind(index),"red",22,"trash")
+	var save:=func():
+		var result:Dictionary
+		if names and names.visible:
+			result=Files.paste_roster(names.text,people)
+		else:
+			result=Files.edit_person(people,index,{"title":person_name.text,"code":code.text,"team":team.text,
+				"sex":sex.get_pressed_button().get_meta("sex"),"role":role.text})
+		if result.issue:
+			error.text=result.issue
+			return
+		close_modal()
+		people=result.people
+		roster_edited(index)
+	stroke(565,738,790)
+	action("取消",887,765,189,62,close_modal)
+	action("添加到名单" if adding else "保存修改",1094,765,261,62,save,"primary")
+	for edit in [person_name,code,team,role]:
+		edit.text_changed.connect(clear_error.unbind(1))
+		edit.text_submitted.connect(func(_text):save.call())
+	person_name.grab_focus()
+	host=content
+
+func ask_remove_person(index:int):
+	var person:Dictionary=people[index]
+	close_modal()
+	confirm("移除人员","从本场名单移除「%s」（%s）？"%[person.title,person.code],"确认移除",func():
+		people.remove_at(index)
+		roster_edited(index),true)
+
+func roster_edited(index:int):
+	if not people:
+		source=""
+		saved_name=""
+	elif not source:
+		source="手动录入"
+	elif source!="手动录入" and not source.ends_with(" · 已编辑"):
+		source+=" · 已编辑"
+	refresh_roster()
+	if table:
+		table.reveal(index)
 
 func make_prize_panel():
 	prize_panel=Control.new()
@@ -321,8 +741,8 @@ func edit_row(i:int,y:int):
 	button_icon(scope,"next",GOLD if teams else SUB,17,true)
 	scope.add_theme_constant_override("h_separation",4)
 	scope.clip_text=true
-	scope.disabled=people.is_empty()
-	scope.tooltip_text="导入名单后可按部门选择候选人" if not people else "按部门设置候选范围 · "+scope_text(teams)
+	scope.disabled=people.is_empty() and teams.is_empty()
+	scope.tooltip_text="添加人员后可按部门选择候选人" if scope.disabled else "按部门设置候选范围 · "+scope_text(teams)
 	inputs.append(scope)
 	var mode:int=spec.get("motion",Motion.INHERIT)
 	var follows:=mode==Motion.INHERIT
@@ -473,8 +893,8 @@ func scope_text(teams:Array) -> String:
 	return "、".join(teams.map(func(t):return t if t else "未填写部门")) if teams else "所有人"
 
 func select_teams(i:int):
-	if not people:
-		notify("请先导入名单，再按部门选择候选人")
+	if not people and not prizes[i].get("teams",[]):
+		notify("请先添加人员，再按部门选择候选人")
 		return
 	open_modal()
 	var sizes:=Session.departments(people)
@@ -627,10 +1047,7 @@ func refresh_count():
 	var issue:=Session.title_error(event_title.strip_edges())
 	flag_field(title_input,not issue.is_empty())
 	problem.clear()
-	var failed_replace:=not people.is_empty() and not import_issue.is_empty()
-	if failed_replace:
-		issue="新名单导入失败，请重新导入或确认保留原名单。"
-	elif not issue:
+	if not issue:
 		issue=Session.prize_error(roster,prizes,problem)
 		if problem:
 			var index:int=problem.index
@@ -663,9 +1080,7 @@ func refresh_count():
 	create_button.disabled=practice_button.disabled or people.is_empty()
 	create_hint.text="锁定名单和奖项  ·  自动保存结果"
 	if people.is_empty():
-		create_hint.text="请先导入参与名单"
-	elif failed_replace:
-		create_hint.text="请重新导入或保留原名单"
+		create_hint.text="请先选用名单或添加人员"
 	elif issue:
 		create_hint.text="请先修正活动设置"
 	start_icon(create_button,"lock" if create_button.disabled else "next")
@@ -697,30 +1112,20 @@ func flag_field(edit:LineEdit,invalid:bool):
 	edit.add_theme_stylebox_override("normal",style(FIELD,RED if invalid else EDGE,11))
 	edit.add_theme_stylebox_override("focus",style(FIELD,RED if invalid else GOLD,11))
 
-func import_roster(path:String):
-	var result:=Files.read_roster(path)
-	import_issue=result.issue
-	if import_issue:
-		draft()
-		notify(import_issue)
-		return
-	people=result.people
-	source=path.get_file()
-	roster_dir=ProjectSettings.globalize_path(path).get_base_dir()
+func refresh_roster():
 	# Keep customized titles and gifts when adapting untouched quotas to a small roster.
 	if not changed_amounts:
-		var adapted:=Session.defaults(people.size())
+		var adapted:=Session.defaults(people.size()) if people else Session.defaults()
 		for i in mini(adapted.size(),prizes.size()):
 			prizes[i].quota=adapted[i].quota
 			prizes[i].batch=adapted[i].batch
 	draft()
-	notify("导入成功，共 %d 人。请核对工号、姓名和奖项设置。"%people.size(),true)
 
 func choose_file(task:String):
-	if filebox or busy or (modal and task!="logo"):
+	if filebox or busy or (modal and task not in ["logo","template"]):
 		return
-	create_picker(FileDialog.FILE_MODE_OPEN_FILE if task in ["import","logo"] else FileDialog.FILE_MODE_SAVE_FILE)
-	filebox.title={"import":"选择参与名单","template":"保存名单模板","export":"导出中奖明细","logo":"选择品牌图标"}[task]
+	create_picker(FileDialog.FILE_MODE_OPEN_FILE if task=="logo" else FileDialog.FILE_MODE_SAVE_FILE)
+	filebox.title={"template":"下载名单模板","export":"导出中奖明细","logo":"选择品牌图标"}[task]
 	var package_dir:=OS.get_executable_path().get_base_dir()
 	var pictures_dir:=""
 	if task=="logo":
@@ -728,16 +1133,10 @@ func choose_file(task:String):
 		if pictures_dir and DirAccess.dir_exists_absolute(pictures_dir):
 			filebox.current_dir=pictures_dir
 		filebox.add_filter("*.png,*.jpg,*.jpeg,*.webp","品牌图片")
-	elif task=="import":
-		if roster_dir and DirAccess.dir_exists_absolute(roster_dir):
-			filebox.current_dir=roster_dir
-		elif FileAccess.file_exists(package_dir.path_join("employees.example.csv")):
-			filebox.current_dir=package_dir
-		filebox.add_filter("*.xlsx,*.csv","员工名单")
 	else:
 		filebox.add_filter("*.csv","CSV UTF-8")
 		filebox.current_file="NOVA-名单模板.csv" if task=="template" else "NOVA-中奖明细-"+current.data.key.left(8)+".csv"
-	var accept:String={"import":"导入名单","logo":"使用图标"}.get(task,"保存")
+	var accept:="使用图标" if task=="logo" else "保存"
 	show_picker(selected_file.bind(task),accept,roster_dir,package_dir,pictures_dir)
 
 func selected_file(path:String,task:String):
@@ -748,12 +1147,10 @@ func selected_file(path:String,task:String):
 		if issue:
 			notify(issue)
 		return
-	if task=="import":
-		import_roster(path)
-		return
 	if path.get_extension().is_empty():
 		path+=".csv"
 	if FileAccess.file_exists(path):
+		close_modal()
 		confirm("覆盖已有文件",path.get_file()+" 已存在，确认用新内容替换？","确认覆盖",save_csv.bind(path,task),true)
 	else:
 		save_csv(path,task)
@@ -770,9 +1167,6 @@ func save_csv(path:String,task:String):
 
 func request_start(practice:bool):
 	if busy or modal:
-		return
-	if import_issue and (people or not practice):
-		notify(import_issue)
 		return
 	var roster:Array=sample_people if people.is_empty() and practice else people
 	var issue:=Session.config_error(event_title.strip_edges(),roster,prizes,default_motion)
@@ -828,6 +1222,10 @@ func after_stage(message:String):
 		notify(message)
 
 func close_modal():
+	if sender:
+		sender.stop()
+		sender.queue_free()
+		sender=null
 	if modal:
 		var shade:=modal.get_parent()
 		remove_child(shade)
