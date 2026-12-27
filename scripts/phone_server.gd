@@ -52,20 +52,26 @@ static func addresses() -> Array:
 
 func start(ip:String,html:String,state_cb:Callable,command_cb:Callable) -> String:
 	stop()
-	# Loopback is reserved for local tests and never appears in the network picker.
-	if ip!="127.0.0.1" and ip not in addresses():
-		return "请选择本机当前可用的局域网地址"
 	if not html or not state_cb.is_valid() or not command_cb.is_valid():
 		return "遥控页面或舞台未就绪"
 	var key:=Crypto.new().generate_random_bytes(5)
 	if key.size()!=5:
 		return "无法生成配对码"
-	if _listener.listen(0,ip)!=OK:
-		return "无法开启遥控服务，请检查网络后重试"
-	code=key.hex_encode().to_upper()
-	url="http://%s:%d/"%[ip,_listener.get_local_port()]
+	var issue:=_listen(ip,html,key.hex_encode().to_upper())
+	if issue:
+		return issue
 	_state=state_cb
 	_command=command_cb
+	return ""
+
+func _listen(ip:String,html:String,secret:String) -> String:
+	# Loopback is reserved for local tests and never appears in the network picker.
+	if ip!="127.0.0.1" and ip not in addresses():
+		return "请选择本机当前可用的局域网地址"
+	if _listener.listen(0,ip)!=OK:
+		return "无法开启局域网服务，请检查网络后重试"
+	code=secret
+	url="http://%s:%d/"%[ip,_listener.get_local_port()]
 	_page=_reply("200 OK",html,"text/html")
 	set_process(true)
 	return ""
@@ -124,7 +130,7 @@ func _step(client:Client) -> bool:
 		client.output=_parse(client.input)
 		if client.output.is_empty():
 			return true
-	var sent:=peer.put_partial_data(client.output.slice(client.offset))
+	var sent:=peer.put_partial_data(client.output.slice(client.offset,client.offset+128*1024))
 	if sent[0]!=OK:
 		return false
 	client.offset+=sent[1]
@@ -151,7 +157,8 @@ func _parse(raw:PackedByteArray) -> PackedByteArray:
 		if colon<=0 or field.strip_edges()!=field or headers.has(field) or field=="transfer-encoding":
 			return _reply("400 Bad Request")
 		headers[field]=lines[i].substr(colon+1).strip_edges()
-	if headers.get("host","")!=url.substr(7).trim_suffix("/") or headers.get("origin",url.left(-1))!=url.left(-1):
+	var route:=req[0]+" "+req[1]
+	if headers.get("host","")!=url.substr(7).trim_suffix("/") or not _allow_origin(route,headers):
 		return _reply("403 Forbidden")
 	var length:String=headers.get("content-length","0")
 	if length.length()>4 or not length.is_valid_int() or length.to_int()<0 or length.to_int()>BODY_LIMIT:
@@ -160,7 +167,12 @@ func _parse(raw:PackedByteArray) -> PackedByteArray:
 		return PackedByteArray()
 	if raw.size()!=end+4+length.to_int() or (req[0]=="GET" and length.to_int()):
 		return _reply("400 Bad Request")
-	var route:=req[0]+" "+req[1]
+	return _dispatch(route,headers,raw.slice(end+4))
+
+func _allow_origin(_route:String,headers:Dictionary) -> bool:
+	return headers.get("origin",url.left(-1))==url.left(-1)
+
+func _dispatch(route:String,headers:Dictionary,payload:PackedByteArray) -> PackedByteArray:
 	if route=="GET /":
 		return _page
 	if route not in ["GET /state","POST /command"]:
@@ -171,7 +183,7 @@ func _parse(raw:PackedByteArray) -> PackedByteArray:
 		return _reply("503 Service Unavailable")
 	if route=="POST /command":
 		var json:=JSON.new()
-		if json.parse(raw.slice(end+4).get_string_from_utf8())!=OK:
+		if json.parse(payload.get_string_from_utf8())!=OK:
 			return _reply("400 Bad Request")
 		var body:Variant=json.data
 		if not body is Dictionary or body.size()!=2 or not body.get("action") is String or body.action not in ACTIONS:
@@ -188,9 +200,13 @@ func _parse(raw:PackedByteArray) -> PackedByteArray:
 			data[field]=status[field]
 	return _reply("200 OK",JSON.stringify(data))
 
-func _reply(status:String,body:String="{}",mime:String="application/json") -> PackedByteArray:
-	var bytes:=body.to_utf8_buffer()
-	var header:="HTTP/1.1 %s\r\nContent-Type: %s; charset=utf-8\r\nContent-Length: %d\r\n"%[status,mime,bytes.size()]
+func _reply(status:String,body:String="{}",mime:String="application/json",extra:="") -> PackedByteArray:
+	return _response(status,body.to_utf8_buffer(),mime,extra)
+
+func _response(status:String,bytes:PackedByteArray,mime:String,extra:String) -> PackedByteArray:
+	var header:="HTTP/1.1 %s\r\n"%status + extra
+	if status!="204 No Content":
+		header+="Content-Type: %s; charset=utf-8\r\nContent-Length: %d\r\n"%[mime,bytes.size()]
 	header+="Connection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n"
 	header+="Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n"
 	var response:=header.to_ascii_buffer()
