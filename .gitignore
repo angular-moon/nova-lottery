@@ -35,24 +35,6 @@ NOVA-名单*.json
 .pending-*/
 .deleting-*/
 
-# 旧版测试留在预览目录中的文件
-/preview/onsite-*/
-/preview/store-test-*/
-/preview/session-test-*/
-/preview/layout-test/
-/preview/projection-test/
-/preview/desk-*.png
-!/preview/desk-home.png
-!/preview/desk-setup.png
-!/preview/desk-tags.png
-!/preview/desk-roster-library.png
-!/preview/desk-motion.png
-!/preview/desk-winners.png
-!/preview/desk-summary.png
-/preview/show-ultrawide.png
-/preview/show-panorama.png
-/preview/show-custom-slate.png
-
 # 本机配置与系统文件
 node_modules/
 .env

@@ -12,7 +12,7 @@
 - **PC 网页版**　按 [NOVA-Web 使用说明](../tools/web/README.md) 启动本机静态服务，使用 Chrome 或 Edge 在单屏上抽奖。
 - **Android 应用**　按 [NOVA-Android 使用说明](../tools/android/README.md) 安装 `NOVA.apk`。可离线录入、导入文件、设置奖项和品牌、彩排、开奖、恢复和导出，也可在局域网内[扫码接收电脑名单](#从电脑扫码接收)。轻触舞台可放大，横屏可并排操作。
 - **手机网页版**　按 [NOVA-Mobile 使用说明](../tools/mobile/README.md) 在可信局域网提供静态文件，用手机浏览器打开完整网址。手机自行导入、开奖与存档，无需与桌面应用配对。画质默认「极致」。点首页或舞台顶栏的画质按钮可切换到「高清」或「流畅」，当前浏览器会记住选择。
-- **源码运行**　使用 Godot 4.8 打开 [project.godot](../project.godot) 后按 F5，或安装 Node.js 20 及以上版本后在项目根目录执行 `node nova.js`。演示、检查、测试和打包命令见[命令行说明](../README.md#命令行)。预览视频由 Git LFS 管理，克隆后可运行 `git lfs pull` 下载视频，运行程序无需下载视频。
+- **源码运行**　用 Godot 4.8 打开 [project.godot](../project.godot) 后按 F5。另装 Node.js 20 或更高版本后，也可[从命令行启动或演示](../README.md#命令行)。检查和测试见[贡献指南](../CONTRIBUTING.md#修改和验证)，打包见[构建说明](build.md)。预览视频由 Git LFS 管理，克隆后可运行 `git lfs pull` 下载视频，运行程序无需下载视频。
 
 发行包中的 `BUILD.json` 记录版本、构建目标和引擎信息。NOVA 源码采用 [MIT 许可证](../LICENSE)。内置音乐和音效由 Codex 生成，随 NOVA 免费发行，详见[素材与许可](../ASSET_LICENSES.md)。发行包附有 `LICENSE`、`ASSET_LICENSES.md`、[第三方声明](../THIRD_PARTY_NOTICES.md) 和 `GODOT_NOTICES.txt`。
 
@@ -241,7 +241,7 @@ Excel 导入采用工作表名。遇到过长、含特殊字符等 Excel 不允�
 - 待机或开奖结束后按 **H** 查看本场中奖名单。左右方向键或滚轮翻页，每页四张。单屏互动模式中单击卡片放大，此时可切换同页的获奖人。再次点击可缩回，H 关闭名单。
 - 按 **M** 切换全部静音，其他声音控制见[现场调音](#现场调音)。**F11** 切换全屏。Esc 逐级返回，主界面下可退出全屏。
 
-[白金双翼](../preview/wing-UR-open.png) · [赤金六翼](../preview/wing-SP-open.png) · [中奖名单](../preview/nova-wall.png) · [同角色四档对比](../preview/nova-compare.png) · [旧版羽翼演示](../preview/NOVA-Wings.mp4)
+[白金双翼](../preview/wing-UR-open.png) · [赤金六翼](../preview/wing-SP-open.png) · [中奖名单](../preview/nova-wall.png) · [同角色四档对比](../preview/nova-compare.png)
 
 ## 开奖演出
 
@@ -331,7 +331,7 @@ godot_console --path . --script tests/cast_index.gd
 
 自动演示命令末尾加 `--stills` 可刷新 `preview/nova-*.png`。四名获奖人将随机变化。
 
-要单独检查新版羽翼，可执行下方命令。它使用虚拟名单演示一等奖和特等奖，检查翻面、鼠标轻振和退场。加上 `--stills` 可保存两组各八张关键帧到 `preview/wing-*.png`。
+要单独检查羽翼动画，可执行下方命令。它使用虚拟名单演示一等奖和特等奖，检查翻面、鼠标轻振和退场。加上 `--stills` 可保存两组各八张关键帧到 `preview/wing-*.png`。
 
 ```text
 godot_console --path . --fixed-fps 60 --script tests/wings.gd -- --stills
