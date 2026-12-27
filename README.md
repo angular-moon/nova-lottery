@@ -4,7 +4,7 @@
 
 桌面版、Android 应用、PC 网页版和手机网页版都可独立[编辑或导入名单](docs/README.md#参与者与角色)、设置奖项、彩排、开奖、恢复活动和导出结果。桌面版另支持投影分屏和手机遥控。
 
-首个版本发布后，打开 [angular-moon.com](https://angular-moon.com/) 可自动进入对应的网页版，也可以直接访问[电脑版](https://angular-moon.com/pc/)或[手机版](https://angular-moon.com/mobile/)。活动保存在当前浏览器中。局域网扫码传名单请使用下表中的本机服务或桌面程序。
+首个版本发布后，打开 [nova.angular-moon.com](https://nova.angular-moon.com/) 可自动进入对应的网页版，也可以直接访问[电脑版](https://nova.angular-moon.com/pc/)或[手机版](https://nova.angular-moon.com/mobile/)。活动保存在当前浏览器中。局域网扫码传名单请使用下表中的本机服务或桌面程序。
 
 新建活动时可选择 NOVA 原版或[凡人修仙传 · 人界篇](docs/fanren.md)。凡人主题包含 [59 套角色造型](preview/fanren-roles.jpg)和特等奖青竹蜂云剑阵。主题只影响形象与演出，详见[素材使用说明](ASSET_LICENSES.md)。
 

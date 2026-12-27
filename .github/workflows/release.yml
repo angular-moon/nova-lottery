@@ -374,13 +374,13 @@ jobs:
         shell: bash
         run: |
           check() {
-            curl --fail --silent --max-time 10 "https://angular-moon.com/$1/BUILD.json" |
+            curl --fail --silent --max-time 10 "https://nova.angular-moon.com/$1/BUILD.json" |
               jq -e --arg tag "$GITHUB_REF_NAME" --arg commit "$COMMIT" --arg target "$2" \
                 '.tag == $tag and .commit == $commit and .target == $target and .dirty == false' >/dev/null
           }
           for attempt in {1..50}; do
             if check pc web && check mobile mobile; then
-              echo "Both editions are live at https://angular-moon.com/"
+              echo "Both editions are live at https://nova.angular-moon.com/"
               exit 0
             fi
             sleep 10
