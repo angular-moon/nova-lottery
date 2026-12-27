@@ -360,7 +360,7 @@ test('browser archive checks require the matching shell, notices, WASM and PCK',
   const { work } = releaseFixture(t);
   for (const name of ['index.js', 'index.icon.png', 'index.audio.worklet.js', 'index.audio.position.worklet.js',
     'serve.cjs', 'README.md', 'GODOT_NOTICES.txt', 'LICENSE', 'ASSET_LICENSES.md', 'THIRD_PARTY_NOTICES.md',
-    'nova-browser.js', 'NOVA-Web.cmd', 'mobile.js', 'mobile.css', 'storage.js', 'NOVA-Mobile.cmd']) {
+    'nova-browser.js', 'roster-page.html', 'NOVA-Web.cmd', 'mobile.js', 'mobile.css', 'storage.js', 'NOVA-Mobile.cmd']) {
     fs.writeFileSync(path.join(work, name), 'data');
   }
   const html = path.join(work, 'index.html');

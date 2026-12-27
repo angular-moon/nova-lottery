@@ -34,7 +34,7 @@ async function run(channel) {
         for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame);
       }, frames),
     ]);
-    const hasRevision = revision => page.evaluate(async n => {
+    const hasRevision = (revision, roster=false) => page.evaluate(async ([n, library]) => {
       const request = indexedDB.open('/userfs');
       const db = await new Promise((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
@@ -44,20 +44,20 @@ async function run(channel) {
         const keys = db.transaction('FILE_DATA').objectStore('FILE_DATA').getAllKeys();
         return await new Promise((resolve, reject) => {
           keys.onsuccess = () => resolve(keys.result.some(key =>
-            key.endsWith('.nova/' + String(n).padStart(10, '0') + '/event.bin')));
+            key.includes('/rosters/')===library && key.endsWith('.nova/' + String(n).padStart(10, '0') + '/event.bin')));
           keys.onerror = () => reject(keys.error);
         });
       } finally { db.close(); }
-    }, revision);
-    async function saved(revision) {
+    }, [revision, roster]);
+    async function saved(revision, roster=false) {
       // waitForFunction treats a pending Promise as truthy. Poll the resolved
       // IndexedDB read so reloading cannot race an in-flight IDBFS sync.
       const deadline = Date.now() + 45000;
-      while (!await hasRevision(revision)) {
-        if (Date.now() >= deadline) throw Error('Missing saved event revision ' + revision);
+      while (!await hasRevision(revision, roster)) {
+        if (Date.now() >= deadline) throw Error('Missing saved revision ' + revision);
         await page.waitForTimeout(200);
       }
-      console.log('Saved event revision', revision, Date.now() - start);
+      console.log(roster?'Saved roster revision':'Saved event revision', revision, Date.now() - start);
     }
     const shot = async name => {
       await page.screenshot({path:path.join(out, name + '.jpg'), quality:95});
@@ -71,9 +71,10 @@ async function run(channel) {
       await wait(2100);
       assert.equal(await page.evaluate(() => window.NOVAWeb.writable), true);
     }
-    const download = async (x,y,name) => {
+    const download = async (x,y,name,ext='.csv') => {
       const [file] = await Promise.all([page.waitForEvent('download',{timeout:30000}),click(x,y)]);
-      const target = path.join(out, name + '.csv');
+      assert.ok(file.suggestedFilename().endsWith(ext));
+      const target = path.join(out, name + ext);
       await file.saveAs(target);
       return fs.readFileSync(target,'utf8');
     };
@@ -88,15 +89,65 @@ async function run(channel) {
     await page.bringToFront();
     await wait(350);
     await click(1200,76); await wait(420); await shot('settings'); await click(1710,74); await wait(400);
-    const template = await download(564,310,'sample');
+    await click(260,735); await wait(420); await shot('empty-library');
+    const template = await download(810,390,'sample');
     assert.match(template, /工号,姓名,部门/);
+    await click(1370,390);
     const rows = Array.from({length:24},(_,i) => [(1000+i), '测试员工'+(i+1), '演示组','',''].join(','));
     const csv = [template.split('\n')[0].trim(), ...rows].join('\n');
     await wait(800);
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),click(355,735)])
+    await click(495,735); await wait(420);
+    await page.keyboard.type('Manual'); await wait(300);
+    await click(1210,795); await wait(450); await shot('manual');
+    await click(586,553); await wait(400); await shot('edit');
+    await click(650,795); await wait(380);
+    await click(1180,690); await wait(420);
+    await click(260,735); await wait(420);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),click(1010,390)])
       .catch(async error => {await shot('picker-error');throw error;});
-    await chooser.setFiles(process.argv[3] || {name:'虚拟名单.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
-    await wait(1000); await shot('import');
+    assert.equal(await chooser.element().getAttribute('accept'),'.xlsx,.csv,.json');
+    await chooser.setFiles(process.argv[3] || {name:'Guests.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+    await wait(900); await shot('csv-preview');
+    assert.equal(await hasRevision(1,true),false,'Preview must not write to the library');
+    await click(920,690); await wait(700); await shot('import');
+    await saved(1,true);
+    await click(550,310); await wait(420);
+    await click(1180,690); await wait(420); await click(1180,690);
+    await saved(2,true);
+    assert.equal(await hasRevision(1),false,'Saving a roster must not create an event');
+    await page.reload(); await ready();
+    await click(260,735); await wait(480); await shot('library');
+    await click(1125,550); await wait(420);
+    const file = await download(710,623,'roster','.json');
+    const transfer = JSON.parse(file);
+    assert.equal(transfer.format,'nova-rosters');
+    assert.equal(transfer.rosters.length,1);
+    if (!process.argv[3]) assert.equal(transfer.rosters[0].title,'Guests');
+    assert.ok(transfer.rosters[0].people.length);
+    await wait(450);
+    const [picker] = await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),click(1010,390)]);
+    await picker.setFiles({name:'跨设备名单.json',mimeType:'application/json',buffer:Buffer.from(file)});
+    await wait(900); await shot('preview-import');
+    await click(1180,690); await wait(850); await shot('imported');
+    await click(1190,390); await wait(400);
+    const bundle = JSON.parse(await download(710,623,'library','.json'));
+    assert.equal(bundle.rosters.length,2);
+    assert.equal(new Set(bundle.rosters.map(r=>r.title)).size,2);
+    for (const item of bundle.rosters) assert.deepEqual(item.people,transfer.rosters[0].people);
+    assert.equal(await hasRevision(1),false,'Transferring rosters must not create an event');
+    await wait(450); await click(1190,390); await wait(420);
+    await download(710,521,'library','.xlsx'); await wait(500);
+    const book = fs.readFileSync(path.join(out,'library.xlsx'));
+    assert.equal(book.subarray(0,2).toString(),'PK');
+    const [excelPicker] = await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),click(1010,390)]);
+    await excelPicker.setFiles(path.join(out,'library.xlsx'));
+    await wait(1000); await shot('excel-preview');
+    await click(1180,690); await wait(800);
+    await click(1190,296); await wait(450);
+    const restored = JSON.parse(await download(710,623,'restored','.json'));
+    assert.equal(restored.rosters.length,4);
+    for (const item of restored.rosters) assert.deepEqual(item.people,transfer.rosters[0].people);
+    await wait(500); await click(1000,455); await wait(520); await shot('loaded');
     await click(1600,904); await wait(420); await shot('check');
     await click(1174,692); await saved(1); await wait(7000, 12); await shot('formal');
     await key('Space'); await wait(1900, 9); await shot('spin'); await key('Space');
@@ -110,7 +161,7 @@ async function run(channel) {
     await click(1695,200); await wait(440);
     const pending = await download(1175,690,'pending');
     assert.equal(pending.trimEnd().split('\n').length,5);
-    await wait(400); await click(1600,921); await wait(9000, 36); await shot('replay');
+    await wait(400); await click(1600,921); await wait(12000, 80); await shot('replay');
     await key('F2'); await wait(1600); await shot('summary');
     const confirmed = await download(1695,200,'confirmed');
     assert.equal(confirmed, pending, 'The same four winners must be retained.');

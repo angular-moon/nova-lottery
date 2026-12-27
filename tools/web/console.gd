@@ -2,12 +2,23 @@ extends "res://scripts/console_base.gd"
 
 var _upload:=preload("res://scripts/web_file.gd").new()
 
-func choose_file(task:String):
-	if busy or (modal and task!="logo"):
+func transfer_picker(output:Dictionary):
+	if not output:
+		_upload.pick(self,".xlsx,.csv,.json",Library.TRANSFER_LIMIT,_import_transfer)
 		return
-	if task in ["import","logo"]:
-		var accept:=".csv,.xlsx" if task=="import" else ".png,.jpg,.jpeg,.webp"
-		_upload.pick(self,accept,Files.MAX_BYTES,_import_web.bind(task))
+	var mime:="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if output.filename.ends_with(".xlsx") else "application/json"
+	JavaScriptBridge.download_buffer(output.bytes,output.filename,mime)
+	notify("已请求下载 "+output.filename+"，请在浏览器中确认。",true)
+
+func _import_transfer(path_:String):
+	preview_import(path_)
+	_upload.clear()
+
+func choose_file(task:String):
+	if busy or (modal and task not in ["logo","template"]):
+		return
+	if task=="logo":
+		_upload.pick(self,".png,.jpg,.jpeg,.webp",Files.MAX_BYTES,_import_web.bind(task))
 		return
 	var name_:String="NOVA-名单模板.csv" if task=="template" else "NOVA-中奖明细-"+current.data.key.left(8)+".csv"
 	var path_:="/tmp/"+name_

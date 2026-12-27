@@ -73,12 +73,18 @@ function finish(site, target, font, work) {
     .replaceAll('(../../ASSET_LICENSES.md)', '(ASSET_LICENSES.md)');
   fs.writeFileSync(path.join(site, 'README.md'), guide);
   if (target === 'mobile') mobile.finish(site);
-  else fs.copyFileSync(path.join(source, 'nova-browser.js'), path.join(site, 'nova-browser.js'));
+  else {
+    fs.copyFileSync(path.join(source, 'nova-browser.js'), path.join(site, 'nova-browser.js'));
+    const page = fs.readFileSync(path.join(root, 'scripts/roster_page.gd'), 'utf8')
+      .match(/const HTML := """([\s\S]*?)"""/)?.[1];
+    if (!page || page.includes('\\')) throw Error('Expected an unescaped, static roster page');
+    fs.writeFileSync(path.join(site, 'roster-page.html'), page);
+  }
 }
 
 function verify(site, target) {
   const extra = target === 'mobile' ? ['mobile.js', 'mobile.css', 'storage.js', 'NOVA-Mobile.cmd'] :
-    ['nova-browser.js', 'NOVA-Web.cmd'];
+    ['nova-browser.js', 'roster-page.html', 'NOVA-Web.cmd'];
   const required = ['index.js', 'index.html', 'index.pck', 'index.wasm', 'index.icon.png',
     'index.audio.worklet.js', 'index.audio.position.worklet.js', 'serve.cjs', 'README.md',
     'GODOT_NOTICES.txt', 'NotoSansSC-OFL.txt', ...notices, ...extra];
