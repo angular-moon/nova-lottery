@@ -79,6 +79,7 @@ func _ready():
 	var overlay := CanvasLayer.new()
 	add_child(overlay)
 	lens.shader = preload("res://shaders/lens.gdshader")
+	lens.set_shader_parameter("fanren",library.fanren)
 	lens_rect.material = lens
 	overlay.add_child(lens_rect)
 	overlay.add_child(hud)

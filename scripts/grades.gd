@@ -3,7 +3,7 @@ extends RefCounted
 # The four presentation styles can be shared by any number of prizes.
 const RARITY := ["SP","UR","SSR","SR"]
 const NAMES := ["宇宙重生","黄金降临","虚空觉醒","星光凝聚"]
-const FANREN_NAMES := ["万剑归宗","金丹凝聚","紫气东来","灵气初现"]
+const FANREN_NAMES := ["青竹蜂云剑阵","金丹凝聚","紫气东来","灵气初现"]
 
 static func effect_name(rank:int,fanren:bool) -> String:
 	return FANREN_NAMES[rank] if fanren else NAMES[rank]

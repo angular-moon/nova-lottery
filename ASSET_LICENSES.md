@@ -20,7 +20,8 @@ Fork 项目的维护者及其他第三方如需转载、再分发或在其他项
 | `art/fanren_zhongshenshi.png` | 基于用户提供的仲神师截图，使用 imagegen 制作透明背景立绘 | 不在 MIT 许可范围内 |
 | `art/fanren_mupeiling_green_ref.png` | 用户提供的绿衣慕沛灵近照，用于 73 号卡面五官和抽奖头像 | 不在 MIT 许可范围内 |
 | `art/fanren_mupeiling_red.png`、`art/fanren_mupeiling_green.png` | 以用户提供的红衣和绿衣慕沛灵单人参考图为基础，使用 imagegen 生成透明背景立绘 | 不在 MIT 许可范围内 |
-| `art/fanren_mountains.png`、`art/fanren_sword.png`、`art/fanren_jade.png` | 使用 imagegen 生成的山海背景、飞剑和金边卡底，见 [主题说明](docs/fanren.md) | 未另列许可 |
+| `art/fanren_sword.png` | 使用 imagegen 生成的旧版飞剑概念图。现行剑阵使用程序生成的模型，此图不再随应用打包 | 未另列许可 |
+| `art/fanren_mountains.png`、`art/fanren_jade.png` | 使用 imagegen 生成的山海背景和金边卡底，见 [主题说明](docs/fanren.md) | 未另列许可 |
 | `audio/standby.ogg`、`audio/drawing.ogg`、`audio/victory.ogg` | 待场、抽奖和中奖音乐 | **待确认**。来源、署名及再分发范围尚无记录，未纳入源码 MIT 授权 |
 | `audio/sfx/*.ogg` | 交互和舞台音效 | **待确认**。来源、署名及再分发范围尚无记录，未纳入源码 MIT 授权 |
 | `preview/*.png`、`preview/*.jpg`、`preview/*.mp4` | 界面和演出预览，不进入发行包 | 项目录制内容中的第三方素材及音轨沿用其各自许可 |

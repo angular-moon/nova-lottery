@@ -1,6 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded;
 #include "res://shaders/noise.gdshaderinc"
+uniform bool fanren=false;
 uniform float clock;
 uniform float power;
 uniform float dim;
@@ -90,6 +91,10 @@ void fragment(){
     if(victory>0.){
         float rays=pow(noise2(vec2(a*17.+clock*.29,8.)),3.);
         hot+=victory*(.14+rays*.36)*exp(-r*3.6)*smoothstep(.19,.32,r);
+    }
+    if(fanren && tier<.5){
+        float thunder=smoothstep(1.57,1.61,phase)*(1.-smoothstep(1.61,1.95,phase));
+        tone=mix(vec3(.044,.89,.47),vec3(1.,.79,.27),.82*max(pulse,thunder));
     }
     vec3 flare=mix(tone,vec3(1.,1.,.94),smoothstep(.42,1.21,hot));
     COLOR=vec4(mix(col,flare,clamp(hot/max(.001,alpha+hot),0.,1.)),clamp(alpha+hot,0.,1.));

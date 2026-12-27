@@ -71,11 +71,29 @@ func draw(tag:String):
 	if tag=="SP":
 		await settle(36)
 		await snap("back")
+		if review:
+			while stage.state==Stage.Mode.BURST and stage.phase<1.30:
+				await process_frame
+			await snap("formation")
 	await wait_state(Stage.Mode.WIN)
 	await settle(25)
 	assert(stage.collection.prize.face_up and stage.regalia.fanren)
 	assert(stage.regalia.frame.visible==(rank==0))
+	var swords:MultiMeshInstance3D=stage.regalia.swords
+	assert(swords.is_visible_in_tree()==(rank==0))
+	var orbit:Transform3D
+	if rank==0:
+		assert(Stage.Grades.effect_name(rank,true)=="青竹蜂云剑阵")
+		var blades:=swords.multimesh
+		assert(blades.instance_count==72 and blades.visible_instance_count in [-1,72])
+		for i in blades.instance_count:
+			var pose:=blades.get_instance_transform(i)
+			assert(pose.is_finite() and not pose.basis.x.is_zero_approx() and not pose.basis.y.is_zero_approx())
+		orbit=blades.get_instance_transform(12)
 	await snap(tag)
+	if rank==0:
+		# Keep the orbit alive after the flip, including shared awards.
+		assert(not orbit.is_equal_approx(swords.multimesh.get_instance_transform(12)))
 	if tag=="SP" and review:
 		root.size=Vector2i(1920,1080)
 		await snap("win-hd")
@@ -301,6 +319,8 @@ func run():
 	desk.request_start(true)
 	await wait_ready()
 	assert(not app.stage.library.fanren and app.stage.library.sheets.size()==12)
+	assert(not app.stage.regalia.swords or not app.stage.regalia.swords.is_visible_in_tree())
+	assert(Stage.Grades.effect_name(0,false)=="宇宙重生")
 	app.stage.command("gallery")
 	await settle(18)
 	await snap("nova")
