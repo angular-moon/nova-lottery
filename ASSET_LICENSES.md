@@ -15,7 +15,8 @@ Fork 项目的维护者及其他第三方如需转载、再分发或在其他项
 | `scripts/hud_art.gd` | 以代码绘制的界面图形 | 源码适用 MIT |
 | `art/nova.svg` | NOVA 项目图标 | 仓库未另列图标许可 |
 | `art/knights*.png`、`art/myths*.png`、`art/navigators*.png` | 使用 imagegen 生成的 12 张角色图集，提示词保存在 art 目录 | 仓库未另列图集许可 |
-| `art/fanren_hanli.png`、`art/fanren_nangongwan.png`、`art/fanren_ziling.png`、`art/fanren_yinyue.png` | 用户提供的《凡人修仙传》角色设定图，来源与取景见 [主题说明](docs/fanren.md) | 不在 MIT 许可范围内 |
+| `art/fanren_hanli.png`、`art/fanren_nangongwan.png`、`art/fanren_yinyue.png` | 用户提供的《凡人修仙传》角色设定图，来源与取景见 [主题说明](docs/fanren.md) | 不在 MIT 许可范围内 |
+| `art/fanren_ziling_ref.png`、`art/fanren_ziling.png` | 51 号紫灵的卡面和头像使用用户提供的正面近照。透明立绘由内置 imagegen 参考用户提供的三张图补全发髻和肩部 | 不在 MIT 许可范围内 |
 | `art/fanren_cast_*.png` | 用户提供的 52 张角色设定图的运行时图集。各编号与文件见[角色对照表](docs/fanren.md) | 不在 MIT 许可范围内 |
 | `art/fanren_zhongshenshi.png` | 基于用户提供的仲神师截图，使用 imagegen 制作透明背景立绘 | 不在 MIT 许可范围内 |
 | `art/fanren_mupeiling_green_ref.png` | 用户提供的绿衣慕沛灵近照，用于 73 号卡面五官和抽奖头像 | 不在 MIT 许可范围内 |

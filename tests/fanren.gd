@@ -218,6 +218,14 @@ func check_gallery(stage:Stage):
 			assert(card.surfaces[1].get_shader_parameter("role_number")==card.actor+1)
 			assert(Art.bounds(card.actor).encloses(Art.face(card.actor)))
 			assert(Art.face(card.actor).has_area())
+			if card.actor==50:
+				var front:=stage.library.texture(card.actor)
+				var cutout:Texture2D=card.surfaces[1].get_shader_parameter("ziling_cutout")
+				assert(front.resource_path=="res://art/fanren_ziling_ref.png")
+				assert(cutout.resource_path=="res://art/fanren_ziling.png")
+				assert(Art.bounds(card.actor)==Rect2(0,0,1,1))
+				var crop:=Art.face(card.actor).size*front.get_size()
+				assert(is_equal_approx(crop.x,crop.y))
 		if review:
 			await snap("gallery" if page==0 else "gallery-%02d"%(page+1))
 			if page==0:

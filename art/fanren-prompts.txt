@@ -1,6 +1,12 @@
 NOVA · 凡人修仙传 · 人界篇
 
-内置 imagegen 生成的独立图层。参考图为设计阶段的图鉴和揭晓概念稿。56 套造型取自用户提供的设定图。67 号、73 号和 107 号根据用户提供的单人参考图生成。
+内置 imagegen 生成的独立图层。参考图为设计阶段的图鉴和揭晓概念稿。55 套造型取自用户提供的设定图。51 号、67 号、73 号和 107 号根据用户提供的单人参考图制作。
+
+art/fanren_ziling.png
+Use case: background-extraction, identity-preserve. Perform a faithful cutout and small outpaint of the FIRST image, the straight-on CGI portrait of 紫灵 on a slate grey backdrop. Treat the entire interior of her head, face, veil, hair and ears as locked original pixels. Preserve the first image verbatim. No redesign, no beautifying, no repainting or reinterpreting her face. This is the exact frontal model to reproduce. Keep the exact straight-ahead head angle, proportions, original cool lighting, unsmiling expression, eyelid shape, small dark blue violet irises, gaze, eyebrows, the small mole below her left outer eye, narrow full lips, tapered jaw and rounded chin. Match all contours of the original through the fine transparent mauve veil and its silver edge. Same natural hairline and central wisps, side braids, violet drop earrings and dark feather mantle.
+Only do these edits: remove the slate background for true transparent alpha, extend the canvas sideways and a little down to show more of the dark layered indigo feather shoulders, purple upper chest garment with white lapels. Complete the small clipped TOP of the black bun and silver mount with oval amethyst and give it some transparent headroom. Image 2 is ONLY the side view of the exact same hair bun and mantle for completing missing edges. Image 3 is ONLY for where the shoulder feathers and collar continue. NO change of angle, expression, or light.
+Output vertical 4:5 isolated upper bust, her face centered. At 1122x1402 the original 800x1163 image should sit at approximately x=161 y=80 with eyes near y=604. Keep the head large, the entire bun with a 3% transparent top margin, both shoulders spread across the bottom width, clothing running off the lower edge of the image. No text, logo, scenery, outline, particles, light effects, frame or other people.
+51 号卡面按双眼中点等比对齐用户提供的正面近照 art/fanren_ziling_ref.png，保留原图中从额头到下巴的脸部轮廓及五官。圆头像直接从正面近照取景。
 
 art/fanren_zhongshenshi.png
 Use case: background-extraction, identity-preserve. Use the supplied screenshot of 仲神师 for a 4:5 transparent bust. Keep the slightly turned face, deep-set eyes, straight brows, short moustache framing the mouth and pointed goatee. Retain the low black mesh headband, topknot with horizontal pin, silver earrings, white collar and blue robe with golden shoulder braid. Restore detail and gently lift the cool light on the face. Remove the trees and sky. No text or frame.

@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, depth_draw_never, fog_disabled, cull_back;
 #include "res://shaders/foil.gdshaderinc"
 uniform sampler2D heroes : source_color,filter_linear_mipmap,repeat_disable;
+uniform sampler2D ziling_cutout : source_color,filter_linear_mipmap,repeat_disable;
 uniform sampler2D green_cutout : source_color,filter_linear_mipmap,repeat_disable;
 uniform vec4 cell_rect;
 // Public roster number, independent of page and prize.
@@ -10,6 +11,16 @@ uniform int role_number;
 // The model sheets have a white matte. Remove it in display space at the
 // silhouette only. Keep the face, silver hair and light embroidery opaque.
 vec4 portrait(vec2 uv, vec2 src){
+    if(role_number==51){
+        // Align both pupils with one scale. Blend in the hair and below the
+        // chin so the entire jaw, veil and eyes come from the front view.
+        vec4 bust=texture(ziling_cutout,uv);
+        vec2 face=(uv*vec2(1122.,1402.)-vec2(564.,652.))/1.1+vec2(395.,524.);
+        vec2 oval=(face-vec2(398.,570.))/vec2(246.,345.);
+        float weight=1.-smoothstep(.83,1.,length(oval));
+        vec3 original=texture(heroes,face/vec2(800.,1163.)).rgb;
+        return vec4(mix(bust.rgb,original,weight)*bust.a,bust.a);
+    }
     if(role_number==73){
         // Center the original, unwarped close-up on the midpoint of the eyes.
         // Use design coordinates so a mobile import can downsize the cutout.
@@ -42,7 +53,6 @@ vec4 portrait(vec2 uv, vec2 src){
     // below the gap between her ears and would otherwise key out as paper.
     float width=.18+.275*smoothstep(.56,.85,src.y);
     if(role_number==50) width=.17+.24*smoothstep(.675,.88,src.y);
-    if(role_number==51) width=.18+.25*smoothstep(.60,.75,src.y);
     float solid=smoothstep(.38,.52,src.y)*(1.-smoothstep(width,width+.03,abs(src.x-.5)));
     if(role_number==52){
         float crown=.078+.19*abs(src.x-.49);

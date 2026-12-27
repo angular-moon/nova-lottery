@@ -7,7 +7,7 @@ const CELL:=Vector2i(576,720)
 # Standalone portraits keyed by roster index. The other slots use page atlases.
 const STANDALONE:={
 	0:["hanli",Vector2(1672,941)],1:["nangongwan",Vector2(1672,941)],
-	2:["ziling",Vector2(1672,941)],3:["yinyue",Vector2(1672,941)],
+	2:["ziling_ref",Vector2(800,1163)],3:["yinyue",Vector2(1672,941)],
 	18:["zhongshenshi",Vector2(1122,1402)],
 	24:["mupeiling_green_ref",Vector2(513,605)],
 	58:["mupeiling_red",Vector2(1122,1402)],
@@ -15,7 +15,7 @@ const STANDALONE:={
 const ROLES:=[
 	["韩立","男","韩立新装.png",Rect2(24,0,502,627.5),Rect2(163,104,222,222)], # 49
 	["南宫婉","女","南宫婉新装.png",Rect2(60,0,506,632.5),Rect2(178,133,302,302)], # 50
-	["紫灵","女","紫灵（紫色.png",Rect2(27,0,498,622.5),Rect2(199,156,184,184)], # 51
+	["紫灵","女","fanren_ziling_ref.png",Rect2(0,0,800,1163),Rect2(130,306,536,536)], # 51
 	["银月","女","银月人形态_横版三视图_异瞳设定.png",Rect2(16,255,424,530),Rect2(103,369,263,263)], # 52
 	["温天仁","男","温天仁.png",Rect2(71,0,528,660),Rect2(231,183,209,209)], # 53
 	["燕如嫣","女","燕如嫣1.png",Rect2(78,5,456,570),Rect2(199,116,205,205)], # 54
