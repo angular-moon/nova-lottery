@@ -279,12 +279,13 @@ async function buildReleases(source, targets, fetchTemplate) {
 
     // Share a single editor, revision and template cache. Each rendering profile
     // needs its own import database, resources and log files.
+    // Godot saves SDK paths on first import, even when a desktop target runs first.
+    const env = droid ? { ...process.env, ...droid.paths } : process.env;
     function prepare(profile, configure, afterImport) {
       const project = path.join(work, profile + '-project');
       stageProject(project, info);
       configure(project);
       function run(name, ...args) {
-        const env = profile === 'android' ? { ...process.env, ...droid.paths } : process.env;
         runGodot(engine, ['--headless', ...args], { project, env, log: path.join(logs, profile + '-' + name + '.log') });
       }
       run('import', '--import');
