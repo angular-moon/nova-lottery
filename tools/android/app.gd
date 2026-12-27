@@ -278,7 +278,7 @@ func roster_library():
 	button(actions,"下载模板",choose.bind("template"),"flat",true)
 	var export_all:=button(actions,"导出全部",export_roster_sheet.bind(result.entries),"flat",true)
 	export_all.disabled=result.entries.is_empty() or not result.issue.is_empty()
-	label(fields,"支持 Excel（.xlsx）、UTF-8 CSV 和 NOVA JSON。文件含明文人员信息，请妥善保管。",14,MUTED,true)
+	label(fields,"支持 Excel（.xlsx）、UTF-8 CSV 和 NOVA JSON。表格只需「姓名」列，缺失或重复的编号会自动分配。文件含明文人员信息，请妥善保管。",14,MUTED,true)
 	if result.issue:
 		label(fields,result.issue,15,RED,true)
 	elif not result.entries:
@@ -349,6 +349,13 @@ func preview_rosters(bytes:PackedByteArray,filename:="",on_error:=Callable()):
 		else:
 			report(prepared.issue)
 		return
+	if not prepared.duplicates.is_empty():
+		var warning:="同一人重复报名会增加中奖机会。请核对以下记录，如有误，请取消并修改原名单。\n\n"
+		confirm("核对同名人员",warning+"\n".join(prepared.duplicates),"确认是不同的人",_confirm_roster_import.bind(prepared))
+		return
+	_confirm_roster_import(prepared)
+
+func _confirm_roster_import(prepared:Dictionary):
 	confirm("导入名单",prepared.preview,"确认导入",import_rosters.bind(prepared.rosters))
 	if not people and prepared.rosters.size()==1:
 		button(fields,"导入并选用",import_rosters.bind(prepared.rosters,true),"soft",true,17)

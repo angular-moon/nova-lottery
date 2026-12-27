@@ -300,7 +300,7 @@ func roster_library():
 	var all_lists:=action("导出全部",1113,220+inset,166,56,export_rosters.bind(entries),"ghost",22)
 	all_lists.disabled=entries.is_empty() or not result.issue.is_empty()
 	action("关闭",1297,220+inset,155,56,close_modal)
-	caption("可导入 Excel（.xlsx）、UTF-8 CSV 和 NOVA JSON。Excel 中每张工作表为一份名单。",464,285+inset,988,45,21,SUB)
+	caption("支持 Excel（.xlsx）、UTF-8 CSV 和 NOVA JSON。表格只需「姓名」列，每张表一份名单。",464,285+inset,988,45,21,SUB)
 	stroke(464,352+inset,989)
 	if not entries:
 		caption(result.issue if result.issue else "暂无已保存的名单",465,535,990,60,30,RED if result.issue else WHITE,true,HORIZONTAL_ALIGNMENT_CENTER)
@@ -509,17 +509,46 @@ func preview_import(path:String):
 		return
 	roster_dir=ProjectSettings.globalize_path(path).get_base_dir()
 	close_modal()
+	if not prepared.duplicates.is_empty():
+		_review_duplicate_names(prepared)
+	else:
+		_confirm_roster_import(prepared)
+
+func _review_duplicate_names(prepared:Dictionary):
+	open_modal()
+	var count:int=prepared.duplicates.size()
+	var extra:=clampi(count-2,0,6)*21
+	slab(490,280-extra,940,520+2*extra,Color("151f39"),Color("655a49"),25)
+	caption("核对同名人员",548,314-extra,560,66,35,GOLD,true)
+	caption("共 %d 组同名"%count,1110,320-extra,262,54,23,SUB,false,HORIZONTAL_ALIGNMENT_RIGHT)
+	caption("同一人重复报名会增加中奖机会。",548,391-extra,824,46,25,RED,true)
+	caption("请核对以下记录。如有误，请取消并修改原名单。",548,441-extra,824,40,23,WHITE)
+	slab(548,501-extra,824,142+2*extra,FIELD,EDGE,14)
+	var list:=RichTextLabel.new()
+	list.add_theme_font_override("normal_font",regular)
+	list.add_theme_font_size_override("normal_font_size",23)
+	list.add_theme_color_override("default_color",WHITE)
+	list.selection_enabled=true
+	list.text="\n".join(prepared.duplicates)
+	place(list,572,519-extra,780,106+2*extra)
+	action("取消",862,689+extra,190,62,close_modal)
+	action("确认是不同的人",1072,689+extra,300,62,proceed.bind(_confirm_roster_import.bind(prepared),null),"primary")
+	host=content
+
+func _confirm_roster_import(prepared:Dictionary):
 	var quick:bool=prepared.rosters.size()==1 and people.is_empty()
 	open_modal()
-	slab(532,314,856,452,Color("151f39"),Color("655a49"),25)
-	caption("导入名单",595,354,735,72,35,GOLD,true)
-	var details:=caption(prepared.preview,595,439,728,193,24,WHITE)
+	# Leave room for wrapped sheet names and each additional notice.
+	var inset:=maxi(0,prepared.preview.count("\n")-3)*22
+	slab(532,314-inset,856,452+2*inset,Color("151f39"),Color("655a49"),25)
+	caption("导入名单",595,354-inset,735,72,35,GOLD,true)
+	var details:=caption(prepared.preview,595,439-inset,728,193+2*inset,24,WHITE)
 	details.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	details.vertical_alignment=VERTICAL_ALIGNMENT_TOP
-	action("取消",595 if quick else 844,660,190,62,close_modal)
+	action("取消",595 if quick else 844,660+inset,190,62,close_modal)
 	if quick:
-		action("导入并选用",805,660,229,62,import_library.bind(prepared.rosters,true),"gold").name="ImportAndUse"
-	action("确认导入",1054,660,269,62,import_library.bind(prepared.rosters,false),"primary")
+		action("导入并选用",805,660+inset,229,62,import_library.bind(prepared.rosters,true),"gold").name="ImportAndUse"
+	action("确认导入",1054,660+inset,269,62,import_library.bind(prepared.rosters,false),"primary")
 	host=content
 
 func import_library(rosters:Array,use_now:bool):

@@ -189,12 +189,18 @@ async function main() {
     const personName=page.locator('#fields [name=title]');
     const total=page.locator('#total');
     const initialTotal=await total.innerText();
-    const previewFile=async file=>{
+    const previewFile=async (file,heading='导入名单')=>{
       await page.locator('#transferFile').setInputFiles(file);
-      await page.locator('#caption').filter({hasText:'导入名单'}).waitFor();
+      await page.locator('#caption').filter({hasText:heading}).waitFor();
     };
     const importAndUse=page.locator('#submitBar button[value=use]');
     const savedRow=text=>page.locator('.savedRoster').filter({hasText:text});
+    const cancelImport=async title=>{
+      await tap('close');
+      await tap('library');
+      await btn('template').waitFor();
+      assert.equal(await savedRow(title).count(),0);
+    };
     const removeFromLibrary=async text=>{
       await savedRow(text).locator('[data-action=deleteRoster]').tap();
       await submit();
@@ -235,6 +241,27 @@ async function main() {
     await btn('template').waitFor();
     assert.deepEqual(await page.locator('.transferActions button').allTextContents(),['导入名单','扫码接收','下载模板','导出全部']);
     assert.match(await page.locator('#transferFile').getAttribute('accept'),/\.csv/);
+    const sameName={name:'同名校对.csv',mimeType:'text/csv',
+      buffer:Buffer.from('姓名,编号\n小<b>雨,A1\n小<b>雨\u00a0,A1\n小林,\n\u3000小林,A2')};
+    await previewFile(sameName,'核对同名人员');
+    const names=await page.locator('#fields').innerText();
+    assert.match(names,/「同名校对」\s*小<b>雨\s*第 2、3 行/);
+    assert.match(names,/「同名校对」\s*小林\s*第 4、5 行/);
+    assert.deepEqual(await page.locator('#submitBar button').allTextContents(),['确认是不同的人']);
+    await cancelImport('同名校对');
+    await previewFile(sameName,'核对同名人员');
+    await submit();
+    await page.locator('#caption').filter({hasText:'导入名单'}).waitFor();
+    const adjusted=await page.locator('#fields').innerText();
+    assert.match(adjusted,/共 4 人次/);
+    assert.match(adjusted,/已补全 1 个缺失编号/);
+    assert.match(adjusted,/已重新分配 1 个重复编号/);
+    assert.deepEqual(await page.locator('#submitBar button').allTextContents(),['确认导入','导入并选用']);
+    await cancelImport('同名校对');
+    await previewFile({name:'角色校对.csv',mimeType:'text/csv',
+      buffer:Buffer.from('姓名,性别,角色编号\n小雨,女,01\n小林,男,108')});
+    assert.match(await page.locator('#fields').innerText(),/已自动调整 2 人次的角色/);
+    await cancelImport('角色校对');
     const downloading=page.waitForEvent('download');
     await tap('template');
     const template=await downloading;
@@ -244,6 +271,7 @@ async function main() {
     if (fanren) assert.match(buffer.toString('utf8'),/男,49/);
     await previewFile({name:'临时名单.csv',mimeType:'text/csv',buffer});
     assert.match(await page.locator('#fields').innerText(),/临时名单/);
+    assert.doesNotMatch(await page.locator('#fields').innerText(),/已自动调整|已补全|已重新分配/);
     assert.deepEqual(await page.locator('#submitBar button').allTextContents(),['确认导入','导入并选用']);
     await importAndUse.tap();
     await btn('people').filter({hasText:'4 人'}).waitFor();

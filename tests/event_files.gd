@@ -182,6 +182,14 @@ func check_workbook() -> bool:
 	assert(not sheets.issue and sheets.rosters.size() == 2)
 	assert(sheets.rosters[0].title == "名单" and sheets.rosters[0].people == [roster.people[1]])
 	assert(sheets.rosters[1].title == "另表" and sheets.rosters[1].people == [roster.people[0]])
+	# No code column, non-contiguous rows and two independent number sequences.
+	var titles := '<row r="1"><c r="D1" t="s"><v>1</v></c></row>'
+	var name_only := '<row r="4"><c r="D4" t="s"><v>2</v></c></row>'
+	workbook(titles + name_only + name_only.replace("4","7"), true, titles + name_only)
+	var imported := Xlsx.decode(FileAccess.get_file_as_bytes(xlsx))
+	assert(not imported.issue and imported.report.missing_codes == 3)
+	assert(imported.rosters[0].people[1].code == "0002" and imported.rosters[1].people[0].code == "0001")
+	assert(imported.report.source_rows[0] == PackedInt32Array([4,7]))
 	# A formula in the last tab blocks the entire library import, but not the draft.
 	assert(not workbook(header + second, true, header + first.replace("<v>73", "<f>11+62</f><v>73")).issue)
 	var failed := Xlsx.decode(FileAccess.get_file_as_bytes(xlsx))

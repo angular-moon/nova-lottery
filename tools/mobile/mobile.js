@@ -233,7 +233,7 @@ async function rosterLibrary() {
   ).join('');
   sheet('名单库','<div class="transferActions">'+button('importRosters','导入名单','gold')+button('scanRoster','扫码接收','sub')+
     button('template','下载模板','sub')+button('exportRosters','导出全部','sub',rows?'':'disabled')+'</div>'+
-    '<p class="hint">支持 Excel（.xlsx）、UTF-8 CSV 和 NOVA JSON。每份最多 1,024 人。文件含明文个人信息，请妥善保管。</p>'+
+    '<p class="hint">支持 Excel（.xlsx）、UTF-8 CSV 和 NOVA JSON。表格只需「姓名」列，每份最多 1,024 人。文件含明文个人信息，请妥善保管。</p>'+
     (rows||'<p>还没有保存的名单。可从其他设备导入，也可在草稿中点「保存名单」。</p>'));
   const input=document.createElement('input');
   input.id='transferFile';
@@ -339,12 +339,22 @@ async function receiveScan(text) {
 async function previewRosters(file,scan=false) {
   if (file.size>transferLimits.bytes) throw Error('名单文件超过 8 MB，请逐份导出后再导入');
   const existing=(await rosterDB.list()).map(item=>item.key);
-  const {titles,records}=await send('preview_rosters',{existing,filename:file.name,scan},await file.arrayBuffer());
+  const preview=await send('preview_rosters',{existing,filename:file.name,scan},await file.arrayBuffer());
+  if (preview.duplicates.length) {
+    sheet('核对同名人员','<p>同一人重复报名会增加中奖机会。请核对以下记录，如有误，请取消并修改原名单。</p>'+
+      '<p style="white-space:pre-wrap">'+esc(preview.duplicates.join('\n'))+'</p>',
+      '确认是不同的人',()=>showRosterPreview(preview));
+    return;
+  }
+  showRosterPreview(preview);
+}
+function showRosterPreview({titles,records,notices}) {
   const total=records.reduce((n,r)=>n+r.count,0);
   const renamed=records.filter((r,i)=>r.key!==titles[i]).length;
   const canUse=records.length===1 && !draft.people.length;
   sheet('导入名单','<p>将新增 '+records.length+' 份名单，共 '+total+' 人次。'+
     (canUse?'可只存入名单库，也可同时用于本场。':'当前草稿和历史活动不受影响。')+'</p>'+
+    notices.map(text=>'<p>'+esc(text)+'</p>').join('')+
     (renamed?'<p>'+renamed+' 份同名名单将自动另存，原名单保留。</p>':'')+
     records.map((r,i)=>'<div class="line"><span>'+(r.key===titles[i]?'':esc(titles[i])+' → ')+
       '<b>'+esc(r.key)+'</b></span><small>'+r.count+' 人</small></div>').join(''),'确认导入',async(_,choice)=>{

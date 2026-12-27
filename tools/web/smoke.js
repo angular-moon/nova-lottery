@@ -99,7 +99,8 @@ async function run(channel) {
     if (fanren) assert.match(template, /男,49/);
     assert.match(template, /编号,姓名,标签/);
     await click(1370,390);
-    const rows = Array.from({length:24},(_,i) => [(1000+i), '参与者'+(i+1), i%2 ? '星河组、志愿者' : '晨曦组','',fanren && i===0 ? '107' : ''].join(','));
+    const codes = ['','0001','0001','0003'];
+    const rows = Array.from({length:24},(_,i) => [codes[i] ?? (1000+i), '参与者'+(i+1), i%2 ? '星河组、志愿者' : '晨曦组','',fanren && i===0 ? '107' : ''].join(','));
     const csv = [template.split('\n')[0].trim(), ...rows].join('\n');
     await wait(800);
     await click(495,735); await wait(420);
@@ -115,7 +116,7 @@ async function run(channel) {
     await chooser.setFiles(process.argv[3] || {name:'Guests.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
     await wait(900); await shot('csv-preview');
     assert.equal(await hasRevision(1,true),false,'Preview must not write to the library');
-    await click(920,690); await wait(700); await shot('import');
+    await click(920,710); await wait(700); await shot('import');
     await saved(1,true);
     await click(550,310); await wait(420);
     await click(1180,690); await wait(420); await click(1180,690);
@@ -129,7 +130,10 @@ async function run(channel) {
     const transfer = JSON.parse(file);
     assert.equal(transfer.format,'nova-rosters');
     assert.equal(transfer.version,2);
-    if (!process.argv[3]) assert.deepEqual(transfer.rosters[0].people[1].tags,['星河组','志愿者']);
+    if (!process.argv[3]) {
+      assert.deepEqual(transfer.rosters[0].people[1].tags,['星河组','志愿者']);
+      assert.deepEqual(transfer.rosters[0].people.slice(0,4).map(p=>p.code),['0002','0001','0004','0003']);
+    }
     assert.equal(transfer.rosters.length,1);
     if (!process.argv[3]) assert.equal(transfer.rosters[0].title,'Guests');
     assert.ok(transfer.rosters[0].people.length);

@@ -59,6 +59,8 @@ func _initialize():
 	ok = ok and _rosters(root_dir.path_join("library-test"))
 	ok = ok and _roster_transfer(root_dir.path_join("transfer-test"))
 	ok = ok and _themed_transfer(root_dir.path_join("theme-test"))
+	ok = ok and _import_codes(root_dir.path_join("code-test"))
+	ok = ok and _role_fallback(root_dir.path_join("role-test"))
 	ok = ok and _csv_transfer(root_dir.path_join("csv-test"))
 	Paths.cleanup(root_dir)
 	if ok:
@@ -238,6 +240,70 @@ func _themed_transfer(path:String) -> bool:
 	print("PASS themed library entries, CSV, Excel and JSON transfers, alternate role validation")
 	return true
 
+func _import_codes(path:String) -> bool:
+	const Art = Library.Files.Portraits
+	var library := Library.new(path)
+	var names := "姓名　\n林清\n王宇\n\n　 林清\u00a0".to_utf8_buffer()
+	var simple := library.prepare_import(names, "一组.csv")
+	assert(not simple.issue, simple.issue)
+	assert(simple.preview.contains("已补全 3 个缺失编号") and simple.duplicates.size() == 1)
+	assert("林清" in simple.duplicates[0] and "第 2、5 行" in simple.duplicates[0])
+	assert(simple.rosters[0].people.map(func(p):return p.code) == ["0001","0002","0003"])
+	assert(library.list_rosters().entries.is_empty())
+	var csv := ("姓名,编号,性别,角色编号\n甲,　,女,01\n乙,A,,\n丙,A\u00a0,男,49\n丁,0001,,\n戊,0003,,\n乙,1,,").to_utf8_buffer()
+	var plan := library.prepare_import(csv, "二组.csv")
+	assert(not plan.issue and plan.preview.contains("已补全 1 个缺失编号") and plan.preview.contains("已重新分配 1 个重复编号"))
+	assert(plan.duplicates.size() == 1 and "乙" in plan.duplicates[0] and "第 3、7 行" in plan.duplicates[0])
+	var people:Array = plan.rosters[0].people
+	assert(people.map(func(p):return p.code) == ["0002","A","0004","0001","0003","1"])
+	assert(people[0].actor == Art.choose("0002","女") and people[2].actor == 48)
+	assert(library.prepare_import(csv, "二组.csv").rosters == plan.rosters)
+	assert(library.import_rosters(plan.rosters).count == 1)
+	var entry:Dictionary = library.list_rosters().entries[0]
+	assert(library.load_roster(entry.title,entry.version).people == people)
+	var packet := Library.encode_transfer(plan.rosters)
+	assert(library.prepare_import(packet.bytes).duplicates.size() == 1)
+	var missing := library.prepare_import("编号,姓名\n0001,甲\n0002,".to_utf8_buffer(), "错误.csv")
+	assert("第 3 行缺少姓名" in missing.issue and not missing.rosters)
+	assert("姓名" in library.prepare_import("编号\n1".to_utf8_buffer(), "错误.csv").issue)
+	var full := "姓名\n" + "甲\n".repeat(1024)
+	assert(library.prepare_import(full.to_utf8_buffer(), "全员.csv").rosters[0].people[-1].code == "1024")
+	assert("1024" in library.prepare_import((full + "乙").to_utf8_buffer(), "全员.csv").issue)
+	print("PASS names-only import, reserved IDs, automatic numbering, source rows and same-name review")
+	return true
+
+func _role_fallback(path:String) -> bool:
+	const Art = Library.Files.Portraits
+	var library := Library.new(path)
+	var header := "编号,姓名,标签,性别,角色编号,备用角色编号\n"
+	var csv := (header + "001,甲,一组,女,01,\n002,乙,,男,108,\n003,丙,,女,错误,107\n" +
+		"004,丁,,男,49,50\n005,戊,,男,01,03\n006,己,,,0,-1\n007,庚,,女,,\n008,辛,,女,05,107").to_utf8_buffer()
+	var plan := library.prepare_import(csv, "嘉宾.csv")
+	assert(not plan.issue, plan.issue)
+	assert(plan.preview.contains("已自动调整 6 人次的角色") and not library.list_rosters().entries)
+	var people:Array = plan.rosters[0].people
+	assert(people.size() == 8 and people[0] == {"code":"001","title":"甲","tags":["一组"],"sex":"女","actor":Art.choose("001","女")})
+	assert(people[1].actor == Art.choose("002","男") and people[2].actor == 106)
+	assert(people[3].actor == 48 and people[4].actor == 0 and people[5].actor == Art.choose("006",""))
+	assert(people[6].actor == Art.choose("007","女") and people[7].actor == 4 and people[7].other_actor == 106)
+	assert(library.import_rosters(plan.rosters).count == 1)
+	var entry:Dictionary = library.list_rosters().entries[0]
+	assert(library.load_roster(entry.title, entry.version).people == people)
+	var bad := library.prepare_import(csv + "\n001,".to_utf8_buffer(), "嘉宾.csv")
+	assert(bad.issue.contains("缺少姓名") and not bad.rosters)
+
+	# Simulate edits to both sheets of a workbook. Saved rosters must still reject them.
+	var sheets := [{"title":"一组","people":[people[0].duplicate()]},{"title":"二组","people":[people[1].duplicate()]}]
+	sheets[0].people[0].actor = 0
+	sheets[1].people[0].actor = 107
+	assert(Library.validate_people(sheets[0].people) and Library.encode_transfer(sheets, true).issue)
+	var excel := library.prepare_import(Library.Excel.encode(sheets).bytes, "嘉宾.xlsx")
+	assert(not excel.issue and excel.preview.contains("已自动调整 2 人次的角色"))
+	assert(excel.rosters[0].people == [people[0]] and excel.rosters[1].people == [people[1]])
+	assert(not library.prepare_import(Library.encode_transfer(plan.rosters,true).bytes).preview.contains("已自动调整"))
+	print("PASS automatic role adjustments in CSV and multi-sheet Excel, strict saved data")
+	return true
+
 func _csv_transfer(path:String) -> bool:
 	var library := Library.new(path)
 	var csv := '\ufeff姓名,编号,性别,角色编号,标签\r\n"林,夏",0007,女,05,星河组、志愿者'.to_utf8_buffer()
@@ -252,8 +318,8 @@ func _csv_transfer(path:String) -> bool:
 	for filename in names:
 		var result := Library.decode_transfer(csv, filename)
 		assert(not result.issue and result.rosters == [{"title":names[filename],"people":people}])
-	var bad := library.prepare_import(csv + "\n小何,0007".to_utf8_buffer(), "派对.csv")
-	assert(bad.issue.contains("重复") and not bad.rosters)
+	var repeated := library.prepare_import(csv + "\n小何,0007".to_utf8_buffer(), "派对.csv")
+	assert(not repeated.issue and not repeated.duplicates and repeated.rosters[0].people[1].code == "0001")
 	var plan := library.prepare_import(csv, "派对.csv")
 	assert(not plan.issue and plan.preview.contains("只保存到名单库") and not library.list_rosters().entries)
 	assert(library.import_rosters(plan.rosters).count == 1)

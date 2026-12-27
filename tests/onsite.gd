@@ -233,6 +233,33 @@ func library_controls(d:App.Desk):
 	click(find_action(d.modal,"确认导入"))
 	await process_frame
 	assert(d.library.list_rosters().entries.size()==4 and d.people==saved and d.prizes==prizes)
+	# Verify duplicate names before any import action is available, then fit
+	# all corrections, a title collision and two wrapping names in the preview.
+	var adjusted:Dictionary=original[0].duplicate()
+	adjusted.actor=107
+	var missing:Dictionary=original[1].duplicate()
+	missing.code=""
+	var sheets:=[{"title":"星光派对第一场现场工作人员及志愿者名单","people":[adjusted,original[0]]},
+		{"title":"星光派对第二场现场工作人员及志愿者名单","people":[adjusted,missing]},packet.rosters[0]]
+	var edited:=App.Desk.Library.Excel.encode(sheets)
+	assert(not edited.issue and not d.library.write_transfer(excel,edited.bytes))
+	d._files_dropped(PackedStringArray([excel]))
+	await snap("roster-duplicates")
+	var same_names:RichTextLabel=d.modal.find_children("*","RichTextLabel",true,false)[0]
+	assert(same_names.text.contains("第 2、3 行") and same_names.text.contains(original[0].title) and not same_names.text.contains("第二场"))
+	assert(not d.modal.find_children("*","Button",true,false).any(func(b):return b.text in ["确认导入","导入并选用"]))
+	click(find_action(d.modal,"取消"))
+	assert(not d.modal and d.library.list_rosters().entries.size()==4 and d.people==saved)
+	d._files_dropped(PackedStringArray([excel]))
+	click(find_action(d.modal,"确认是不同的人"))
+	await snap("roster-adjustments")
+	var details:=d.modal.find_children("*","Label",true,false).filter(func(l):return l.text.contains("已自动调整 2 人次的角色"))
+	assert(details.size()==1 and details[0].text.contains("同名名单"))
+	assert("已补全 1 个缺失编号" in details[0].text and "已重新分配 1 个重复编号" in details[0].text)
+	assert(details[0].get_visible_line_count()==details[0].get_line_count())
+	click(find_action(d.modal,"取消"))
+	assert(d.library.list_rosters().entries.size()==4 and d.people==saved)
+	click(find_action(d.content,"名单库"))
 	assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(excel))==OK)
 	await snap("roster-transferred")
 	click(find_action(d.modal,"关闭"))

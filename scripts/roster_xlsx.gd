@@ -205,20 +205,21 @@ static func decode(data:PackedByteArray) -> Dictionary:
 static func _read(book:Files.Workbook) -> Dictionary:
 	var rosters := []
 	var total := 0
+	var report := Files.ImportReport.new()
 	var titles := _original_titles(book.archive)
 	for sheet in book.sheets:
 		var roster := Files.Roster.new(Files.LIBRARY)
+		roster.report = report
 		book.read_sheet(sheet, roster)
-		if not roster.issue and not roster.people:
-			roster.issue = "请在表头下方填写至少一位参与人"
-		if roster.issue:
-			return {"issue":"「%s」%s" % [sheet.title, roster.issue], "rosters":[]}
-		total += roster.people.size()
+		var result := roster.result()
+		if result.issue:
+			return {"issue":"「%s」%s" % [sheet.title, result.issue], "rosters":[]}
+		total += result.people.size()
 		if total > MAX_PEOPLE:
 			return {"issue":SIZE_ERROR, "rosters":[]}
 		var title:String = titles.get(sheet.title, sheet.title)
-		rosters.append({"title":title.strip_edges(), "people":roster.people})
-	return {"issue":"", "rosters":rosters}
+		rosters.append({"title":title.strip_edges(), "people":result.people})
+	return {"issue":"", "rosters":rosters, "report":report}
 
 # Keeping the occasional original name in a standard custom property avoids
 # extra cells or tabs. A renamed tab no longer matches and uses its new name.

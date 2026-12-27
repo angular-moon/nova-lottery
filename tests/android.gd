@@ -395,6 +395,27 @@ func check_csv_import() -> Dictionary:
 		if not button.disabled:
 			actions.append(button.text)
 	assert("下载模板" in actions and "导入名单" in actions and "扫码接收" in actions)
+	var names:="姓名\n小林\n小林\n小苏\n小苏".to_utf8_buffer()
+	app.preview_rosters(names,"同名测试.csv")
+	assert(app.sheet_title.text=="核对同名人员" and app.submit.text=="确认是不同的人")
+	var warning:Label=app.fields.find_children("*","Label",true,false)[0]
+	assert("增加中奖机会" in warning.text and "同名测试" in warning.text)
+	assert("小林" in warning.text and "第 2、3 行" in warning.text and "小苏" in warning.text and "第 4、5 行" in warning.text)
+	for button in app.fields.find_children("*","Button",true,false):
+		assert(button.text!="导入并选用")
+	tap(app.sheet,"取消")
+	assert(not app.sheet and not app.people and app.library.list_rosters().entries.is_empty())
+	tap(app.body,"名单库")
+	app.preview_rosters(names,"同名测试.csv")
+	app.submit.pressed.emit()
+	assert(app.submit.text=="确认导入" and not app.people and app.library.list_rosters().entries.is_empty())
+	assert("已补全 4 个缺失编号。" in app.fields.find_children("*","Label",true,false)[0].text)
+	tap(app.fields,"导入并选用")
+	assert(app.people.size()==4 and app.people[0].title==app.people[1].title and app.people[0].code!=app.people[1].code)
+	app.new_draft()
+	tap(app.body,"名单库")
+	tap(app.fields,"删除")
+	app.submit.pressed.emit()
 	# Simulate the system picker returning a numeric document ID, with no suffix.
 	var paths:=PackedStringArray([root_path.path_join("166")])
 	var empty:=PackedByteArray()
@@ -420,10 +441,10 @@ func check_csv_import() -> Dictionary:
 	tap(app.fields,"导入并选用")
 	assert(not app.sheet and app.people==roster.people and app.prizes==Session.defaults(4))
 	tap(app.body,"名单库")
-	assert(not app.docs.write_document(paths[0],"编号,姓名\n0007,新朋友".to_utf8_buffer()))
+	assert(not app.docs.write_document(paths[0],"编号,姓名,性别,角色编号\n0007,新朋友,女,01".to_utf8_buffer()))
 	app._selected(true,paths,0,"library_import",-1,empty)
 	preview=app.fields.find_children("*","Label",true,false)[0]
-	assert("同名" in preview.text)
+	assert("同名" in preview.text and "已自动调整 1 人次的角色" in preview.text)
 	for button in app.fields.find_children("*","Button",true,false):
 		assert(button.text!="导入并选用")
 	app.submit.pressed.emit()
@@ -454,10 +475,14 @@ func check_roster_transfer():
 	assert(app.submit.text=="确认导入" and app.library.list_rosters().entries.size()==2)
 	app.back()
 	tap(app.body,"名单库")
-	# Reject duplicate IDs and oversized provider documents before any import.
-	assert(not app.docs.write_document(path,"编号,姓名\n001,小甲\n001,小乙".to_utf8_buffer()))
+	# A provider document can have missing or repeated IDs. Preview never writes.
+	assert(not app.docs.write_document(path,"编号,姓名\n001,小甲\n001,小乙\n,小丙".to_utf8_buffer()))
 	app._selected(true,paths,0,"library_import",-1,empty)
-	assert(not app.submit)
+	assert(app.submit.text=="确认导入")
+	var adjustments:Label=app.fields.find_children("*","Label",true,false)[0]
+	assert("已重新分配 1 个重复编号。" in adjustments.text and "已补全 1 个缺失编号。" in adjustments.text)
+	app.back()
+	tap(app.body,"名单库")
 	var file:=FileAccess.open(path,FileAccess.WRITE)
 	assert(file.resize(app.library.TRANSFER_LIMIT+1)==OK)
 	file.close()

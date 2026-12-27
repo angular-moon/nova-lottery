@@ -29,6 +29,8 @@ static func read_roster(path:String, role_theme:=Portraits.NOVA) -> Dictionary:
 
 static func read_csv_bytes(data:PackedByteArray, role_theme:=Portraits.NOVA) -> Dictionary:
 	var roster := Roster.new(role_theme)
+	if role_theme == LIBRARY:
+		roster.report = ImportReport.new()
 	if data.is_empty():
 		roster.issue = "名单文件为空"
 	elif data.size() > MAX_BYTES:
@@ -169,8 +171,18 @@ static func _save(path:String, rows:Array, code_index:int) -> String:
 		return "保存失败，请确认磁盘空间充足，并关闭正在打开该文件的应用"
 	return ""
 
+# Only human-edited spreadsheets opt into corrections. This metadata is
+# shared across sheets during preview and is never saved with participants.
+class ImportReport:
+	var missing_codes := 0
+	var duplicate_codes := 0
+	var adjusted_roles := 0
+	var source_rows := []
+
 class Roster:
 	var role_theme:String
+	var report:ImportReport
+	var _rows := PackedInt32Array()
 	var columns := {}
 	var people := []
 	var issue := ""
@@ -190,9 +202,21 @@ class Roster:
 
 	func result() -> Dictionary:
 		if not issue and people.is_empty():
-			issue = "请在首行写编号和姓名，在下方填写 1 至 1024 人"
+			issue = "请在首行写姓名，在下方填写 1 至 1024 人" if report else "请在首行写编号和姓名，在下方填写 1 至 1024 人"
 		# Never return the valid prefix of an invalid roster.
-		return {"people":[] if issue else people, "issue":issue}
+		if issue:
+			return {"people":[], "issue":issue}
+		if report:
+			# Reserve even the last row's explicit code before filling any gaps.
+			for person in people:
+				if not person.code:
+					person.code = next_code()
+					used[person.code] = 0
+					if not person.has("actor"):
+						person.actor = Portraits.choose(person.code, person.sex, role_theme)
+			report.source_rows.append(_rows)
+			return {"people":people, "issue":"", "report":report}
+		return {"people":people, "issue":""}
 
 	func read_csv(bytes:PackedByteArray):
 		if bytes.slice(0, 3) == PackedByteArray([239, 187, 191]):
@@ -258,21 +282,28 @@ class Roster:
 			cells.append("")
 		return cells
 
+	# strip_edges() leaves non-breaking and full-width spaces intact.
+	static func trim_cell(text:String) -> String:
+		const SPACES := " \t\u00a0\u3000"
+		return text.strip_edges().lstrip(SPACES).rstrip(SPACES)
+
 	func add_row(row:Dictionary, index:int):
 		if row.is_empty():
 			return
 		if columns.is_empty():
 			for i in row:
-				var name:String = row[i].strip_edges()
+				var name:String = trim_cell(row[i]) if report else row[i].strip_edges()
 				if name in COLUMNS or name == OTHER_ROLE:
 					if columns.has(name):
 						issue = "第 %d 行表头重复，发现多个「%s」列" % [index, name]
 						return
 					columns[name] = i
-			if not columns.has("编号") or not columns.has("姓名"):
+			if not columns.has("姓名"):
+				issue = "第 %d 行缺少「姓名」列，请在表头填写「姓名」" % index
+			elif not report and not columns.has("编号"):
 				issue = "第 %d 行缺少编号或姓名列，请使用名单模板" % index
 			return
-		if used.size() >= MAX_PEOPLE:
+		if people.size() >= MAX_PEOPLE or used.size() >= MAX_PEOPLE:
 			issue = "第 %d 行超出上限，名单最多支持 1024 人" % index
 			return
 		var fields := {}
@@ -281,50 +312,82 @@ class Roster:
 			if value.contains("\r") or value.contains("\n") or value.strip_escapes().strip_edges() != value.strip_edges():
 				issue = "第 %d 行「%s」含有换行或控制字符" % [index, name]
 				return
-			fields[name] = value.strip_edges()
+			fields[name] = trim_cell(value) if report else value.strip_edges()
 		var code:String = fields["编号"]
 		var title:String = fields["姓名"]
 		var tag_text:String = fields["标签"]
 		var sex:String = fields["性别"]
-		var selected:String = fields["角色编号"]
-		if not code or not title:
-			issue = "第 %d 行缺少姓名或编号" % index
+		if not title:
+			issue = "第 %d 行缺少姓名" % index
 			return
 		if code.length() > 64 or title.length() > 64 or tag_text.length() > Tags.MAX_LENGTH:
 			issue = "第 %d 行内容过长，编号和姓名各限 64 字，标签限 128 字" % index
 			return
-		if used.has(code):
+		if report:
+			if not code:
+				report.missing_codes += 1
+			elif used.has(code):
+				report.duplicate_codes += 1
+				code = ""
+			_rows.append(index)
+		elif not code:
+			issue = "第 %d 行缺少编号" % index
+			return
+		elif used.has(code):
 			issue = "第 %d 行编号与第 %d 行重复" % [index, used[code]] if used[code] else "第 %d 行编号与现有名单重复" % index
 			return
 		if sex not in ["男", "女", ""]:
 			issue = "第 %d 行性别请填写男、女或留空" % index
 			return
-		var actor := Portraits.choose(code, sex, role_theme)
-		var limit := Portraits.TOTAL + Portraits.NAMES.size()
-		if selected:
-			var last := limit if role_theme in [Portraits.FANREN, LIBRARY] else Portraits.TOTAL
-			if not selected.is_valid_int() or selected.length() > 8 or selected.to_int() < 1 or selected.to_int() > last:
-				issue = "第 %d 行角色编号应为 1 至 %d" % [index, last]
-				return
-			actor = selected.to_int() - 1
-			if sex and Portraits.gender(actor) != sex:
-				issue = "第 %d 行角色与性别不匹配" % index
-				return
-		var person := {"code":code, "title":title, "tags":Tags.parse(tag_text), "sex":sex, "actor":actor}
+		var person := {"code":code, "title":title, "tags":Tags.parse(tag_text), "sex":sex}
 		var backup:String = row.get(columns.get(OTHER_ROLE, -1), "").strip_edges()
-		if backup:
-			if not selected or not backup.is_valid_int() or backup.length() > 8 or backup.to_int() < 1 or backup.to_int() > limit:
-				issue = "第 %d 行备用角色编号有误" % index
-				return
-			var other := backup.to_int() - 1
-			if (other < Portraits.TOTAL) == (actor < Portraits.TOTAL) or (sex and Portraits.gender(other) != sex):
-				issue = "第 %d 行备用角色与名单不匹配" % index
-				return
-			person.other_actor = other
-		if role_theme == Portraits.FANREN and actor < Portraits.TOTAL:
+		_assign_roles(person, fields["角色编号"], backup, index)
+		if issue:
+			return
+		if role_theme == Portraits.FANREN and person.actor < Portraits.TOTAL:
 			person = Portraits.for_theme([person], role_theme)[0]
-		used[code] = index
+		if code:
+			used[code] = index
 		people.append(person)
+
+	func _role_index(text:String, last:int) -> int:
+		if text.length() > 8 or not text.is_valid_int():
+			return -1
+		var number := text.to_int()
+		return number - 1 if number >= 1 and number <= last else -1
+
+	func _assign_roles(person:Dictionary, selected:String, backup:String, index:int):
+		var limit := Portraits.TOTAL + Portraits.NAMES.size()
+		var last := limit if role_theme in [Portraits.FANREN, LIBRARY] else Portraits.TOTAL
+		var actor := _role_index(selected, last)
+		var other := _role_index(backup, limit)
+		var role_issue := ""
+		if selected and actor < 0:
+			role_issue = "第 %d 行角色编号应为 1 至 %d" % [index, last]
+		elif actor >= 0 and person.sex and Portraits.gender(actor) != person.sex:
+			role_issue = "第 %d 行角色与性别不匹配" % index
+			actor = -1
+		if other >= 0:
+			var same_theme := actor >= 0 and (other < Portraits.TOTAL) == (actor < Portraits.TOTAL)
+			if same_theme or (person.sex and Portraits.gender(other) != person.sex):
+				role_issue = "第 %d 行备用角色与名单不匹配" % index
+				other = -1
+		if backup and not role_issue and (other < 0 or not selected):
+			role_issue = "第 %d 行备用角色编号有误" % index
+		if role_issue:
+			if not report:
+				issue = role_issue
+				return
+			report.adjusted_roles += 1
+		if actor >= 0:
+			person.actor = actor
+			if other >= 0:
+				person.other_actor = other
+		elif other >= 0:
+			person.actor = other
+		elif person.code:
+			# A generated code is not known until the whole sheet has been read.
+			person.actor = Portraits.choose(person.code, person.sex, role_theme)
 
 # Draft import reads the first tab. Library transfers use the same workbook,
 # shared strings and number formats, with an independent Roster for each tab.

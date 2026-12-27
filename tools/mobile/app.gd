@@ -107,7 +107,8 @@ func _preview_rosters(data:PackedByteArray,msg:Dictionary) -> Dictionary:
 			return record
 		titles.append(item.title)
 		records.append(record)
-	return {"titles":titles,"records":records}
+	return {"titles":titles,"records":records,"notices":RosterLibrary.import_notices(transfer),
+		"duplicates":RosterLibrary.duplicate_names(transfer)}
 
 func _file(msg:Dictionary,args:Array) -> Dictionary:
 	var path_:="/tmp/picked."+String(msg.ext).to_lower()

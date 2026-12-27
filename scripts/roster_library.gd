@@ -78,7 +78,7 @@ func list_rosters() -> Dictionary:
 				continue
 			var result := _read_roster(name.trim_suffix(".nova"))
 			if result.issue:
-				issue = "部分名单无法读取，请检查存档"
+				issue = "部分已保存的名单无法读取，请检查本地存档"
 			else:
 				entries.append(result.entry)
 		entries.sort_custom(func(a,b): return a.stamp > b.stamp)
@@ -204,7 +204,7 @@ static func decode_transfer(data: PackedByteArray, filename: String = "") -> Dic
 		var book := Excel.decode(data)
 		if not book.issue:
 			book.issue = _transfer_issue(book.rosters)
-		return {"issue":book.issue, "rosters":[] if book.issue else book.rosters}
+		return {"issue":book.issue, "rosters":[]} if book.issue else book
 	# Only a file selection opts into CSV. Scanned data has no filename.
 	if filename and filename.get_extension().to_lower() not in ["json", "xlsx"]:
 		var start := 3 if data.slice(0, 3) == PackedByteArray([239, 187, 191]) else 0
@@ -214,7 +214,7 @@ static func decode_transfer(data: PackedByteArray, filename: String = "") -> Dic
 			var csv := Files.read_csv_bytes(data, Files.LIBRARY)
 			if csv.issue:
 				return {"issue":csv.issue, "rosters":[]}
-			return {"issue":"", "rosters":[{"title":_csv_title(filename), "people":csv.people}]}
+			return {"issue":"", "rosters":[{"title":_csv_title(filename), "people":csv.people}], "report":csv.report}
 	return decode_json_transfer(data)
 
 static func decode_json_transfer(data: PackedByteArray) -> Dictionary:
@@ -303,6 +303,37 @@ func write_transfer(path: String, data: PackedByteArray) -> String:
 		return "导出失败，请检查磁盘空间、文件占用和写入权限"
 	return ""
 
+static func import_notices(transfer: Dictionary) -> PackedStringArray:
+	var notices := PackedStringArray()
+	var report: Files.ImportReport = transfer.get("report")
+	if not report:
+		return notices
+	if report.missing_codes:
+		notices.append("已补全 %d 个缺失编号。" % report.missing_codes)
+	if report.duplicate_codes:
+		notices.append("已重新分配 %d 个重复编号。" % report.duplicate_codes)
+	if report.adjusted_roles:
+		notices.append("已自动调整 %d 人次的角色（编号无效或不匹配）。" % report.adjusted_roles)
+	return notices
+
+# Match within each original list, before resolving library title collisions.
+# Spreadsheet row numbers include headers and gaps. JSON uses list positions.
+static func duplicate_names(transfer: Dictionary) -> PackedStringArray:
+	var duplicates := PackedStringArray()
+	var report: Files.ImportReport = transfer.get("report")
+	for i in transfer.rosters.size():
+		var item: Dictionary = transfer.rosters[i]
+		var positions := {}
+		for j in item.people.size():
+			var name := Files.Roster.trim_cell(item.people[j].title)
+			if not positions.has(name):
+				positions[name] = []
+			positions[name].append(str(report.source_rows[i][j] if report else j + 1))
+		for name in positions:
+			if positions[name].size() > 1:
+				duplicates.append("「%s」%s　　第 %s %s" % [item.title, name, "、".join(positions[name]), "行" if report else "位"])
+	return duplicates
+
 func prepare_import(data: PackedByteArray, filename: String = "") -> Dictionary:
 	var result := decode_transfer(data, filename)
 	if result.issue:
@@ -310,6 +341,7 @@ func prepare_import(data: PackedByteArray, filename: String = "") -> Dictionary:
 	if not _available():
 		return {"issue":UNAVAILABLE}
 	var rosters: Array = result.rosters
+	var duplicates := duplicate_names(result)
 	var existing: Array = list_rosters().entries.map(func(item): return item.title)
 	var titles := import_titles(rosters, existing)
 	var examples := PackedStringArray()
@@ -325,10 +357,12 @@ func prepare_import(data: PackedByteArray, filename: String = "") -> Dictionary:
 			examples.append("「%s」" % (title if title.length() <= 18 else title.left(12) + "…" + title.right(5)))
 	var preview := "将新增 %d 份名单，共 %d 人次。\n%s%s" % [
 		rosters.size(), total, "、".join(examples), " 等" if rosters.size() > 2 else ""]
+	for notice in import_notices(result):
+		preview += "\n" + notice
 	if renamed:
 		preview += "\n%d 份同名名单将自动另存，原名单保留。" % renamed
 	preview += "\n点「确认导入」只保存到名单库。"
-	return {"issue":"", "rosters":rosters, "preview":preview}
+	return {"issue":"", "rosters":rosters, "preview":preview, "duplicates":duplicates}
 
 func import_rosters(rosters: Array) -> Dictionary:
 	var issue := _transfer_issue(rosters)
