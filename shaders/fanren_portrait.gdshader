@@ -3,7 +3,8 @@ render_mode unshaded, depth_draw_never, fog_disabled, cull_back;
 #include "res://shaders/foil.gdshaderinc"
 uniform sampler2D heroes : source_color,filter_linear_mipmap,repeat_disable;
 uniform vec4 cell_rect;
-uniform int character;
+// Public roster number, independent of page and prize.
+uniform int role_number;
 
 // The model sheets have a white matte. Remove it in display space at the
 // silhouette only. Keep the face, silver hair and light embroidery opaque.
@@ -16,25 +17,30 @@ vec4 portrait(vec2 uv, vec2 src){
     white*=1.-smoothstep(.04,.14,chroma);
     // Only the contour faces the white paper. Preserve highlights inside it.
     vec2 center=vec2(.51,.41);
-    if(character==1) center=vec2(.566,.45);
-    if(character==3){
+    if(role_number==50) center=vec2(.566,.45);
+    if(role_number==52){
         center=vec2(.5,.47);
         white=smoothstep(.82,.973,gray);
     }
-    vec2 radius=character==3?vec2(.276,.32):vec2(.18,.212);
+    vec2 radius=role_number==52?vec2(.276,.32):vec2(.18,.212);
     float edge=smoothstep(.98,1.12,length((src-center)/radius));
     // The shoulders widen below the face. Yinyue's white parting starts
     // below the gap between her ears and would otherwise key out as paper.
     float width=.18+.275*smoothstep(.56,.85,src.y);
-    if(character==1) width=.17+.24*smoothstep(.675,.88,src.y);
-    if(character==2) width=.18+.25*smoothstep(.60,.75,src.y);
+    if(role_number==50) width=.17+.24*smoothstep(.675,.88,src.y);
+    if(role_number==51) width=.18+.25*smoothstep(.60,.75,src.y);
     float solid=smoothstep(.38,.52,src.y)*(1.-smoothstep(width,width+.03,abs(src.x-.5)));
-    if(character==3){
+    if(role_number==52){
         float crown=.078+.19*abs(src.x-.49);
         solid=smoothstep(crown,crown+.014,src.y)*(1.-smoothstep(.3,.34,abs(src.x-.5)));
     }
-    float paper=character==3?0.:smoothstep(.91,.971,gray);
+    float paper=role_number==52?0.:smoothstep(.91,.971,gray);
     white*=max(edge*(1.-solid),paper);
+    if(role_number==88){
+        // Fine red strands have white coverage even at high chroma.
+        float hair=smoothstep(.17,.28,abs(src.x-.5))*(1.-smoothstep(.46,.62,src.y));
+        white=max(white,hair*smoothstep(.16,.96,gray));
+    }
     float alpha=1.-white;
     vec3 clean=max(vec3(0.),rgb-white)/max(.001,alpha);
     return vec4((OUTPUT_IS_SRGB?clean:clean*clean)*alpha,alpha);
@@ -42,8 +48,20 @@ vec4 portrait(vec2 uv, vec2 src){
 void fragment(){
     vec2 p=(UV-.5)*CARD_AREA;
     vec2 q=p-tilt*vec2(.018,.012);
-    float height=character==0?.79:.835;
+    float height=role_number==49?.79:.835;
+    if(role_number==74 || role_number==78) height=.74;
     vec2 src=(q+vec2(0.,height))/vec2(1.034,1.2925)+vec2(.5,0.);
+    // Yinyue's ear tips sit in the outer corners of the bust. Scale those
+    // corners around the roots, keeping the fringe, eyes and cheek line fixed.
+    if(role_number==52 || role_number==91){
+        bool silver=role_number==52;
+        float lateral=abs(src.x-.5);
+        float root=silver?.233:.171;
+        float ear=smoothstep(silver?.115:.073,silver?.31:.229,lateral);
+        ear*=1.-smoothstep(.035,silver?.29:.193,src.y);
+        vec2 base_uv=vec2(.5+sign(src.x-.5)*(silver?.229:.146),root);
+        src+=(src-base_uv)*ear*(silver?.35:.26);
+    }
     vec2 uv=cell_rect.xy+clamp(src,.001,.999)*cell_rect.zw;
     vec2 dx=dFdx(uv)*.23;
     vec2 dy=dFdy(uv)*.23;

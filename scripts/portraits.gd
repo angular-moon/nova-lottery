@@ -7,13 +7,8 @@ const TOTAL := 48
 const NOVA := "nova"
 const FANREN := "fanren"
 const THEME_NAMES := {NOVA:"NOVA 原版", FANREN:"凡人修仙传"}
-const NAMES := ["韩立","南宫婉","紫灵","银月"]
-const FILE_NAMES := ["hanli","nangongwan","ziling","yinyue"]
-const SOURCE := Vector2(1672,941)
-# Sample the original bust and a separate square face from each model sheet.
-# In particular, Yinyue's eye reference is above her ears, not part of the bust.
-const BUSTS := [Rect2(24,0,502,627.5),Rect2(60,0,506,632.5),Rect2(27,0,498,622.5),Rect2(16,255,424,530)]
-const FACES := [Rect2(163,104,222,222),Rect2(178,133,302,302),Rect2(199,156,184,184),Rect2(103,369,263,263)]
+const Cast=preload("res://scripts/fanren.gd")
+static var NAMES:=Cast.names()
 var fanren := false
 var calligraphy:SystemFont
 var first:int:
@@ -29,10 +24,7 @@ func _init(role_theme:=NOVA):
 		calligraphy.font_weight=700
 
 func texture(actor:int) -> Texture2D:
-	return sheets[actor-TOTAL if fanren else actor/4]
-
-static func _normalized(rect:Rect2) -> Rect2:
-	return Rect2(rect.position/SOURCE, rect.size/SOURCE)
+	return sheets[Cast.sheet(actor-TOTAL) if fanren else actor/4]
 
 static func matches(actor:int,role_theme:String) -> bool:
 	if role_theme==FANREN:
@@ -73,7 +65,7 @@ var _loading:=""
 
 static func portrait_path(actor:int) -> String:
 	if actor>=TOTAL:
-		return "res://art/fanren_%s.png"%FILE_NAMES[actor-TOTAL]
+		return Cast.path(actor-TOTAL)
 	return _path(actor/4)
 
 static func _path(i:int) -> String:
@@ -104,8 +96,9 @@ func finish_request():
 func load_art():
 	finish_request()
 	if fanren:
-		for i in range(sheets.size(),FILE_NAMES.size()):
-			sheets.append(load(portrait_path(TOTAL+i)))
+		for i in NAMES.size():
+			if Cast.sheet(i)==sheets.size():
+				sheets.append(load(portrait_path(TOTAL+i)))
 		return
 	for i in range(sheets.size(),TOTAL/4):
 		var path:=_path(i)
@@ -118,7 +111,7 @@ func load_art():
 
 static func bounds(actor:int) -> Rect2:
 	if actor>=TOTAL:
-		return _normalized(BUSTS[actor-TOTAL])
+		return Cast.region(actor-TOTAL,false)
 	var split:float = DIVIDERS.get(actor/4,.5)
 	var x0 := 0. if actor%2==0 else split
 	var x1 := split if actor%2==0 else 1.
@@ -126,7 +119,7 @@ static func bounds(actor:int) -> Rect2:
 
 static func face(actor:int) -> Rect2:
 	if actor>=TOTAL:
-		return _normalized(FACES[actor-TOTAL])
+		return Cast.region(actor-TOTAL,true)
 	var rect := bounds(actor)
 	var centre := Vector2(.5,.335)
 	if actor/4<CENTRES.size():
@@ -137,7 +130,7 @@ static func face(actor:int) -> Rect2:
 
 static func gender(actor:int) -> String:
 	if actor>=TOTAL:
-		return "男" if actor==TOTAL else "女"
+		return Cast.ROLES[actor-TOTAL][1]
 	var masculine := (actor%2==0) == ((actor/4)%3==0)
 	return "男" if masculine else "女"
 

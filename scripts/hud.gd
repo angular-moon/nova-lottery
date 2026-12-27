@@ -5,6 +5,8 @@ const GALLERY := Rect2(1442,46,174,60)
 const RETURN := Rect2(1676,46,184,60)
 const SHUFFLE := Rect2(1458,46,196,60)
 const COMPARE := Rect2(1252,46,184,60)
+const FANREN_PREV := Vector2(680,157)
+const FANREN_NEXT := Vector2(1240,157)
 const GOLD := Color("ffdd9d")
 const PEARL := Color("fff3ce")
 const WHITE := Color("e6eeff")
@@ -76,9 +78,14 @@ func hit(m:Vector2=get_local_mouse_position()) -> String:
 			if stage.collection.hovered(m)>=0:
 				return "choose"
 			return ""
-		if (not stage.library.fanren or stage.collection.comparison>=0) and right(SHUFFLE).has_point(m):
+		if stage.library.fanren:
+			if m.distance_to(FANREN_PREV)<34.:
+				return "style_back"
+			if m.distance_to(FANREN_NEXT)<34.:
+				return "style"
+		if right(SHUFFLE).has_point(m):
 			return "style"
-		if right(compare_rect()).has_point(m):
+		if right(COMPARE).has_point(m):
 			return "compare"
 		if right(RETURN).has_point(m):
 			return "gallery"
@@ -316,11 +323,6 @@ func footer():
 	icon("history",rect.position+Vector2(51,37),tint,35.)
 	label("中奖名单",rect.position.x+142,987,24,tint,small,2.)
 
-func compare_rect() -> Rect2:
-	if stage.library.fanren and stage.collection.comparison<0:
-		return SHUFFLE
-	return COMPARE
-
 func gallery_button():
 	var open:bool = stage.collection.gallery
 	var selected := hover=="gallery" or hover=="close"
@@ -328,9 +330,8 @@ func gallery_button():
 	tool_button(RETURN if open else GALLERY,"back" if open else "gallery",title,selected)
 	if open and not stage.collection.history:
 		var comparing:bool=stage.collection.comparison>=0
-		tool_button(compare_rect(),"gallery" if comparing else "compare","返回图鉴" if comparing else "对比四档",hover=="compare" or comparing)
-		if comparing or not stage.library.fanren:
-			tool_button(SHUFFLE,"cycle","下一位" if comparing else "下一组",hover=="style")
+		tool_button(COMPARE,"gallery" if comparing else "compare","返回图鉴" if comparing else "对比四档",hover=="compare" or comparing)
+		tool_button(SHUFFLE,"cycle","下一位" if comparing else "下一组",hover=="style")
 
 func tool_button(base:Rect2,key:String,title:String,active:bool):
 	var rect:=right(base)
@@ -402,11 +403,13 @@ func collection_page():
 
 func fanren_page(comparing:bool):
 	var gallery=stage.collection
-	var title:="凡人修仙传  ·  人界篇"
+	var title:="凡人修仙传  ·  人界篇    %02d / %02d"%[gallery.sheet+1,gallery.sheet_count()]
 	if comparing:
-		title="凡人修仙传  ·  "+stage.library.NAMES[gallery.comparison-stage.library.first]
-	label(title,960,157,27,GOLD,stage.library.calligraphy,3.)
-	for i in 4:
+		title="编号 %d  ·  %s"%[gallery.comparison+1,stage.library.NAMES[gallery.comparison-stage.library.first]]
+	arrow(FANREN_PREV,-1,hover=="style_back")
+	arrow(FANREN_NEXT,1,hover=="style")
+	label(title,960,157,Brand.fit(stage.library.calligraphy,title,27,416),GOLD,stage.library.calligraphy,2.)
+	for i in gallery.count():
 		var x:float=gallery.slot(i).x
 		var index:int=pool.prize_for_style(i)
 		var prize:String=pool.PRIZES[index] if index>=0 else "特效预览"
@@ -417,13 +420,16 @@ func fanren_page(comparing:bool):
 		if comparing:
 			var duration:float=Grades.INTRO[i]+Grades.REVEAL[i]
 			label("%s  ·  %.1f 秒"%[Grades.effect_name(i,true),duration],x,928,23,WHITE,small,2.)
+		else:
+			var actor:int=gallery.cards[i].actor
+			label("编号 %d  ·  %s"%[actor+1,stage.library.gender(actor)],x,928,22,SUB,small,2.)
 		if i==pool.tier:
 			var w:float=font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x*.5+26.
 			twinkle(Vector2(x-w,878),9,tint)
 			twinkle(Vector2(x+w,878),9,tint)
-	var instructions:="右键对比该角色的四档闪卡   ·   左键选择奖项"
+	var instructions:="滚轮或 Tab 翻页   ·   右键对比四档   ·   左键选择奖项"
 	if comparing:
-		instructions="滚轮切换角色   ·   右键返回图鉴   ·   左键选择奖项"
+		instructions="滚轮或 Tab 切换角色   ·   右键返回图鉴   ·   左键选择奖项"
 	label(instructions,960,1002,24,WHITE,small,2.)
 
 func win_header(t:float):

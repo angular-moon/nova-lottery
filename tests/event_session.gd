@@ -482,6 +482,18 @@ func _role_themes() -> bool:
 	assert(replay.acknowledge()=="")
 	assert(replay.cancel_award(0,"补抽测试")=="")
 	assert(replay.data.role_theme==Portraits.FANREN and replay.pool.records.size()==3)
+	# The last roster ID must survive locking and restart without being reassigned.
+	var last:=_people(1)
+	last[0].actor=106
+	last[0].sex=Portraits.gender(106)
+	var solo:=Session.new(disk)
+	assert(solo.create("末页",last,Session.defaults(1),false,Session.Brand.defaults(),Motion.ORBIT,Portraits.FANREN)=="")
+	assert(solo.draw()=="" and solo.current[0].actor==106)
+	var resumed:=Session.new(disk)
+	assert(resumed.restore(solo.data.key)=="" and resumed.data.pending)
+	assert(resumed.current==solo.current and resumed.pool.people[0].actor==106)
+	last[0].actor=107
+	assert(Session.config_error("越界",last,Session.defaults(1),Motion.ORBIT,true,Portraits.FANREN))
 	var broken:=replay.data.duplicate(true)
 	broken.people[0].other_actor=Portraits.TOTAL
 	assert(disk.save(broken)=="" and replay.restore(broken.key))

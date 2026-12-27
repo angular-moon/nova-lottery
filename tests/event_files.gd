@@ -38,12 +38,37 @@ func check_cast() -> bool:
 	file.get_csv_line()
 	for i in 4:
 		assert(file.get_csv_line()[8]==str(49+i))
-	for row in ["1,甲,,53","2,乙,男,50","3,丙,女,49"]:
+	file.close()
+	# Import every explicit Fanren ID, including all three slots on the last page.
+	var csv_text:="工号,姓名,性别,角色编号\n"
+	for id in range(49,108):
+		var sex:=Art.gender(id-1)
+		assert(sex in ["男","女"])
+		csv_text+="EMP%d,测试%d,%s,%d\n"%[id,id,sex,id]
+	assert(write_csv(csv_text).issue)
+	var cast:=Files.read_roster(csv,Art.FANREN)
+	assert(cast.issue=="" and cast.people.size()==59)
+	var back:=Art.for_theme(Art.for_theme(cast.people,Art.NOVA),Art.FANREN)
+	rows.clear()
+	for i in cast.people.size():
+		assert(cast.people[i].actor==48+i and back[i].actor==48+i)
+		rows.append({"id":i,"rank":0,"round":i+1,"at":"12:00"})
+	assert(Files.write_results(results,{"title":"人界","people":cast.people,"prizes":[{"name":"金奖","gift":""}],"records":rows})=="")
+	file=FileAccess.open(results,FileAccess.READ)
+	file.get_csv_line()
+	for id in range(49,108):
+		assert(file.get_csv_line()[8]==str(id))
+	file.close()
+	for row in ["1,甲,,108","2,乙,男,50","3,丙,女,49","4,丁,,0"]:
 		write_csv("工号,姓名,性别,角色编号\n"+row)
 		assert(Files.read_roster(csv,Art.FANREN).issue)
 	assert(Files.write_template(csv)=="")
 	var converted:=Files.read_roster(csv,Art.FANREN)
-	assert(converted.issue=="" and converted.people[0].actor==Art.TOTAL)
+	assert(converted.issue=="" and converted.people.size()==4)
+	for person in converted.people:
+		assert(Art.matches(person.actor,Art.FANREN))
+		if person.sex:
+			assert(Art.gender(person.actor)==person.sex)
 	var original:=Art.for_theme(converted.people,Art.NOVA)
 	assert(original[0].actor==0 and original[1].actor==4)
 	return true

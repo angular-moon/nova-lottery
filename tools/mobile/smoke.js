@@ -172,7 +172,10 @@ async function main() {
     await snap('summary');
     const confirmed=await csv(false);
     assert.equal(locked,confirmed);
-    if (fanren) for (const row of locked.trimEnd().split('\n').slice(1)) assert.match(row.split(',')[8], /^(49|5[012])$/);
+    if (fanren) for (const row of locked.trimEnd().split('\n').slice(1)) {
+      const actor = Number(row.split(',')[8]);
+      assert.ok(Number.isInteger(actor) && actor >= 49 && actor <= 107);
+    }
     for (const name of winners) assert.ok(locked.includes(name) && confirmed.includes(name));
     await btn('void').first().tap();
     await page.locator('[name=reason]').fill('未到场');

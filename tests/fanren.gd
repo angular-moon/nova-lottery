@@ -57,7 +57,9 @@ func draw(tag:String):
 	for i in stage.session.current.size():
 		var record:Dictionary=stage.session.current[i]
 		var card=stage.collection.active_cards[i]
-		assert(card.actor==record.actor and card.title==stage.pool.people[record.id].title)
+		var person:Dictionary=stage.pool.people[record.id]
+		assert(card.actor==record.actor and card.title==person.title)
+		assert(card.subtitle==person.team+"   ·   N° "+person.code)
 		var crop:Rect2=Art.face(card.actor)
 		var mat:ShaderMaterial=stage.galaxy.selected_cards[i].material_override
 		assert(mat.get_shader_parameter("face_tex")==stage.library.texture(card.actor))
@@ -80,6 +82,63 @@ func draw(tag:String):
 		root.size=Vector2i(1440,810)
 		await settle()
 
+func check_gallery(stage:Stage):
+	var gallery:=stage.collection
+	assert(gallery.sheet_count()==15)
+	assert(stage.hud.hit(stage.hud.SHUFFLE.get_center())=="style")
+	assert(stage.hud.hit(stage.hud.COMPARE.get_center())=="compare")
+	assert(stage.hud.hit(stage.hud.FANREN_PREV)=="style_back")
+	assert(stage.hud.hit(stage.hud.FANREN_NEXT)=="style")
+	for page in gallery.sheet_count():
+		assert(gallery.sheet==page and gallery.count()==(3 if page==14 else 4))
+		await settle(17 if review else 6)
+		for slot in 4:
+			var card:=gallery.cards[slot]
+			if slot>=gallery.count():
+				assert(not card.visible)
+				continue
+			var index:=page*4+slot
+			assert(card.visible and card.actor==Art.TOTAL+index)
+			assert(card.title==Art.NAMES[index] and not card.title.is_empty())
+			assert(gallery.hovered(gallery.slot(slot))==slot)
+			assert(card.surfaces[1].get_shader_parameter("heroes")==stage.library.texture(card.actor))
+		if review:
+			await snap("gallery" if page==0 else "gallery-%02d"%(page+1))
+			if page==0:
+				root.size=Vector2i(1920,1080)
+				await snap("gallery-hd")
+				root.size=Vector2i(1440,810)
+				await settle()
+		stage.command("style")
+	assert(gallery.sheet==0)
+	gallery.compare(0)
+	for i in stage.library.count:
+		assert(gallery.comparison==Art.TOTAL+i and gallery.count()==4)
+		for j in 4:
+			var card:=gallery.cards[j]
+			assert(card.actor==Art.TOTAL+i and card.tier==j and card.title==Art.NAMES[i])
+			assert(card.surfaces[1].get_shader_parameter("heroes")==stage.library.texture(card.actor))
+		if i==0 and review:
+			await settle(14)
+			await snap("compare")
+		else:
+			await process_frame
+		stage.command("style")
+	assert(gallery.comparison==Art.TOTAL)
+	# Crossing a page boundary in comparison mode should return to that page.
+	stage.command("style_back")
+	assert(gallery.comparison==106)
+	stage.command("close")
+	assert(gallery.sheet==14 and gallery.count()==3 and gallery.comparison<0)
+	assert(gallery.slot(1).x==960. and gallery.hovered(gallery.slot(3))==-1)
+	# The active prize is SR, whose fourth slot is absent on the last page.
+	assert(stage.pool.tier==3)
+	gallery.compare(-1)
+	assert(gallery.comparison==106 and gallery.count()==4)
+	stage.command("close")
+	stage.command("style")
+	assert(gallery.sheet==0 and gallery.comparison<0)
+
 func run():
 	root.borderless=true
 	root.size=Vector2i(1440,810)
@@ -100,7 +159,8 @@ func run():
 	desk.request_start(true)
 	await wait_ready()
 	var stage:=app.stage
-	assert(stage.library.fanren and stage.library.sheets.size()==4)
+	assert(stage.library.fanren and stage.library.count==59)
+	assert(Art.NAMES.slice(0,4)==["韩立","南宫婉","紫灵","银月"])
 	assert(stage.pool.people.size()==1000 and stage.session.rehearsal)
 	for person in stage.pool.people:
 		assert(Art.matches(person.actor,Art.FANREN) and Art.gender(person.actor)==person.sex)
@@ -109,30 +169,7 @@ func run():
 	await press(KEY_G)
 	var gallery:=stage.collection
 	assert(gallery.gallery and not gallery.history)
-	await settle(17)
-	await snap("gallery")
-	for i in 4:
-		assert(gallery.cards[i].actor==Art.TOTAL+i)
-		assert(gallery.cards[i].title==Art.NAMES[i])
-		assert(gallery.cards[i].surfaces[1].get_shader_parameter("heroes")==stage.library.texture(Art.TOTAL+i))
-	assert(stage.hud.hit(stage.hud.SHUFFLE.get_center())=="compare")
-	if review:
-		root.size=Vector2i(1920,1080)
-		await snap("gallery-hd")
-		root.size=Vector2i(1440,810)
-		await settle()
-	gallery.compare(0)
-	for i in 4:
-		assert(gallery.comparison==Art.TOTAL+i)
-		for j in 4:
-			assert(gallery.cards[j].actor==Art.TOTAL+i and gallery.cards[j].tier==j)
-		await settle(14)
-		if i==0:
-			await snap("compare")
-		stage.command("style")
-	assert(gallery.comparison==Art.TOTAL)
-	stage.command("close")
-	assert(gallery.sheet==0 and gallery.comparison<0)
+	await check_gallery(stage)
 	stage.command("close")
 	await draw("group")
 	assert(stage.collection.active_cards.size()==4)
@@ -140,7 +177,9 @@ func run():
 	await settle(17)
 	await snap("wall")
 	for i in 4:
-		assert(gallery.cards[i].actor==stage.pool.records[i].actor)
+		var record:Dictionary=stage.pool.records[i]
+		assert(gallery.cards[i].actor==record.actor)
+		assert(gallery.cards[i].title==stage.pool.people[record.id].title)
 	stage.command("history")
 	await stop()
 
@@ -201,6 +240,6 @@ func run():
 	app.stage.command("close")
 	await stop()
 	Paths.cleanup(folder)
-	print("PASS theme selector, gallery, 16 comparisons, all four reveals, winner wall and return to NOVA")
+	print("PASS theme selector, 15 gallery pages, 236 comparisons, all four reveals, winner wall and return to NOVA")
 	print("NOVA_TEST_DONE fanren")
 	quit()

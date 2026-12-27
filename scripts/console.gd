@@ -551,7 +551,7 @@ func choose_theme():
 		var option:=action(Portraits.THEME_NAMES[key],x,418,536,268,set_role_theme.bind(key),"gold" if selected else "ghost",29)
 		for state in ["normal","hover","pressed","focus"]:
 			option.get_theme_stylebox(state).content_margin_top=87
-		var labels:=["星舰领航  ·  星域骑士  ·  天穹神话","49 韩立   50 南宫婉   51 紫灵   52 银月"]
+		var labels:=["星舰领航  ·  星域骑士  ·  天穹神话","人界篇  ·  %d 套造型  ·  编号 49–%d"%[Portraits.NAMES.size(),Portraits.TOTAL+Portraits.NAMES.size()]]
 		caption(labels[i],x+10,617,516,46,21,SUB,false,HORIZONTAL_ALIGNMENT_CENTER)
 		for j in 4:
 			var actor:=j+i*Portraits.TOTAL

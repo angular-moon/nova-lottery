@@ -51,8 +51,15 @@ func bind_winner(card:Relic,rec:Dictionary):
 	card.engrave(pool.tiers[rec.rank],p.title,details)
 	card.variant_art(library,rec.id+1,rec.actor)
 
+func sheet_count() -> int:
+	return ceili(library.count/4.)
+
 func count() -> int:
-	return mini(4,pool.records.size()-page*4) if history else 4
+	if history:
+		return mini(4,pool.records.size()-page*4)
+	if comparison>=0:
+		return 4
+	return mini(4,library.count-sheet*4)
 
 func refresh():
 	elapsed = 0.
@@ -60,17 +67,20 @@ func refresh():
 	for i in 4:
 		var card := cards[i]
 		card.visible = false
+		if i>=count():
+			continue
 		if history:
-			if i<count():
-				bind_winner(card,pool.records[page*4+i])
+			bind_winner(card,pool.records[page*4+i])
+			continue
+		# NOVA rotates styles across sets. The Fanren index follows roster numbers.
+		var slot_index:=i if library.fanren else posmod(i+sheet/3,4)
+		var role:int=comparison if comparison>=0 else library.first+sheet*4+slot_index
+		if library.fanren:
+			card.engrave(i,library.NAMES[role-library.first],"")
 		else:
-			var role:int = comparison if comparison>=0 else library.first+sheet*4+posmod(i+sheet/3,4)
 			var index:int=pool.prize_for_style(i)
-			if library.fanren:
-				card.engrave(i,library.NAMES[role-library.first],"")
-			else:
-				card.engrave(i,pool.PRIZES[index] if index>=0 else "特效预览",Grades.RARITY[i]+"    ·    "+Grades.NAMES[i])
-			card.variant_art(library,role+1,role)
+			card.engrave(i,pool.PRIZES[index] if index>=0 else "特效预览",Grades.RARITY[i]+"    ·    "+Grades.NAMES[i])
+		card.variant_art(library,role+1,role)
 
 func compare(index:int):
 	if not gallery or history:
@@ -79,7 +89,10 @@ func compare(index:int):
 		sheet=(comparison-library.first)/4
 		comparison=-1
 	else:
-		comparison=cards[index if index>=0 else pool.tier].actor
+		# A partial last sheet may not include the active prize's slot.
+		if index<0 or index>=count():
+			index=mini(pool.tier,count()-1)
+		comparison=cards[index].actor
 	refresh()
 
 func cycle(direction:int=1):
@@ -92,8 +105,8 @@ func cycle(direction:int=1):
 	elif comparison>=0:
 		comparison=library.first+posmod(comparison-library.first+direction,library.count)
 		refresh()
-	elif library.count>4:
-		sheet = posmod(sheet+direction,library.count/4)
+	elif sheet_count()>1:
+		sheet = posmod(sheet+direction,sheet_count())
 		refresh()
 
 func slot(i:int) -> Vector2:

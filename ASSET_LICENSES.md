@@ -16,10 +16,11 @@ Fork 项目的维护者及其他第三方如需转载、再分发或在其他项
 | `art/nova.svg` | NOVA 项目图标 | 仓库未另列图标许可 |
 | `art/knights*.png`、`art/myths*.png`、`art/navigators*.png` | 使用 imagegen 生成的 12 张角色图集，提示词保存在 art 目录 | 仓库未另列图集许可 |
 | `art/fanren_hanli.png`、`art/fanren_nangongwan.png`、`art/fanren_ziling.png`、`art/fanren_yinyue.png` | 用户提供的《凡人修仙传》角色设定图，来源与取景见 [主题说明](docs/fanren.md) | 不在 MIT 许可范围内 |
+| `art/fanren_cast_*.png` | 用户提供的其余 55 张角色设定图的运行时图集。各编号与文件见[角色对照表](docs/fanren.md) | 不在 MIT 许可范围内 |
 | `art/fanren_mountains.png`、`art/fanren_sword.png`、`art/fanren_jade.png` | 使用 imagegen 生成的山海背景、飞剑和金边卡底，见 [主题说明](docs/fanren.md) | 未另列许可 |
 | `audio/standby.ogg`、`audio/drawing.ogg`、`audio/victory.ogg` | 待场、抽奖和中奖音乐 | **待确认**。来源、署名及再分发范围尚无记录，未纳入源码 MIT 授权 |
 | `audio/sfx/*.ogg` | 交互和舞台音效 | **待确认**。来源、署名及再分发范围尚无记录，未纳入源码 MIT 授权 |
-| `preview/*.png`、`preview/*.mp4` | 界面和演出预览，不进入发行包 | 项目录制内容中的第三方素材及音轨沿用其各自许可 |
+| `preview/*.png`、`preview/*.jpg`、`preview/*.mp4` | 界面和演出预览，不进入发行包 | 项目录制内容中的第三方素材及音轨沿用其各自许可 |
 
 实际打包的素材逐项列在源码的 `tools/assets.js`。新增或替换媒体时请同时更新来源、许可范围及所需署名。用户导入的音乐、品牌、名单和活动文件不随软件发布，也不在项目许可范围内。
 

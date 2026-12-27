@@ -13,13 +13,9 @@ vec4 letters(vec2 uv){
 
 void fragment(){
     vec2 p=(UV-.5)*CARD_AREA;
-    // The final 180 px contain the character seal, blank in gallery mode.
     vec2 uv=vec2(p.x/.9+.5,(p.y-.298)/.326);
-    vec2 seal=vec2((p.x+.383)/.142+.5,(p.y+.569)/.258);
-    vec4 title=letters(clamp(uv,.001,.999)*vec2(5./6.,1.));
-    vec4 name=letters(vec2(5./6.,0.)+clamp(seal,.001,.999)*vec2(1./6.,1.));
-    vec4 text=title.a>name.a?title:name;
-    float alpha=max(title.a,name.a);
+    vec4 text=letters(clamp(uv,.001,.999));
+    float alpha=text.a;
     float glimmer=glint(p,vec2(.479,.622),.037)*(.64+.36*sin(clock*2.));
     float light=exp(-abs(band(p))*11.);
     ALBEDO=text.rgb*(1.11+.16*light)/max(.13,alpha)+glimmer*metal;

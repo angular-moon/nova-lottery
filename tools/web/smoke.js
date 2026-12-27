@@ -97,7 +97,10 @@ async function run(channel) {
     assert.match(amended, /作废,[^,]+,void-test/);
     const records = amended.trimEnd().split('\n').slice(1);
     assert.equal(records.length,8);
-    if (fanren) for (const row of records) assert.match(row.split(',')[8], /^(49|5[012])$/);
+    if (fanren) for (const row of records) {
+      const actor = Number(row.split(',')[8]);
+      assert.ok(Number.isInteger(actor) && actor >= 49 && actor <= 107);
+    }
     assert.equal(new Set(records.map(row=>row.split(',')[5])).size,8);
     assert.deepEqual(errors, []);
     console.log('PASS import / lock / reload / replay / confirm / void / redraw / export');

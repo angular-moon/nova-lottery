@@ -128,7 +128,8 @@ func _person_row(idx: int, person: Dictionary, y: float):
 		role=Portraits.NAMES[person.actor-Portraits.TOTAL]
 	if _view == View.DRAFT:
 		for cell in [[person.code, 0, 102], [person.title, 112, 126], [person.team, 248, 154], [role, 412, 86]]:
-			caption(cell[0], cell[1], y, cell[2], 44, 21, WHITE)
+			var point:=mini(21,86/maxi(1,role.length())) if cell[1]==412 and person.actor>=Portraits.TOTAL else 21
+			caption(cell[0], cell[1], y, cell[2], 44, point, WHITE)
 	else:
 		for cell in [[str(idx + 1), 0, 111], [person.code, 172, 324], [person.title, 518, 320], [person.team, 888, 485], [role, 1411, 160]]:
 			caption(cell[0], cell[1], y, cell[2], 44, 22, WHITE)

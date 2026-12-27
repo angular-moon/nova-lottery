@@ -1,5 +1,6 @@
 extends Node3D
 
+const Portraits=preload("res://scripts/portraits.gd")
 const Grades = preload("res://scripts/grades.gd")
 const METALS = Grades.METALS
 const BASES = Grades.BASES
@@ -15,7 +16,6 @@ var subtitle := ""
 var tier := -1
 var font: Font
 var brush: Font
-const Portraits=preload("res://scripts/portraits.gd")
 var lean := Vector2.ZERO
 var lift := 0.
 var face_up := false
@@ -46,8 +46,6 @@ func setup(font_: Font, library: Portraits):
 	letters.draw.connect(inscribe)
 	if library.fanren:
 		brush=library.calligraphy
-		# Reserve a separate strip of the same atlas for the vertical character seal.
-		caption.size.x=roundi(caption.size.x*1.2)
 		layer(preload("res://shaders/fanren_frame.gdshader"),0.,4).set_shader_parameter("panel",load("res://art/fanren_jade.png"))
 		layer(preload("res://shaders/fanren_portrait.gdshader"),.032,5)
 		layer(preload("res://shaders/fanren_caption.gdshader"),.023,6)
@@ -65,7 +63,7 @@ func variant_art(library, number:int, role:int):
 	surfaces[1].set_shader_parameter("heroes",library.texture(role))
 	surfaces[1].set_shader_parameter("cell_rect",Vector4(uv.position.x,uv.position.y,uv.size.x,uv.size.y))
 	if library.fanren:
-		surfaces[1].set_shader_parameter("character",role-library.first)
+		surfaces[1].set_shader_parameter("role_number",role+1)
 	for mat in surfaces:
 		mat.set_shader_parameter("serial",float(number))
 
@@ -73,17 +71,12 @@ func inscribe():
 	if tier<0:
 		return
 	var fg := Color(METALS[tier]).lightened(.27)
-	if brush:
-		if subtitle.is_empty():
-			letters.draw_string(brush,Vector2(0,217),title,HORIZONTAL_ALIGNMENT_CENTER,900,183,Color("fff0ce"))
-			return
-		var name_:String=Portraits.NAMES[actor-Portraits.TOTAL]
-		var top:=163.-name_.length()*43.
-		var seal:=PackedVector2Array([Vector2(917,top),Vector2(990,top-19),Vector2(1063,top),Vector2(1063,326-top),Vector2(990,345-top),Vector2(917,326-top),Vector2(917,top)])
-		letters.draw_colored_polygon(seal,Color("0b2029f2"))
-		letters.draw_polyline(seal,fg,5.,true)
-		for i in name_.length():
-			letters.draw_string(brush,Vector2(917,top+70.+i*86.),name_[i],HORIZONTAL_ALIGNMENT_CENTER,146,82,Color("ffedc3"))
+	# Only gallery cards carry a role name. During a draw and in history the
+	# same surface shows the employee, their department and their ID.
+	if brush and subtitle.is_empty():
+		var point:=mini(183,862/maxi(1,title.length()))
+		letters.draw_string(brush,Vector2(0,146+point*.39),title,HORIZONTAL_ALIGNMENT_CENTER,900,point,Color("fff0ce"))
+		return
 	var size := mini(147,860/maxi(1,title.length()))
 	letters.draw_string(font,Vector2(0,178),title,HORIZONTAL_ALIGNMENT_CENTER,900,size,Color("fff7e2"))
 	letters.draw_string(font,Vector2(0,281),subtitle,HORIZONTAL_ALIGNMENT_CENTER,900,mini(53,870/maxi(1,subtitle.length())),fg)
