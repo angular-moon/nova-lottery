@@ -1,61 +1,95 @@
-# nova-lottery
+# ![NOVA · 星耀盛典](preview/nova-banner.svg)
 
-「NOVA · 星耀盛典」是一款用 Godot 开发的通用活动抽奖工具，适合朋友聚会、校园活动、社群互动和现场庆典。
+<p align="center">
+  <strong>年会、校园活动与聚会的现场抽奖工具</strong>
+</p>
+<p align="center">
+  <a href="#下载与试用"><strong>下载客户端</strong></a> &nbsp;·&nbsp; <a href="https://nova.angular-moon.com/">网页版试用</a> &nbsp;·&nbsp; <a href="docs/README.md">使用手册</a>
+</p>
 
-桌面版、Android 应用、PC 网页版和手机网页版都可独立[编辑或导入名单](docs/README.md#参与者与角色)、设置奖项、彩排、开奖、恢复活动和导出结果。桌面版另支持投影分屏和手机遥控。
+> **正式活动推荐使用客户端，现场体验最佳。** 桌面版支持投影分屏和手机遥控，观众只看舞台，主持人用手机就能开奖。Android 客户端还可以独立离线抽奖。
 
-打开 [nova.angular-moon.com](https://nova.angular-moon.com/) 可自动进入对应的网页版，也可以直接访问[电脑版](https://nova.angular-moon.com/pc/)或[手机版](https://nova.angular-moon.com/mobile/)。活动保存在当前浏览器中。局域网扫码传名单请使用下表中的本机服务或桌面程序。
+## 桌面版实机演示
 
-新建活动时可选择 NOVA 原版或[凡人修仙传 · 人界篇](docs/fanren.md)。凡人主题包含 [59 套角色造型](preview/fanren-roles.jpg)和特等奖青竹蜂云剑阵。主题只影响形象与演出，详见[素材使用说明](ASSET_LICENSES.md)。
+**2 分钟** · [1080p 原片](preview/NOVA-Guide.mp4) · [跳到 30 秒主题短片](#角色主题对比)
 
-项目源码采用 [MIT 许可证](LICENSE)。内置音乐和音效由 Codex 生成，随 NOVA 免费发行，详见[素材与许可](ASSET_LICENSES.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。参与开发请先阅读[贡献指南](CONTRIBUTING.md)和[安全问题反馈](SECURITY.md)。
+「星光派对」来了 36 位嘉宾，谁能带走首轮的 4 副无线耳机？跟着主持人导入名单、设置奖项、彩排、开奖，最后导出中奖明细。两段视频都有中文字幕，打开声音可听普通话讲解。
 
-桌面版支持 Windows x64、Linux x64 和 macOS（Intel 与 Apple 芯片）。解压对应的 ZIP 即可运行。也可以用 Godot 4.8 打开 [project.godot](project.godot) 后按 F5，或[从命令行启动](#命令行)。
+https://github.com/user-attachments/assets/ef3813fd-599b-4d0f-94ed-75e2cd86ffe2
 
-| 使用场景 | 启动方式 |
+## 角色主题对比
+
+**30 秒** · [1080p 原片](preview/NOVA-Themes.mp4) · [查看全部 59 套人界篇造型](preview/fanren-roles.jpg)
+
+从 NOVA 原版切换到[凡人修仙传 · 人界篇](docs/fanren.md)，翻看闪卡图鉴，欣赏特等奖的青竹蜂云剑阵。片尾并排展示同一位嘉宾的两种造型。切换主题不改变名单和中奖概率。
+
+https://github.com/user-attachments/assets/b71003cf-f7b5-40d0-842e-4d57cc04f047
+
+## 下载与试用
+
+| 客户端 | 启动方式 |
 | --- | --- |
-| 现场大屏、投影或手机遥控 | 解压 Windows、Linux 或 macOS 发行包，运行桌面程序 |
-| [Android 离线抽奖](tools/android/README.md) | 在 64 位 Android 手机上安装 `NOVA-Android.zip` 内的 `NOVA.apk`。可离线录入、导入文件和抽奖，也可在局域网内扫码接收电脑名单 |
-| [PC 浏览器抽奖](tools/web/README.md) | 解压 `NOVA-Web.zip`，在目录内运行 `node serve.cjs`，在本机 Chrome 或 Edge 打开显示的地址 |
-| [手机浏览器抽奖](tools/mobile/README.md) | 解压 `NOVA-Mobile.zip`，运行 `node serve.cjs --addresses`，再运行 `node serve.cjs 电脑私网IPv4`。用同网 Android Chrome 或 iPhone Safari 打开完整地址 |
+| [Windows x64](https://github.com/angular-moon/nova-lottery/releases/latest/download/NOVA-Windows-x64.zip) | 解压后双击 `NOVA.exe` |
+| [macOS 通用版](https://github.com/angular-moon/nova-lottery/releases/latest/download/NOVA-macOS-Universal.zip) | 解压后打开 `NOVA.app`，支持 Apple 芯片和 Intel 处理器 |
+| [Linux x64](https://github.com/angular-moon/nova-lottery/releases/latest/download/NOVA-Linux-x64.zip) | 在解压目录运行 `./NOVA.x86_64` |
+| [Android APK](https://github.com/angular-moon/nova-lottery/releases/latest/download/NOVA.apk) | 在 Android 7.0 及以上的 64 位设备上[安装应用](tools/android/README.md) |
 
-两个网页版均可在 Windows 双击包内 CMD 启动，附带的静态服务需要 Node.js 20 或更新版本。网页版的正式活动保存在发起抽奖的浏览器中，请固定使用同一设备、浏览器和站点地址。Android 应用在手机内独立保存活动，卸载或清除数据会删除存档。各版本之间不自动同步，请及时导出明细。手机遥控模式下由桌面程序抽取和保存。
+桌面客户端无需安装 Godot 或 Node.js。可在[发布页](https://github.com/angular-moon/nova-lottery/releases/latest)查看全部安装包和校验文件。
+
+**想先试一轮？** 打开[电脑网页版](https://nova.angular-moon.com/pc/)或[手机网页版](https://nova.angular-moon.com/mobile/)，不填名单，直接点「进入彩排」。NOVA 会准备 1,000 位虚拟参与者，彩排不会写入正式记录。
+
+各版本的名单和活动不会自动同步。网页存档保存在当前浏览器中，请使用同一设备、浏览器和网址。清除网站数据或卸载 Android 应用会删除对应存档，请及时导出中奖明细。
 
 ## 现场设置
 
-新建活动后，打开[名单库](docs/README.md#名单库)，点「下载模板」获取[示例 CSV](participants.example.csv)，或点「导入名单」选择 Excel、UTF-8 CSV 或 NOVA JSON 文件。桌面版和 PC 网页版也可直接拖入文件。核对预览后，点「确认导入」只保存到名单库。草稿为空且只有一份名单时，可点「导入并选用」直接用于本场。
+在系统显示设置中选「扩展」，再到桌面版的[投影与遥控](docs/README.md#投影与遥控)中选择观众屏。只有一块屏幕时，可以用「单屏互动」直接操作。
 
-请将真实名单、中奖明细和活动备份保存在项目目录之外。
+| 主持人的导播台 | 观众看到的大屏 |
+| :---: | :---: |
+| ![导播台显示舞台预览、剩余人数和下一轮按钮](preview/show-directing.png) | ![大屏只展示四位虚拟嘉宾的中奖卡](preview/show-winning.png) |
 
-手动添加参与者时，只填姓名或昵称即可自动编号。导入 Excel 或 CSV 时，首行只需写「姓名」，下方每行填一个姓名或昵称。「编号」列可省略，编号缺失或重复时会[自动补号](docs/README.md#参与者与角色)。同一份名单中有人同名时，请按提示核对姓名和行号，确认是不同参与者后再进入预览。
+### 从准备到发奖
 
-点「保存名单」并命名后，下次在「名单库」点「选用」即可复用。草稿已有参与者时需确认替换。各端支持[用 Excel 编辑或备份名单](docs/README.md#用-excel-修改或备份名单)，也可以导出 NOVA JSON。
+1. **导入名单**　新建活动，打开[名单库](docs/README.md#名单库)，导入 Excel、UTF-8 CSV 或 NOVA JSON。核对人数和同名人员，点「确认导入」保存，再点「选用」用于本场。
+2. **设置奖项**　填写奖品和名额，每轮可揭晓 1 至 4 人。可按[标签](docs/README.md#品牌与参与范围)限定参与范围，例如只抽「星河组」里的「志愿者」。
+3. **现场彩排**　接好投影和音响，点「进入彩排」。试播[音乐与音效](docs/README.md#音乐与音效)，确认台下看得清姓名，再按 <kbd>F2</kbd> 回到控制台。
+4. **正式开奖**　点「创建正式活动」，核对后锁定名单和奖项。用 <kbd>←</kbd> <kbd>→</kbd> 选奖，按 <kbd>空格</kbd> 开始，再按一次锁定。揭晓后按 <kbd>空格</kbd> 确认并进入下一轮。
+5. **核对发奖**　按 <kbd>H</kbd> 查看或收起中奖名单，按 <kbd>F2</kbd> 返回活动明细。导出 CSV，筛选状态为「有效」的记录后再发奖。请将真实名单、中奖明细和备份保存在仓库之外。
 
-每个奖项默认面向所有人，也可以[按标签设置参与范围](docs/README.md#品牌与参与范围)。例如，给参与者填写「星河组、志愿者」两个标签，就可以单独为星河组的志愿者开奖。匹配多个标签也只计一人。
+<details>
+<summary>表格只有「姓名」一列，能直接导入吗？</summary>
 
-电脑和手机连入同一可信局域网后，在电脑「名单库」点「扫码分享」生成二维码。在 Android 应用打开「名单库」→「扫码接收」，首次使用时允许相机权限。对准二维码，核对收到的名单后点「确认导入」。[扫码分享](docs/README.md#从电脑扫码接收)使用明文 HTTP，2 分钟内限领一次。
+从 v1.0.2 起，Excel 或 CSV 首行写「姓名」，下方每行填一个姓名或昵称即可。编号缺失或重复时会[自动补号](docs/README.md#参与者与角色)。遇到同名提示时，请核对行号，确认是不同参与者后再继续。使用旧版时，请按[示例 CSV](participants.example.csv)填写唯一编号。
 
-单屏抽奖时，点右上角喇叭左侧的[设置图标](preview/stage-settings.png)，在「舞台画质」中切换「原画」或「流畅」。抽奖中也能切换，当前轮次和声音保持不变。默认使用「原画」，低配置电脑可选「流畅」降低 3D 渲染分辨率。画质保存在本机，与「投影与遥控」共用。
+</details>
 
-在[奖项设置](preview/desk-setup.png)顶部选择「默认动画」，再按需为每个奖项[单独选择动画](preview/desk-motion.png)。切换奖项时自动使用对应动画，未指定的奖项跟随本场默认设置。[观看四种模式对比](preview/NOVA-Modes.mp4)。
+**开奖中断怎么办？** 在原设备打开「历史活动」，载入原场并[重播已锁定轮次](docs/README.md#存档和中断处理)。获奖人和揭晓顺序保持不变。
 
-待机时可打开单屏右上角的[现场设置](preview/stage-settings.png)临时切换动画，也可按 **A** 或 **Shift+A** 前后切换。导播台和手机保留「动画」按钮。
+### 主持人速查
 
-「品牌与待场」可设置品牌名、图标和开场文案。奖项支持增删，可复用四种特效。导播台按 F10 切换观众全屏。手机配对后可控制中奖名单翻页、待场、预览和全屏。
+- **手机遥控**　手机与电脑连入同一可信局域网，开启[手机遥控](docs/README.md#手机浏览器遥控桌面版)后扫码配对。电脑负责抽奖和存档。若想在 Android 上独立开奖，可[扫码接收电脑名单](docs/README.md#从电脑扫码接收)。
+- **闪卡图鉴**　单屏互动待机时按 <kbd>G</kbd> 翻看[原版角色](preview/roles.png)或[人界篇图鉴](preview/fanren-gallery.png)，右键点卡片可对比同一角色的四档特效。
+- **抽奖动画**　为每个奖项[单独选择动画](preview/desk-motion.png)，或沿用本场默认设置。待机时按 <kbd>A</kbd> 切换动画。[四种动画对比](preview/NOVA-Modes.mp4) · [多人揭晓](preview/NOVA-Orbit.mp4)
+- **画质与声音**　单屏互动时点喇叭旁的[设置图标](preview/stage-settings.png)切换「原画」或「流畅」。讲话时按 <kbd>V</kbd> 压低音乐，按 <kbd>M</kbd> 一键静音。
 
-单击抽奖页右上角的**喇叭**或按 **M** 可一键静音，再次操作恢复。点喇叭左侧的**设置图标**，可分别开关音乐和音效、调节两路音量。导播台和手机也能操作。**B** 暂停或继续音乐，**+ / −** 调整音乐音量，**V** 切换人声优先。要试听、更换曲目或保存当前设置，请打开控制台的[「音乐与音效」](docs/README.md#音乐与音效)。
-
-更多操作见[使用说明](docs/README.md)。现场彩排和开奖时可以直接查阅[主持人操作单](docs/NOVA.txt)。
+[主持人操作单](docs/NOVA.txt) · [示例 CSV](participants.example.csv) · [舞台快捷键](docs/README.md#舞台快捷键) · [用 Excel 备份名单](docs/README.md#用-excel-修改或备份名单)
 
 ## 命令行
 
-安装 Godot 4.8 和 Node.js 20 或更高版本，在项目根目录运行以下命令，无需安装 npm 依赖。
+从源码运行时，用 Godot 4.8 打开 [project.godot](project.godot)，按 <kbd>F5</kbd>。另装 Node.js 20 或更高版本后，可在仓库根目录使用以下命令，无需安装 npm 依赖。
 
 | 命令 | 用途 |
 | --- | --- |
 | `node nova.js` | 打开活动控制台 |
-| `node nova.js demo` | 用虚拟名单自动演示 |
-| `node nova.js start web` / `node nova.js start mobile` | [启动 PC 或手机网页版](docs/build.md#启动网页版)，首次缺少模板时加上 `--fetch-template` |
+| `node nova.js demo` | 使用虚拟名单自动演示 |
+| `node nova.js start web` | 启动 [PC 网页版](tools/web/README.md) |
+| `node nova.js start mobile` | 启动[手机网页版](tools/mobile/README.md) |
 | `node nova.js --help` | 查看全部命令和选项 |
 
-开发与测试见[贡献指南](CONTRIBUTING.md#修改和验证)，打包和发布见[构建说明](docs/build.md)。
+首次[启动本地网页版](docs/build.md#启动网页版)时，缺少模板可加 `--fetch-template`。预览原片由 Git LFS 管理，克隆后可用 `git lfs pull` 获取，运行程序无需下载视频。
+
+[贡献指南](CONTRIBUTING.md) · [构建与发布](docs/build.md) · [安全反馈](SECURITY.md)
+
+## 许可
+
+源码采用 [MIT 许可证](LICENSE)。内置音乐和音效由 Codex 生成，随 NOVA 免费发行。美术、音频和视频的使用说明见[素材清单](ASSET_LICENSES.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。

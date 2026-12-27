@@ -16,6 +16,7 @@
 | --- | --- | --- |
 | `scripts/hud_art.gd` | 以代码绘制的界面图形 | 源码适用 MIT |
 | `art/nova.svg` | NOVA 项目图标 | 未另列许可 |
+| `preview/nova-banner.svg` | 参考 NOVA 图标和舞台卡背绘制的仓库首页横幅，使用内嵌矢量图形和系统字体 | 仅用于文档，不进入发行包，未另列许可 |
 | `art/knights*.png`、`art/myths*.png`、`art/navigators*.png` | 使用 imagegen 生成的 12 张角色图集，提示词保存在 art 目录 | 未另列许可 |
 | `art/fanren_hanli.png`、`art/fanren_nangongwan.png`、`art/fanren_yinyue.png` | 韩立、南宫婉和银月的角色设定图，来源与取景见[主题说明](docs/fanren.md) | 不在 MIT 许可范围内 |
 | `art/fanren_ziling_ref.png`、`art/fanren_ziling.png` | 51 号紫灵的卡面和头像使用正面近照。制作透明立绘时，参照三张图用 imagegen 补全发髻和肩部 | 不在 MIT 许可范围内 |
@@ -28,6 +29,7 @@
 | `art/fanren_mountains.png`、`art/fanren_jade.png` | 使用 imagegen 生成的山海背景和金边卡底，见 [主题说明](docs/fanren.md) | 未另列许可 |
 | `audio/standby.ogg`、`audio/drawing.ogg`、`audio/victory.ogg` | 待场、抽奖和中奖音乐，共 3 首，由 Codex 生成 | 随 NOVA 免费发行 |
 | `audio/sfx/*.ogg` | 交互和舞台音效，共 26 个，由 Codex 生成 | 随 NOVA 免费发行 |
+| `preview/NOVA-Guide.mp4`、`preview/NOVA-Themes.mp4` | 桌面版操作演示与角色主题短片，由 Codex 剪辑。使用 NOVA 原版与《凡人修仙传》人界篇的实机画面、虚构名单和项目音效。完整版另含手机遥控网页演示及四种抽奖动画对比。普通话旁白与原创配乐由 OpenAI Sound 生成 | 不进入发行包。片中素材和音轨沿用各自许可，见[第三方使用说明](#第三方使用说明) |
 | `preview/*.png`、`preview/*.jpg`、`preview/*.mp4` | 界面和演出预览，不进入发行包 | 第三方素材及音轨沿用各自许可。涉及《凡人修仙传》的画面见[第三方使用说明](#第三方使用说明) |
 
 源码 MIT 许可不涵盖上述音乐和音效。此处没有授予单独提取、销售或再许可音频的权利。

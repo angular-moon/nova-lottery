@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="300" viewBox="0 0 1440 300" role="img" aria-labelledby="title">
+  <title id="title">NOVA · 星耀盛典</title>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".3">
+      <stop stop-color="#101c43"/>
+      <stop offset=".5" stop-color="#070e23"/>
+      <stop offset="1" stop-color="#201535"/>
+    </linearGradient>
+    <radialGradient id="blue">
+      <stop stop-color="#416bd4" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#3747a0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="rose">
+      <stop stop-color="#c15da8" stop-opacity=".62"/>
+      <stop offset="1" stop-color="#7047b8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#fffadd"/>
+      <stop offset=".24" stop-color="#fbd591" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#f5bb83" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1=".3" x2=".65" y2="1">
+      <stop stop-color="#fffbe8"/>
+      <stop offset=".53" stop-color="#ffe5b0"/>
+      <stop offset="1" stop-color="#efb668"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".8" y2="1">
+      <stop stop-color="currentColor" stop-opacity=".24"/>
+      <stop offset=".5" stop-color="currentColor" stop-opacity=".025"/>
+      <stop offset="1" stop-color="currentColor" stop-opacity=".14"/>
+    </linearGradient>
+    <pattern id="dust" width="353" height="193" patternUnits="userSpaceOnUse" patternTransform="rotate(-14)">
+      <path stroke="#ffedcf" stroke-linecap="round" stroke-width="2.3" opacity=".65" d="M48 64h.1m32 77h.1m79-127h.1m46 64h.1m95-30h.1m47 92h.1"/>
+      <path stroke="#cde5ff" stroke-linecap="round" stroke-width="1.8" opacity=".5" d="M16 14h.1M4 108h.1M53 164h.1M81 85h.1M95 23h.1M123 105h.1M152 153h.1M154 162h.1M197 60h.1M208 159h.1M231 68h.1M255 39h.1M285 175h.1M306 137h.1M311 34h.1M320 86h.1"/>
+    </pattern>
+    <g id="star">
+      <circle r="19" fill="url(#halo)"/>
+      <path d="M0-14 1.6-2 11 0 1.6 2 0 14-1.6 2-11 0-1.6-2Z" fill="#fff7dd"/>
+    </g>
+    <g id="nova">
+      <path d="M0-36 5-6 27 0 5 6 0 36-5 6-27 0-5-6Z" fill="url(#gold)"/>
+      <ellipse rx="39" ry="10.5" transform="rotate(-29)" fill="none" stroke="#ffedc3" stroke-width="2.6"/>
+      <path d="M23-37 24.6-31 30-29 24.6-27 23-21 21.4-27 16-29 21.4-31Z" fill="white"/>
+    </g>
+    <g id="card" fill="none" stroke="currentColor">
+      <rect x="-62" y="-94" width="124" height="188" rx="10" fill="#0b1231" stroke-width="2"/>
+      <rect x="-58" y="-90" width="116" height="180" rx="7" fill="url(#glass)" stroke-opacity=".55"/>
+      <path d="M-37-84H37Q37-69 52-69V69Q37 69 37 84H-37Q-37 69-52 69V-69Q-37-69-37-84Z" stroke-opacity=".7"/>
+      <path d="M0-74 48 0 0 74-48 0Z M-48-66 48 66M48-66-48 66" stroke-opacity=".4"/>
+      <g stroke-opacity=".65">
+        <circle r="48"/>
+        <circle r="44" stroke-dasharray="1 4"/>
+        <circle r="37" fill="#101932"/>
+      </g>
+      <g fill="currentColor" stroke="none">
+        <path d="M0-30 6-7 24 0 6 7 0 30-6 7-24 0-6-7Z"/>
+        <path d="M0-78 4-72 0-66-4-72Z M0 78 4 72 0 66-4 72Z"/>
+      </g>
+      <path d="M0-13 3 0 0 13-3 0Z" fill="#fff" stroke="none"/>
+    </g>
+    <g id="orbit" fill="none" stroke="currentColor">
+      <ellipse rx="820" ry="166" stroke-opacity=".44" stroke-width="1.4"/>
+      <ellipse rx="856" ry="177" stroke-opacity=".22"/>
+      <ellipse rx="906" ry="205" stroke-opacity=".24" stroke-dasharray="1 9" stroke-width="2"/>
+      <ellipse rx="920" ry="216" stroke-opacity=".15"/>
+    </g>
+    <clipPath id="edge"><rect width="1440" height="300" rx="24"/></clipPath>
+  </defs>
+  <g clip-path="url(#edge)">
+    <path fill="url(#sky)" d="M0 0H1440V300H0Z"/>
+    <ellipse cx="205" cy="206" rx="381" ry="270" fill="url(#blue)"/>
+    <ellipse cx="1250" cy="140" rx="315" ry="255" fill="url(#rose)"/>
+    <ellipse cx="780" cy="368" rx="560" ry="240" fill="url(#blue)" opacity=".48"/>
+    <path fill="url(#dust)" d="M0 0H1440V300H0Z"/>
+    <use xlink:href="#orbit" transform="translate(720 150) rotate(-7)" color="#f2d4a3"/>
+    <use xlink:href="#orbit" transform="translate(720 150) rotate(12)" color="#91bcff" opacity=".55"/>
+    <use xlink:href="#card" transform="translate(129 184) rotate(-32) scale(.82)" color="#82adf9" opacity=".55"/>
+    <use xlink:href="#card" transform="translate(1311 184) rotate(32) scale(.82)" color="#eda9db" opacity=".55"/>
+    <use xlink:href="#card" transform="translate(228 140) rotate(-13)" color="#a6e3ff"/>
+    <use xlink:href="#card" transform="translate(1212 140) rotate(13)" color="#ffdb9a"/>
+    <use xlink:href="#star" transform="translate(41 99) scale(.65)"/>
+    <use xlink:href="#star" transform="translate(146 62)"/>
+    <use xlink:href="#star" transform="translate(309 202) scale(1.1)"/>
+    <use xlink:href="#star" transform="translate(384 46) scale(.65)"/>
+    <use xlink:href="#star" transform="translate(439 227) scale(.56)"/>
+    <use xlink:href="#star" transform="translate(534 63) scale(.47)"/>
+    <use xlink:href="#star" transform="translate(979 187) scale(.6)"/>
+    <use xlink:href="#star" transform="translate(1062 261) scale(.65)"/>
+    <use xlink:href="#star" transform="translate(1132 206) scale(.72)"/>
+    <use xlink:href="#star" transform="translate(1293 62) scale(1.15)"/>
+    <use xlink:href="#star" transform="translate(1403 226) scale(.8)"/>
+    <use xlink:href="#nova" transform="translate(720 58) scale(.93)"/>
+    <g fill="url(#gold)" fill-rule="evenodd" transform="translate(508 106)">
+      <path d="M0 0H23L77 65V15Q77 3 64 3V0H96V3Q82 3 82 15V92H79L15 16V76Q15 88 29 88V91H-3V88Q10 88 10 76V12Q6 4 0 3Z"/>
+      <path d="M160-2C187-2 206 17 206 45C206 73 187 93 160 93C133 93 114 73 114 45C114 17 133-2 160-2ZM159 3C139 3 130 19 130 43C130 69 141 88 161 88C181 88 190 71 190 47C190 21 179 3 159 3Z"/>
+      <path d="M224 0H265V3Q251 4 255 13L281 73L304 14Q309 3 294 3V0H326V3Q315 4 310 15L278 93H274L239 15Q234 4 224 3Z"/>
+      <path d="M373-2H377L412 77Q416 88 426 88V91H386V88Q401 88 397 78L389 60H354L347 77Q342 88 357 88V91H326V88Q336 88 341 77ZM356 55H387L371 18Z"/>
+    </g>
+    <g stroke="#e7c997" fill="none">
+      <path d="M451 241H581M859 241H989" opacity=".6"/>
+      <path d="M586 241 594 237 602 241 594 245Z M838 241 846 237 854 241 846 245Z"/>
+    </g>
+    <text x="728" y="255" font-family="'Noto Serif SC','Songti SC',SimSun,serif" font-size="39" font-weight="600" text-anchor="middle" letter-spacing="16" fill="#fff4da">星耀盛典</text>
+  </g>
+</svg>
