@@ -22,7 +22,7 @@ vec4 portrait(vec2 uv, vec2 src){
         return vec4(mix(bust.rgb,original,weight)*bust.a,bust.a);
     }
     vec4 sample_rgba=texture(heroes,uv);
-    if(role_number==107) return vec4(sample_rgba.rgb*sample_rgba.a,sample_rgba.a);
+    if(role_number==67 || role_number==107) return vec4(sample_rgba.rgb*sample_rgba.a,sample_rgba.a);
     vec3 color=sample_rgba.rgb;
     vec3 rgb=OUTPUT_IS_SRGB?color:sqrt(color);
     float gray=min(rgb.r,min(rgb.g,rgb.b));
@@ -50,6 +50,10 @@ vec4 portrait(vec2 uv, vec2 src){
     }
     float paper=role_number==52?0.:smoothstep(.91,.971,gray);
     white*=max(edge*(1.-solid),paper);
+    if(role_number==91){
+        // Keep the pale fur opaque against the luminous rings behind the ears.
+        white=mix(smoothstep(.835,.975,gray),white,smoothstep(.13,.20,src.y));
+    }
     if(role_number==68){
         // Song Yu's pearl crown and wings are almost as light as the paper.
         float crown=1.-smoothstep(.135,.17,src.y);
@@ -72,6 +76,7 @@ void fragment(){
     vec2 travel=role_number==68?vec2(.034,.024):vec2(.018,.012);
     vec2 q=p-tilt*travel;
     float height=role_number==49?.79:.835;
+    if(role_number==64) height=.81;
     if(role_number==74) height=.74;
     if(role_number==68) height=.894;
     if(role_number==73){
@@ -97,7 +102,16 @@ void fragment(){
     vec4 art=(portrait(uv+dx+dy,src)+portrait(uv-dx+dy,src)
              +portrait(uv+dx-dy,src)+portrait(uv-dx-dy,src))*.25;
     float edge=1.-smoothstep(.466,.474,abs(p.x));
-    float ends=smoothstep(0.,.006,src.y)*(1.-smoothstep(.092,.405,p.y));
+    float top=smoothstep(0.,.006,src.y);
+    if(role_number==91 && src.x>.60 && src.y<.020){
+        // The white-robed sheet ends 26 pixels short of the far ear tip.
+        // Match the near ear's tuft across that seam in the same 480x600 cell.
+        vec2 tip=vec2(1.-src.x,src.y+26./600.);
+        vec2 tip_uv=cell_rect.xy+clamp(tip,.001,.999)*cell_rect.zw;
+        art=mix(portrait(tip_uv,tip),art,smoothstep(.004,.020,src.y));
+        top=smoothstep(0.,.006,tip.y);
+    }
+    float ends=top*(1.-smoothstep(.092,.405,p.y));
     float sheen=exp(-abs(band(p))*12.)*smoothstep(.14,.45,abs(p.x));
     ALBEDO=art.rgb/max(.001,art.a)+metal*.04*sheen;
     ALPHA=art.a*edge*ends*opacity*float(revealed);

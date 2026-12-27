@@ -42,6 +42,8 @@
 
 [查看宋玉、天恨、风希和红衣慕沛灵同轮揭晓](../preview/fanren-revised.png)
 
+[查看火龙童子、仲神师和银月·白衣的图鉴卡面](../preview/fanren-three.png) · [查看三人同轮中奖](../preview/fanren-trio-award.png)
+
 | 编号 | 图鉴名称 | 性别 | 来源文件 |
 | --- | --- | --- | --- |
 | 49 | 韩立 | 男 | `韩立新装.png` |
@@ -62,7 +64,7 @@
 | 64 | 火龙童子 | 男 | `火龙童子.png` |
 | 65 | 云露老魔 | 男 | `合欢老魔.png` |
 | 66 | 梅凝 | 女 | `梅凝1.png` |
-| 67 | 仲神师 | 男 | `仲神师.png` |
+| 67 | 仲神师 | 男 | `art/fanren_zhongshenshi.png` |
 | 68 | 宋玉 | 女 | `冰霜华裳四视图角色设定稿.png` |
 | 69 | 慕兰圣女 | 女 | `圣女1.png` |
 | 70 | 风希 | 男 | `贵人鸟风息.png` |
@@ -106,14 +108,14 @@
 
 ## 素材与复验
 
-[人物表](../scripts/fanren.gd)记录每套造型的来源、半身像和头像取景。49–52 号、73 号和 107 号使用独立纹理。其余 53 张按图鉴页打包到 14 张纹理图集，保留选区原始像素。更换来源图后，先检查取景，再运行下列命令重建图集。
+[人物表](../scripts/fanren.gd)记录每套造型的来源、半身像和头像取景。49–52 号、67 号、73 号和 107 号使用独立纹理。其余 52 张按图鉴页打包到 14 张纹理图集，保留选区原始像素。更换来源图后，先检查取景，再运行下列命令重建图集。
 
 ```powershell
 godot --headless --path . --script res://tools/pack_fanren.gd -- 'D:\GitHub\fan-ren\经典白底简版三视图'
 godot --headless --path . --import
 ```
 
-[人物着色器](../shaders/fanren_portrait.gdshader)在显示时去除白底，为宋玉的白色发冠和耳饰单独保留高光。73 号以双眼中点为基准，等比对齐[用户提供的近照](../art/fanren_mupeiling_green_ref.png)和[透明立绘](../art/fanren_mupeiling_green.png)。卡面五官和抽奖圆头像直接取自近照，发顶、衣肩及轮廓使用透明立绘。107 号沿用红衣立绘的透明通道。银月的两套造型在耳根附近局部缩小耳尖，保留脸部比例。背景、飞剑和卡底使用 imagegen 生成，提示词见 [主题美术记录](../art/fanren-prompts.txt)。转载或再分发相关素材前，请查看[第三方使用说明](../ASSET_LICENSES.md#第三方使用说明)。
+[人物着色器](../shaders/fanren_portrait.gdshader)在显示时去除白底，为宋玉的白色发冠和耳饰单独保留高光。64 号火龙童子放宽半身像取景，在卡面保留更多肩部和衣领。67 号仲神师的卡面和抽奖头像使用按用户截图重新制作的[透明立绘](../art/fanren_zhongshenshi.png)。73 号以双眼中点为基准，等比对齐[用户提供的近照](../art/fanren_mupeiling_green_ref.png)和[透明立绘](../art/fanren_mupeiling_green.png)。卡面五官和抽奖圆头像直接取自近照，发顶、衣肩及轮廓使用透明立绘。107 号沿用红衣立绘的透明通道。银月的两套造型在耳根附近局部缩小耳尖，保留脸部比例。91 号原图在画面右侧截断了耳尖，绘制时用同一张图中另一侧耳尖的镜像补齐。背景、飞剑和卡底使用 imagegen 生成，提示词见 [主题美术记录](../art/fanren-prompts.txt)。转载或再分发相关素材前，请查看[第三方使用说明](../ASSET_LICENSES.md#第三方使用说明)。
 
 运行 `node nova.js test --with-display` 检查图鉴翻页、236 种造型和档位组合、中奖名单及原版切换。用下面两条命令依次生成实机截图和编号图。截图存放于 `.tmp/review/`。
 

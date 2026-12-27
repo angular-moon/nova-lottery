@@ -102,6 +102,9 @@ func check_gallery(stage:Stage):
 			assert(card.title==Art.NAMES[index] and not card.title.is_empty())
 			assert(gallery.hovered(gallery.slot(slot))==slot)
 			assert(card.surfaces[1].get_shader_parameter("heroes")==stage.library.texture(card.actor))
+			assert(card.surfaces[1].get_shader_parameter("role_number")==card.actor+1)
+			assert(Art.bounds(card.actor).encloses(Art.face(card.actor)))
+			assert(Art.face(card.actor).has_area())
 		if review:
 			await snap("gallery" if page==0 else "gallery-%02d"%(page+1))
 			if page==0:
@@ -163,6 +166,8 @@ func run():
 	assert(Art.NAMES.slice(0,4)==["韩立","南宫婉","紫灵","银月"])
 	assert(Art.NAMES[96-49]=="柳眉·青衣" and Art.NAMES[107-49]=="慕沛灵·红衣")
 	assert(Art.NAMES[73-49]=="慕沛灵·绿衣")
+	assert(Art.NAMES[67-49]=="仲神师" and Art.bounds(66)==Rect2(0,0,1,1))
+	assert(stage.library.texture(66).resource_path=="res://art/fanren_zhongshenshi.png")
 	assert(stage.pool.people.size()==1000 and stage.session.rehearsal)
 	for person in stage.pool.people:
 		assert(Art.matches(person.actor,Art.FANREN) and Art.gender(person.actor)==person.sex)

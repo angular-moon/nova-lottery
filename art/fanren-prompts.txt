@@ -1,6 +1,9 @@
 NOVA · 凡人修仙传 · 人界篇
 
-内置 imagegen 生成的独立图层。参考图为设计阶段的图鉴和揭晓概念稿。57 套造型取自用户提供的设定图。73 号和 107 号根据用户提供的单人参考图生成。
+内置 imagegen 生成的独立图层。参考图为设计阶段的图鉴和揭晓概念稿。56 套造型取自用户提供的设定图。67 号、73 号和 107 号根据用户提供的单人参考图生成。
+
+art/fanren_zhongshenshi.png
+Use case: background-extraction, identity-preserve. Use the supplied screenshot of 仲神师 for a 4:5 transparent bust. Keep the slightly turned face, deep-set eyes, straight brows, short moustache framing the mouth and pointed goatee. Retain the low black mesh headband, topknot with horizontal pin, silver earrings, white collar and blue robe with golden shoulder braid. Restore detail and gently lift the cool light on the face. Remove the trees and sky. No text or frame.
 
 art/fanren_mupeiling_green.png
 Use case: identity-preserve. Use the supplied close-up of the woman in green looking directly at the viewer with a slight smile. Remove the pale bokeh, extend the high ponytail, gold crown and embroidered dark teal shoulders to a complete 4:5 cutout. Keep the fine wisps, gold earrings and necklace. Preserve the original head angle, expression and lighting on a transparent background.

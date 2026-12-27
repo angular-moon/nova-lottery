@@ -16,7 +16,8 @@ Fork 项目的维护者及其他第三方如需转载、再分发或在其他项
 | `art/nova.svg` | NOVA 项目图标 | 仓库未另列图标许可 |
 | `art/knights*.png`、`art/myths*.png`、`art/navigators*.png` | 使用 imagegen 生成的 12 张角色图集，提示词保存在 art 目录 | 仓库未另列图集许可 |
 | `art/fanren_hanli.png`、`art/fanren_nangongwan.png`、`art/fanren_ziling.png`、`art/fanren_yinyue.png` | 用户提供的《凡人修仙传》角色设定图，来源与取景见 [主题说明](docs/fanren.md) | 不在 MIT 许可范围内 |
-| `art/fanren_cast_*.png` | 用户提供的 53 张角色设定图的运行时图集。各编号与文件见[角色对照表](docs/fanren.md) | 不在 MIT 许可范围内 |
+| `art/fanren_cast_*.png` | 用户提供的 52 张角色设定图的运行时图集。各编号与文件见[角色对照表](docs/fanren.md) | 不在 MIT 许可范围内 |
+| `art/fanren_zhongshenshi.png` | 基于用户提供的仲神师截图，使用 imagegen 制作透明背景立绘 | 不在 MIT 许可范围内 |
 | `art/fanren_mupeiling_green_ref.png` | 用户提供的绿衣慕沛灵近照，用于 73 号卡面五官和抽奖头像 | 不在 MIT 许可范围内 |
 | `art/fanren_mupeiling_red.png`、`art/fanren_mupeiling_green.png` | 以用户提供的红衣和绿衣慕沛灵单人参考图为基础，使用 imagegen 生成透明背景立绘 | 不在 MIT 许可范围内 |
 | `art/fanren_mountains.png`、`art/fanren_sword.png`、`art/fanren_jade.png` | 使用 imagegen 生成的山海背景、飞剑和金边卡底，见 [主题说明](docs/fanren.md) | 未另列许可 |
