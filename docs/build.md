@@ -124,7 +124,7 @@ git push origin refs/tags/v1.2.3
 ```
 
 1. 手动运行和推送新标签都会在 Windows x64、Linux x64 和 macOS Apple 芯片运行器上检查项目文件，运行 Node.js 测试，校验并安装 Godot 4.8，运行无界面回归。Linux 还会在虚拟显示器上运行窗口测试。每组 Godot 测试须在时限内以零状态退出，输出对应的 `NOVA_TEST_DONE` 标记，且日志中无引擎错误。现场显卡、投影和音响仍需实测。
-2. Windows 任务另外构建两套网页版，复用字体缓存执行 `node nova.js test android`，用 7-Zip 解压后在 Chrome 和 WebKit 中执行上述回归。新标签触发时，各系统再核对工作区与标签，打包和测试对应的桌面程序。macOS 生成通用版，自动启动测试使用 Apple 芯片。
+2. Windows 任务构建 PC 网页版，复用字体缓存执行 `node nova.js test android`，用 7-Zip 解压后在 Chrome 中测试。独立的 Linux 任务构建并解压手机网页版，在虚拟显示器上用 WebKit 和 Chrome 测试触控操作。新标签触发时，各系统再核对工作区与标签，打包和测试对应的桌面程序。macOS 生成通用版，自动启动测试使用 Apple 芯片。
 3. 三个平台检查通过后，稳定版会在隔离的 `android-release` 环境内构建正式签名的 Android ZIP，校验 APK 的包名、证书、权限和对齐。签名或指纹验证失败会阻止整次稳定版发布。发布任务会检查所有 ZIP 的完整性，从 Android ZIP 提取 `NOVA.apk` 并与签名任务的摘要比对。工作流会核对远程标签指向的提交与各包中的目标、标签、提交、存档格式和工作区状态。通过后生成 `SHA256SUMS.txt`，为原标签创建带自动发行说明的 Release。只有发布任务使用仓库自带令牌的 `contents: write` 权限，无需额外配置个人令牌。
 
 若构建失败，可在 Actions 中查看失败平台的日志。临时网络问题可重跑失败任务。若需要修改源码，请提交修复并推送新标签。工作流不会覆盖已发布的同名 Release。

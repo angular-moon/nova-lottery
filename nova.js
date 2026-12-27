@@ -106,10 +106,10 @@ function launch(engine, demo) {
 
 function browserTests(edition) {
   const run = (target, ...args) => execFileSync(process.execPath, ['tools/' + target + '/smoke.js', ...args],
-    { cwd: root, stdio: 'inherit', windowsHide: true, timeout: 600000 });
+    { cwd: root, stdio: 'inherit', windowsHide: true, timeout: target === 'mobile' && process.env.GITHUB_ACTIONS ? 1200000 : 600000 });
   if (edition === 'web' || edition === 'all') run('web', 'chrome');
   if (edition === 'mobile' || edition === 'all') {
-    for (const engine of ['chrome', 'webkit']) {
+    for (const engine of ['webkit', 'chrome']) {
       run('mobile', engine);
       run('mobile', engine, '--practice');
     }

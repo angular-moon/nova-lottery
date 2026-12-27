@@ -15,7 +15,8 @@ class SlowStore extends Store:
 			return super.save(event)
 		if OS.get_thread_caller_id()==OS.get_main_thread_id():
 			return "同步存盘阻塞舞台"
-		var deadline:=Time.get_ticks_msec()+5000
+		# Software rendering can take over five seconds for the ten input frames.
+		var deadline:=Time.get_ticks_msec()+60000
 		while not release.try_wait():
 			if Time.get_ticks_msec()>=deadline:
 				return "测试等待超时"
@@ -77,7 +78,9 @@ func run():
 	app.output.screen.close_requested.emit()
 	age=stage.age
 	disk.release.post()
+	var deadline:=Time.get_ticks_msec()+30000
 	while not disk.published.try_wait():
+		assert(Time.get_ticks_msec()<deadline,"The test writer did not publish the locked round")
 		await process_frame
 	await process_frame
 	var saved:Dictionary=disk.load_event(live.data.key).event

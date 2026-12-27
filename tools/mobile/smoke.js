@@ -28,7 +28,10 @@ async function main() {
   const errors = [];
   const snap = name=>page.screenshot({path:path.join(dir,name+'.jpg'),scale:'css',type:'jpeg',quality:93});
   try {
-    browser = await (iphone ? pw.webkit.launch() : pw.chromium.launch({channel:'chrome',args:['--enable-gpu']}));
+    const virtualDisplay = software && process.platform === 'linux' && !!process.env.DISPLAY;
+    const args = virtualDisplay ? ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=gl'] : ['--enable-gpu'];
+    browser = await (iphone ? pw.webkit.launch({headless:!virtualDisplay}) :
+      pw.chromium.launch({channel:'chrome',args,headless:!virtualDisplay}));
     const recordVideo=record ? {dir:path.join(scratch,'recordings'), size:{
       width:profile.viewport.width + profile.viewport.width % 2, height:profile.viewport.height + profile.viewport.height % 2
     }} : undefined;
