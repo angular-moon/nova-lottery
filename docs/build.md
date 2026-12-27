@@ -19,13 +19,13 @@
 
 ## 首次构建与离线复用
 
-默认构建不联网。缺少模板时，在命令末尾加 `--fetch-template`。下面的命令会准备全部模板、字体和许可，并生成六个发行包。
+默认构建不联网。首次构建或缓存不全时，在命令末尾加 `--fetch-template`。下面的命令会准备模板、中文字体、字体许可和 Android 扫码依赖，并生成六个发行包。
 
 ```text
 node nova.js build all --fetch-template
 ```
 
-脚本先校验 `build/.cache/` 和本机 Godot 4.8 stable 已安装的发行模板。只下载缺少或校验失败的目标，按 HTTP Range 分块读取 [Godot 4.8 官方模板包](https://godotengine.org/download/archive/4.8-stable/)，分别核对压缩数据和解压文件的 SHA-256。校验通过后才写入缓存。若网络不支持分段下载，可用 Godot 编辑器安装同版本模板。两个网页版使用同一份单线程模板。Android 使用原生发行模板，与网页版共用经 SHA-256 校验的中文字体及许可。离线构建前，需先准备好下表中对应的文件。
+脚本先校验 `build/.cache/` 和本机 Godot 4.8 stable 已安装的发行模板。只下载缺少或校验失败的目标，按 HTTP Range 分块读取 [Godot 4.8 官方模板包](https://godotengine.org/download/archive/4.8-stable/)，分别核对压缩数据和解压文件的 SHA-256。校验通过后才写入缓存。若网络不支持分段下载，可用 Godot 编辑器安装同版本模板。两个网页版使用同一份单线程模板。Android 使用原生发行模板，与网页版共用经 SHA-256 校验的中文字体及许可。离线构建前，需先准备好下表中对应的文件。[Android 应用](#android-应用)还需缓存 ZXing Core。
 
 | 缓存文件 | 下载量 |
 | --- | --- |
@@ -38,11 +38,13 @@ node nova.js build all --fetch-template
 
 ## Android 应用
 
-应用以 Godot 的 Android 发行模板直接运行，使用独立触控界面和桌面版的抽奖、存档、名单解析与舞台代码。安装后不需要电脑、浏览器或网络。名单与导出文件通过系统文件选择器读写。包内包含 ARM64 和 x86_64 库，最低 Android 7.0（API 24），目标 API 36。建议在支持 Vulkan 的手机上使用。详见 [Android 操作说明](../tools/android/README.md)。
+应用使用 Godot 预编译的 Android 发行模板，配有独立触控界面，与桌面版共用抽奖、存档、名单解析及舞台代码。包内包含 ARM64 和 x86_64 库，最低 Android 7.0（API 24），目标 API 36。建议在支持 Vulkan 的手机上使用。详见 [Android 操作说明](../tools/android/README.md)。
 
-1. 安装 JDK 17 并设置 `JAVA_HOME`。安装 Android SDK，将 `ANDROID_HOME` 指向 SDK 根目录。使用 SDK Manager 安装 Command-line Tools（latest）、Platform Tools、Android SDK Platform 36 和 Build Tools 36.1.0。使用预编译模板时无需编译引擎。
-2. 首次运行 `node nova.js build android --fetch-template`，以后可用 `node nova.js build android` 离线重建。脚本同时支持 `ANDROID_SDK_ROOT`、系统默认的 SDK 目录，以及在本仓库 `.tmp/android-tools/java` 和 `.tmp/android-tools/sdk` 下准备的便携环境。
-3. 输出为 `build/NOVA-Android/NOVA.apk` 和 `build/NOVA-Android.zip`。构建会进行 16 KB 原生库对齐、签名、解压校验，并检查启动入口、架构、许可与权限。ZIP 内的 `BUILD.json` 标明包名、签名类型、版本号和 APK 摘要。
+APK 声明 `android.permission.CAMERA` 和 `android.permission.INTERNET`。首次扫码时申请相机权限，识别过程在设备内完成，画面不上传。应用通过局域网 HTTP 从电脑接收一份名单，不自动同步名单或活动。录入、使用系统文件选择器导入本地文件和抽奖都可离线进行。
+
+1. 安装完整的 JDK 17 并设置 `JAVA_HOME`。将 `ANDROID_HOME` 指向 Android SDK 根目录。使用 SDK Manager 安装 Command-line Tools（latest）、Platform Tools、Android SDK Platform 36 和 Build Tools 36.1.0。构建扫码组件会调用 JDK 的 `javac` 和 Build Tools 的 D8，无需重新编译 Godot 引擎。
+2. 首次运行 `node nova.js build android --fetch-template`，除模板和字体外还会准备 ZXing Core 3.5.3，缓存到 `build/.cache/zxing-core-3.5.3.jar`。缓存齐备后可用 `node nova.js build android` 离线重建。脚本同时支持 `ANDROID_SDK_ROOT`、系统默认的 SDK 目录，以及在本仓库 `.tmp/android-tools/java` 和 `.tmp/android-tools/sdk` 下准备的便携环境。
+3. 输出为 `build/NOVA-Android/NOVA.apk` 和 `build/NOVA-Android.zip`。构建会进行 16 KB 原生库对齐、签名、解压校验，并检查启动入口、架构、许可与权限。ZXing 许可证随包提供，APK 中的路径为 `assets/legal/ZXing-LICENSE.txt`。ZIP 内的 `BUILD.json` 标明包名、签名类型、版本号和 APK 摘要。
 
 ### 签名和更新
 
@@ -65,14 +67,15 @@ node nova.js build all --fetch-template
 正式应用使用 `org.novalottery.app`，密钥别名为 `nova-release`。证书 SHA-256 指纹为 `19929561cda0d11e541c5f73f9ee4b634ebea041c6ed9b3359bff74ff4d22c78`。证书有效期至 2056 年 12 月。签名任务从 APK 读取实际证书并与 [构建脚本](../tools/android/build.js) 中固定的指纹比对，结果也写入 `BUILD.json`。
 
 - GitHub 的 `android-release` 环境只允许匹配 `v*.*.*` 的标签。环境机密 `NOVA_ANDROID_KEYSTORE_B64` 保存 PKCS12 密钥库的 Base64 编码，`NOVA_ANDROID_STORE_PASS` 保存口令。仅签名步骤使用这些机密，密钥库临时文件在步骤退出时清理。请限制版本标签和工作流的写入权限。
-- 创建密钥的 Windows 账号在 `%LOCALAPPDATA%\NOVA-Lottery\signing` 中保存 `nova-release.p12` 和 DPAPI 保护的 `nova-release.dpapi`。在干净的正式版本标签上，准备好模板和字体缓存后，用 PowerShell 7 运行 `./tools/android/release.ps1`。常规 `node nova.js build android` 默认继续生成测试版。
+- 创建密钥的 Windows 账号在 `%LOCALAPPDATA%\NOVA-Lottery\signing` 中保存 `nova-release.p12` 和 DPAPI 保护的 `nova-release.dpapi`。在干净的正式版本标签上，准备好模板、字体和 ZXing 缓存后，用 PowerShell 7 运行 `./tools/android/release.ps1`。常规 `node nova.js build android` 默认继续生成测试版。
 - **异机备份**　DPAPI 口令依赖原 Windows 账号和系统。用 PowerShell 7 运行 `./tools/android/release.ps1 -BackupTo 'E:\NOVA-release-backup.p12'`，将示例路径换为仓库外安全介质上的新文件。按提示设置并复核独立口令，核对证书指纹，将口令与备份分开保管。更换构建机时可用备份和独立口令配置上面的签名变量。请勿把密钥、口令或备份上传到 Release。
 
 ### 验证 Android
 
-- `node nova.js test android` 在临时项目测试名单导入、贴入表格、奖项配置、存档重载、作废和导出。需要前面构建缓存中的中文字体与许可，可由任一网页版的构建准备。该步骤无需 SDK 或连接手机。
+- `node nova.js test android` 在临时项目测试名单库的 CSV、Excel 和 NOVA JSON 导入、预览和选用，以及粘贴表格、奖项配置、存档重载、作废和导出。需要前面构建缓存中的中文字体与许可，可由任一网页版的构建准备。该步骤无需 SDK 或连接手机。
 - `node nova.js test android --with-display` 追加电脑端窗口测试，检查舞台取消、锁定重播、画质和横竖屏切换。
-- 将 APK 传到目标手机安装。使用虚构名单，在离线状态下测试文件选择、键盘、彩排和正式开奖。锁定并看到结果后，先不确认，关闭应用再从历史活动重播。核对人选与顺序，确认后导出 CSV 并检查工号。覆盖安装前后再核对历史活动。
+- 将 APK 传到目标手机安装。离线打开「名单库」，点「下载模板」保存 CSV，再用「导入名单」选取文件。用虚构名单检查「确认导入」仅入库、空草稿单份名单可「导入并选用」、已有人员时选用需确认替换。再测试键盘、彩排和正式开奖。锁定并看到结果后，先不确认，关闭应用再从历史活动重播。核对人选与顺序，确认后导出 CSV 并检查工号。覆盖安装前后再核对历史活动。
+- 在可信局域网内用电脑分享一份虚构名单。手机打开「名单库」→「扫码接收」，先拒绝相机权限并确认仍可从文件导入，再允许权限并扫码。核对预览和同名另存结果，确认退出扫码后相机关闭、已领取的二维码无法重用。
 
 ## 启动网页版
 

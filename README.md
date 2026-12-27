@@ -1,6 +1,6 @@
 # nova-lottery
 
-「NOVA · 星耀盛典」是用 Godot 开发的年会抽奖程序。桌面版、Android 应用、PC 网页版和手机网页版都可独立导入名单、设置奖项、彩排、开奖、恢复活动和导出结果。桌面版另支持投影分屏和手机遥控。
+「NOVA · 星耀盛典」是用 Godot 开发的年会抽奖程序。桌面版、Android 应用、PC 网页版和手机网页版都可独立[编辑或导入名单](docs/README.md#员工与角色)、设置奖项、彩排、开奖、恢复活动和导出结果。桌面版另支持投影分屏和手机遥控。
 
 项目源码采用 [MIT 许可证](LICENSE)。内置音乐和音效由 Codex 生成，随 NOVA 免费发行，详见[素材与许可](ASSET_LICENSES.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。参与开发请先阅读[贡献指南](CONTRIBUTING.md)和[安全问题反馈](SECURITY.md)。
 
@@ -9,7 +9,7 @@
 | 使用场景 | 启动方式 |
 | --- | --- |
 | 现场大屏、投影或手机遥控 | 解压 Windows、Linux 或 macOS 发行包，运行桌面程序 |
-| [Android 离线抽奖](tools/android/README.md) | 在 64 位 Android 手机上安装 `NOVA-Android.zip` 内的 `NOVA.apk`，打开 NOVA。无需电脑或网络 |
+| [Android 离线抽奖](tools/android/README.md) | 在 64 位 Android 手机上安装 `NOVA-Android.zip` 内的 `NOVA.apk`。可离线录入、导入文件和抽奖，也可在局域网内扫码接收电脑名单 |
 | [PC 浏览器抽奖](tools/web/README.md) | 解压 `NOVA-Web.zip`，在目录内运行 `node serve.cjs`，在本机 Chrome 或 Edge 打开显示的地址 |
 | [手机浏览器抽奖](tools/mobile/README.md) | 解压 `NOVA-Mobile.zip`，运行 `node serve.cjs --addresses`，再运行 `node serve.cjs 电脑私网IPv4`。用同网 Android Chrome 或 iPhone Safari 打开完整地址 |
 
@@ -33,7 +33,7 @@
 | `node nova.js build linux` | 指定目标平台，可选 `windows`、`linux`、`macos`、`web`、`mobile` 或 `android` |
 | `node nova.js build desktop` | 一次导出三个桌面版本 |
 | `node nova.js build android --fetch-template` | [配置 JDK 和 Android SDK](docs/build.md#android-应用) 后生成 `build/NOVA-Android/NOVA.apk` 和配套 ZIP |
-| `node nova.js build all --fetch-template` | 首次下载并校验缺少的模板、中文字体和许可，生成六个 ZIP |
+| `node nova.js build all --fetch-template` | 首次准备模板、中文字体、字体许可和 Android 扫码依赖，生成六个 ZIP |
 | `node nova.js build all` | 使用已有缓存离线构建六个版本，含 Android |
 | `node nova.js serve web` | 启动已构建的 PC 网页版，默认仅本机 8765 端口 |
 | `node nova.js serve mobile` | 在本机 8766 端口预览已构建的手机版 |
@@ -64,6 +64,12 @@ CLI 会搜索 PATH 和项目根目录，也会检查 Windows 的 WinGet 安装�
 - 仓库只保留[虚构示例名单](employees.example.csv)。请将真实名单、中奖明细和活动备份保存在项目目录之外。
 
 ## 现场设置
+
+新建活动后，打开[名单库](docs/README.md#名单库)，点「下载模板」获取示例 CSV，或点「导入名单」选择 Excel、UTF-8 CSV 或 NOVA JSON 文件。桌面版和 PC 网页版也可直接拖入文件。核对预览后，点「确认导入」只保存到名单库。草稿为空且只有一份名单时，可点「导入并选用」直接用于本场。
+
+手动添加或编辑人员后，点「保存名单」并命名。下次在「名单库」点「选用」即可复用，草稿已有人员时需确认替换。各端支持[用 Excel 编辑或备份名单](docs/README.md#用-excel-修改或备份名单)，也可以导出 NOVA JSON。
+
+电脑和手机连入同一可信局域网后，在电脑「名单库」点「扫码分享」生成二维码。在 Android 应用打开「名单库」→「扫码接收」，首次使用时允许相机权限。对准二维码，核对收到的名单后点「确认导入」。[扫码分享](docs/README.md#从电脑扫码接收)使用明文 HTTP，2 分钟内限领一次。
 
 单屏抽奖时，点右上角喇叭左侧的[设置图标](preview/stage-settings.png)，在「舞台画质」中切换「原画」或「流畅」。抽奖中也能切换，当前轮次和声音保持不变。默认使用「原画」，低配置电脑可选「流畅」降低 3D 渲染分辨率。画质保存在本机，与「投影与遥控」共用。
 

@@ -44,6 +44,7 @@ NOVA-名单*.json
 /preview/desk-*.png
 !/preview/desk-home.png
 !/preview/desk-setup.png
+!/preview/desk-roster-library.png
 !/preview/desk-motion.png
 !/preview/desk-winners.png
 !/preview/desk-summary.png
