@@ -436,6 +436,7 @@ func _process(frame_delta:float):
 	var pace := 1.
 	var blast := -1.
 	var rank := pool.tier
+	var sword_array:=library.fanren and rank==0
 	phase = -1.
 	hud.fade=1.
 	if collection.gallery:
@@ -483,7 +484,12 @@ func _process(frame_delta:float):
 				action_age+=dt*pace*rate
 				blast=action_age
 				victory=smoothstep(.36,1.88,phase)
-				collection.emerge(phase,elapsed)
+				# Hold the backs inside the array until the blades are in place.
+				# Rejoin the regular card animation before the flip cue.
+				var card_phase:=phase
+				if sword_array:
+					card_phase*=smoothstep(1.13,1.49,phase)
+				collection.emerge(card_phase,elapsed)
 				if rank<3 and phase>=Grades.BRAKE and previous_phase<Grades.BRAKE:
 					sound.play("brake")
 				if phase>=Grades.FLIP and previous_phase<Grades.FLIP:
@@ -521,9 +527,9 @@ func _process(frame_delta:float):
 		particle_phase=Grades.FINISH+hold_time+age
 		blast=action_age+hold_time+age
 		opacity=1.-smoothstep(.0,.43,age)
-	galaxy.sparks(particle_phase,blast,opacity)
-	crystals.advance(particle_phase if rank<3 else -1.,blast,opacity)
-	var unfold:=smoothstep(.52,1.67,phase)
+	galaxy.sparks(particle_phase,blast,0. if sword_array else opacity)
+	crystals.advance(particle_phase if rank<3 and not sword_array else -1.,blast,opacity)
+	var unfold:=smoothstep(.025,.21,phase) if sword_array else smoothstep(.52,1.67,phase)
 	var folding:=0.
 	if state==Mode.RESET:
 		folding=smoothstep(.01,.63,age)

@@ -3,10 +3,8 @@ extends MultiMeshInstance3D
 # Local axes run from pommel to point (+X), across the cutting edges (+Y)
 # and up the blade ridge (+Z). The entire array shares one two-surface mesh.
 const Grades=preload("res://scripts/grades.gd")
-const LEAD:=12
-const GUARD:=24
-const STREAM:=36
-const COUNT:=LEAD+GUARD+STREAM
+const COUNT:=72
+const HEIGHTS:=[1.,.93,.66,.72,.65,.93]
 var metal:=ShaderMaterial.new()
 var aura:=ShaderMaterial.new()
 
@@ -25,7 +23,7 @@ func _ready():
 	cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 # A faceted loft through sections (distance, half width, half depth, offset).
-# Four sides give the jade blade its central ridge. The fittings are octagonal.
+# The blade, brass edges and hilt use the same normalized length scale.
 func loft(mesh:ImmediateMesh,sections:Array,kind:float,sides:=8):
 	var prev:=PackedVector3Array()
 	for s:Vector4 in sections:
@@ -46,41 +44,47 @@ func loft(mesh:ImmediateMesh,sections:Array,kind:float,sides:=8):
 func forge() -> ImmediateMesh:
 	var mesh:=ImmediateMesh.new()
 	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES,metal)
-	# Polished central arris, double bevel, spear point.
-	loft(mesh,[Vector4(.208,.016,.008,0),Vector4(.255,.024,.010,0),
-		Vector4(.83,.015,.006,0),Vector4(.922,.011,.004,0),Vector4(1.,.0001,.0001,0)],0.,4)
-	loft(mesh,[Vector4(.002,.001,.001,0),Vector4(.048,.014,.014,0),
-		Vector4(.184,.013,.013,0),Vector4(.218,.022,.017,0)],1.)
-	# Bamboo joints in gold, spearhead pommel and a pair of swept leaf quillons.
-	for x:float in [.046,.09,.134,.176]:
-		loft(mesh,[Vector4(x-.005,.013,.013,0),Vector4(x,.018,.018,0),Vector4(x+.005,.013,.013,0)],2.)
-	loft(mesh,[Vector4(0,.001,.001,0),Vector4(.028,.026,.02,0),Vector4(.053,.011,.011,0)],2.,6)
+	# Flat pommel, carved jade grip and low circular guard. X is measured
+	# from the pommel, with the guard a quarter of the way to the point.
+	loft(mesh,[Vector4(0,.0001,.0001,0),Vector4(.001,.034,.034,0),
+		Vector4(.009,.034,.034,0),Vector4(.014,.028,.028,0),
+		Vector4(.036,.019,.019,0),Vector4(.206,.018,.018,0),
+		Vector4(.229,.021,.021,0),Vector4(.242,.029,.029,0)],1.,12)
+	for joint:float in [.012,.101,.115,.127,.184,.198,.212,.226]:
+		var radius:=.031 if joint<.02 else .022
+		loft(mesh,[Vector4(joint-.004,radius-.004,radius-.004,0),Vector4(joint-.002,radius,radius,0),
+			Vector4(joint+.002,radius,radius,0),Vector4(joint+.005,radius-.004,radius-.004,0)],3.,10)
+	loft(mesh,[Vector4(.235,.021,.021,0),Vector4(.238,.066,.066,0),
+		Vector4(.241,.070,.070,0),Vector4(.254,.069,.069,0),
+		Vector4(.258,.066,.066,0),Vector4(.259,.042,.041,0)],3.,20)
+	loft(mesh,[Vector4(.244,.069,.069,0),Vector4(.246,.071,.071,0),
+		Vector4(.251,.071,.071,0),Vector4(.253,.069,.069,0)],2.,20)
+
+	# Waisted throat and straight double-edged blade, tapering into a
+	# green point. The gold cutting edges end before the point.
+	var profile:=[Vector4(.256,.047,.033,0),Vector4(.264,.036,.027,0),
+		Vector4(.276,.027,.021,0),Vector4(.284,.026,.019,0),
+		Vector4(.294,.032,.016,0),Vector4(.306,.032,.016,0),
+		Vector4(.90,.020,.010,0),Vector4(.925,.019,.009,0),
+		Vector4(.947,.015,.007,0),Vector4(1.,.001,.001,0)]
+	loft(mesh,profile,0.,8)
 	for side:float in [-1.,1.]:
-		loft(mesh,[Vector4(.164,.002,.002,.045*side),Vector4(.207,.014,.008,.041*side),
-			Vector4(.23,.019,.012,.026*side),Vector4(.31,.001,.001,.017*side)],2.,4)
-		loft(mesh,[Vector4(.20,.010,.008,.018*side),Vector4(.225,.014,.01,.041*side),
-			Vector4(.27,.008,.005,.054*side),Vector4(.3,.001,.001,.067*side)],2.,4)
-	loft(mesh,[Vector4(.176,.013,.013,0),Vector4(.209,.033,.018,0),
-		Vector4(.235,.030,.018,0),Vector4(.326,.001,.011,0)],2.)
-	# Brass collar and convex green stone at the guard.
-	var coin:=Vector3(.213,0,0)
-	for i in 24:
-		var a:=TAU*i/24.
-		var b:=TAU*(i+1)/24.
-		for face:float in [1.,-1.]:
-			var u:=Vector3(cos(a),face*sin(a),0.)
-			var v:=Vector3(cos(b),face*sin(b),0.)
-			var front:=Vector3.BACK*face
-			var rim:=coin+front*.026
-			var outside:=coin+front*.016
-			for p in [outside+.034*u,outside+.034*v,rim+.027*u,rim+.027*u,outside+.034*v,rim+.027*v]:
-				mesh.surface_set_uv(Vector2(p.x,2.))
-				mesh.surface_set_normal((front+u).normalized())
-				mesh.surface_add_vertex(p)
-			for p in [rim+.027*u,rim+.027*v,coin+front*.035]:
-				mesh.surface_set_uv(Vector2(p.x,3.))
-				mesh.surface_set_normal((p-coin).normalized())
-				mesh.surface_add_vertex(p)
+		var bevel:=[]
+		for p:Vector4 in profile.slice(0,-1):
+			var w:=.004 if p.x<.9 else .004*clampf((.947-p.x)/.047,.01,1.)
+			bevel.append(Vector4(p.x,w,w*1.42,p.y*side))
+		loft(mesh,bevel,2.,6)
+	# Bamboo spine. Each raised collar has a narrow lip and a recessed
+	# shoulder. Internodes become shorter and narrower towards the tip.
+	var spine:=[Vector4(.292,.019,.016,0)]
+	for joint:float in [.298,.40,.486,.56,.63,.69,.745,.80,.86,.912]:
+		var w:=lerpf(.0135,.0052,(joint-.298)/.614)
+		var h:=w+.007
+		spine.append_array([Vector4(joint-.009,w,h,0),Vector4(joint-.003,w*1.29,h+.002,0),
+			Vector4(joint,w*1.32,h+.003,0),Vector4(joint+.004,w,h,0),
+			Vector4(joint+.019,w*.89,h-.001,0)])
+	spine.append(Vector4(.992,.0001,.0001,0))
+	loft(mesh,spine,4.,8)
 	mesh.surface_end()
 	# A soft sheath of light, independent of the geometry's metal highlights.
 	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES,aura)
@@ -91,93 +95,56 @@ func forge() -> ImmediateMesh:
 	mesh.surface_end()
 	return mesh
 
-func advance(clock:float,phase:float,amount:float,fold:float,seats:int,drift:Vector2):
-	var ignite:=smoothstep(Grades.FLIP-.12,Grades.FLIP+.04,phase)*(1.-smoothstep(Grades.FLIP+.04,2.15,phase))
+# The seal and all 72 hilts share a center and an opening angle. Keep the
+# complete wheel in frame before pushing in behind the winner portraits.
+func advance(clock:float,phase:float,amount:float,fold:float,seats:int,drift:Vector2,seal:ShaderMaterial):
+	var ignite:=smoothstep(Grades.FLIP-.12,Grades.FLIP+.04,phase)*(1.-smoothstep(Grades.FLIP+.04,2.04,phase))
+	var reveal:=smoothstep(1.12,1.91,phase)
+	var bloom:=smoothstep(.27,.87,phase)
+	var scale_out:=1.-fold
+	var zoom:=lerpf(.85,1.25+.085*mini(seats-1,2),reveal)+.062*ignite
+	var radius:=(135.+69.*bloom)*zoom*scale_out
+	var spin:=clock*.071-1.23*(1.-bloom)-.26*(1.-reveal)+fold*.44
+	var center:=drift*12.
+	seal.set_shader_parameter("radius",radius)
+	seal.set_shader_parameter("spin",spin)
+	seal.set_shader_parameter("ignite",ignite)
+	seal.set_shader_parameter("tilt",center)
 	for mat in [metal,aura]:
 		mat.set_shader_parameter("clock",clock)
 		mat.set_shader_parameter("intensity",amount)
 		mat.set_shader_parameter("ignite",ignite)
-	var gather:=1.-smoothstep(.63,1.68,phase)
-	var group:=seats>2
+
 	for i in COUNT:
-		var hero:=i<LEAD
-		var outer:=i>=LEAD+GUARD
-		var j:=i if hero else (i-LEAD-GUARD if outer else i-LEAD)
-		var count:=LEAD if hero else (STREAM if outer else GUARD)
-		var step_angle:=TAU*j/count
-		var seed:=step_angle*3.+clock*1.6
-		var origin:Vector3
-		var heading:Vector3
-		var span:float
-		var light:float
-		var start:float
-		if hero:
-			# Six pairs sweep from bottom to top. With three or four winners
-			# reserve the area above the card crests for the main blades.
-			var side:=-1. if j%2==0 else 1.
-			var u:=float(j/2)/5.
-			var arc:=lerpf(-.89,.415,u)+.022*sin(seed)
-			var angle:=lerpf(-.08,1.27,u)+.027*sin(seed*.74)
-			origin=Vector3(side*340.*cos(arc),306.*sin(arc)-9.,24.*sin(seed))
-			span=403.+79.*sin(u*PI)-139.*u
-			if seats==2:
-				angle=lerpf(-.34,1.16,u)+.023*sin(seed)
-				origin=Vector3(side*(476.+65.*sin(PI*u)),-198.+380.*u,19.*sin(seed))
-				span=329.-124.*u+15.*sin(PI*u)
-			elif group:
-				origin=Vector3(side*(251.+u*445.),264.-u*29.,34.*sin(seed))
-				angle=.85-.5*u+.026*sin(seed)
-				span=166.+34.*sin(PI*u)
-			heading=Vector3(side*cos(angle),sin(angle),.09*cos(seed))
-			light=1.
-			start=.69+.30*u
-		else:
-			# Two inclined counter-rotating orbits. The far tips bank along
-			# the tangent while the nearer swords stand on guard.
-			var spin:=(-1. if outer else 1.)*(clock*(.33 if outer else .219)-2.42*gather)
-			var a:=step_angle+spin
-			var c:=cos(a)
-			var s:=sin(a)
-			var rx:=794. if outer else (677. if seats==2 else 546.)
-			var ry:=308. if outer else 203.
-			var shear:=-.082 if outer else .046
-			if group:
-				rx=845. if outer else 739.
-				ry=324. if outer else 285.
-				shear*=.4
-			var depth:=(194. if outer else -154.)*s-113.
-			origin=Vector3(rx*c,ry*s+shear*rx*c+8.*sin(seed),depth)
-			var bright:=1.-smoothstep(1.24,1.92,phase)
-			light=((.48 if outer else .36)+.42*bright)*smoothstep(.14,.46,absf(c))
-			if outer:
-				heading=Vector3(s,-.39*c+shear*s,-.24*c)
-				span=82.+13.*(1.+s)
-			else:
-				heading=Vector3(-s,.397*c-shear*s,-.28*c)
-				span=104.+17.*(1.-s)
-				if group:
-					span*=.81
-			start=.39+.28*float(j%6)/5.+(.09 if outer else 0.)
-		# Launch from depth in staggered streams, brake at the flip and
-		# flare out with the impact. Reverse into the seal on reset.
-		var open:=smoothstep(start,start+(.88 if hero else .83),phase)*(1.-fold)
-		var turn:=(1.-open)*(1.12 if hero else 1.26)
-		if hero and j%2==1:
-			turn=-turn
-		var spring:=sin(open*PI)
-		origin=origin.rotated(Vector3.BACK,turn)*open
-		origin.z-=440.*(1.-open)
-		origin+=Vector3(drift.x,-drift.y,0.)*(24. if hero else -14.)
-		origin*=1.+.046*ignite
-		heading=heading.rotated(Vector3.BACK,turn+spring*(signf(turn)*.35 if hero else .67))
-		heading.z+=spring*.56
-		var x:=heading.normalized()
-		var y:=Vector3.BACK.cross(x).normalized()
-		y=y.rotated(x,.28*sin(seed*.72)+1.26*spring)
-		var length:=span*maxf(open,.001)*(1.+.065*ignite)
-		var pose:=Transform3D(Basis(x,y,x.cross(y)).scaled(Vector3.ONE*length),origin)
-		# Transparent instances are submitted in index order. Draw the
-		# primary blades last so the distant rings pass behind them.
-		var slot:=(COUNT-LEAD+i) if hero else i-LEAD
-		multimesh.set_instance_transform(slot,pose)
-		multimesh.set_instance_custom_data(slot,Color(light*open,float(i)/COUNT,spring,1. if hero else 0.))
+		# A long blade with two flanking blades and a shorter rank in
+		# between gives each of the twelve sectors a scalloped silhouette.
+		var slot:=i%6
+		var variation:=sin(float(i)*23.13)
+		var size:float=HEIGHTS[slot]+.022*cos(float(i)*17.31)
+		var open:=smoothstep(.34+.24*(1.-size)+.055*variation,.79+.14*(1.-size),phase)
+		var angle:=TAU*i/COUNT+spin-.012*sin(TAU*slot/6.)
+		var ray:=Vector3(cos(angle),sin(angle),0.)
+		var wave:=3.*angle-clock*1.43
+		var root:=radius+(25.*variation+10.*sin(wave)+14.*cos(angle*13.))*zoom*scale_out
+		var pos:=ray*root*open
+		pos.z=-235.*(1.-open)-182.*(1.-size)+26.*sin(wave)
+		var axis:=(ray+Vector3.BACK*(.56*(1.-open)+.112*cos(wave))).normalized()
+		var roll:=.39*sin(wave)+.42*variation+1.18*(1.-open)
+		var span:=size*(345.+7.*sin(wave))*open*zoom*scale_out
+		var fade:=open*clampf(size+.18,.78,1.)
+		var solo:=0.
+		# One of the actual swords descends in close-up, then draws back
+		# into the array. No extra, permanently oversized "hero" swords.
+		if i==3*COUNT/4 and phase<.82:
+			solo=1.-smoothstep(.49,.82,phase)
+			var rise:=smoothstep(.0,.25,phase)
+			axis=axis.lerp(Vector3.DOWN,solo).normalized()
+			pos=pos.lerp(Vector3(0,350.+168.*(1.-rise)+12.*sin(phase*8.),0.),solo)
+			roll=lerpf(roll,1.53*(1.-rise)-.22+.39*phase,solo)
+			span=lerpf(span,762.-56.*rise,solo)
+			fade=lerpf(fade,1.,solo)
+		pos+=Vector3(center.x,-center.y,0.)
+		var y:=Vector3.BACK.cross(axis).normalized().rotated(axis,roll)
+		var basis:=Basis(axis,y,axis.cross(y)).scaled(Vector3.ONE*maxf(.001,span))
+		multimesh.set_instance_transform(i,Transform3D(basis,pos))
+		multimesh.set_instance_custom_data(i,Color(fade,float(i)/COUNT,size,solo))

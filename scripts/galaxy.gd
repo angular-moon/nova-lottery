@@ -400,6 +400,9 @@ func animate(dt:float, energy:float, collapse:float, dark:float, victory:float, 
 	materials.black_hole.set_shader_parameter("dim",maxf(maxf(dark,victory),.78*(1.-motion_fade)))
 	materials.black_hole.set_shader_parameter("collapse",collapse)
 	var shade := maxf(shadow,maxf(victory*.71,collapse*.98))
+	if portrait_library.fanren and rank==0 and phase>=0.:
+		# Leave the sky behind the circular seal free of orbital trails.
+		shade=maxf(shade,.97)
 	materials.dust.set_shader_parameter("dim",maxf(shade,1.-motion_fade))
 	materials.dust.set_shader_parameter("collapse",collapse)
 	materials.belt.set_shader_parameter("dim",shade)

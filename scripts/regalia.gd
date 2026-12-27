@@ -9,6 +9,8 @@ const Orbit = preload("res://shaders/orrery.gdshader")
 var fanren:=false
 var seats:=1
 var swords:BambooArray
+var sword_seal:=ShaderMaterial.new()
+var seal_plane:MeshInstance3D
 var wings: Array[MeshInstance3D] = []
 var forms: Array[ImmediateMesh] = []
 var frame := Node3D.new()
@@ -30,9 +32,11 @@ func _ready():
 	seal.render_priority = 2
 	var quad := QuadMesh.new()
 	quad.size=Vector2(1960,1120)
-	part(quad,seal)
+	seal_plane=part(quad,seal)
 	add_child(frame)
 	if fanren:
+		sword_seal.shader=preload("res://shaders/bamboo_seal.gdshader")
+		sword_seal.render_priority=1
 		swords=BambooArray.new()
 		frame.add_child(swords)
 		visible=false
@@ -88,6 +92,9 @@ func part(mesh:Mesh,mat:Material,parent:Node3D=self) -> MeshInstance3D:
 	return m
 
 func animate(dt:float, rank:int, phase:float, amount:float, card:Relic, folding:float, anchor:Vector3):
+	if fanren and rank==0 and not visible:
+		# Start each draw at the same azimuth, even after a long previous win.
+		age=0.
 	visible=amount>.001
 	if not visible:
 		return
@@ -96,24 +103,34 @@ func animate(dt:float, rank:int, phase:float, amount:float, card:Relic, folding:
 			wings[i].mesh=forms[3 if rank==1 else 0]
 		last_rank=rank
 	age+=dt
+	var target:Vector2=card.lean*smoothstep(1.86,2.35,phase)*(1.-folding)
+	drift=drift.lerp(target,1.-exp(-dt*4.8))
+	# Center the whole wheel on the camera axis, independent of the
+	# winner's approach and the number of cards entering the foreground.
+	if fanren and rank==0:
+		seal_plane.material_override=sword_seal
+		sword_seal.set_shader_parameter("clock",age)
+		sword_seal.set_shader_parameter("intensity",amount)
+		sword_seal.set_shader_parameter("phase",phase)
+		frame.visible=true
+		frame.position=Vector3.ZERO
+		swords.advance(age,phase,amount,folding,seats,drift,sword_seal)
+		return
 	# Keep the shoulder socket aligned with the moving card as the wings unfold.
 	var emerging:=1.-smoothstep(1.24,2.13,phase)
 	var depth:=11.+2.65*emerging+14.*folding
 	var follow:=maxf(emerging,smoothstep(.0,.33,folding))
 	var attach:=Vector3(anchor.x,anchor.y,0.)*(depth*follow/maxf(.1,-anchor.z))
 	frame.position=Vector3(attach.x,attach.y,11.-depth)/scale.x
-	var target:Vector2=card.lean*smoothstep(1.86,2.35,phase)*(1.-folding)
-	drift=drift.lerp(target,1.-exp(-dt*4.8))
 	if fanren:
+		seal_plane.material_override=seal
 		seal.set_shader_parameter("tier",rank)
 		seal.set_shader_parameter("clock",age)
 		seal.set_shader_parameter("intensity",amount)
 		seal.set_shader_parameter("phase",phase)
 		seal.set_shader_parameter("tilt",drift)
 		seal.set_shader_parameter("seats",seats)
-		frame.visible=rank==0
-		if frame.visible:
-			swords.advance(age,phase,amount,folding,seats,drift)
+		frame.visible=false
 		return
 	hover_age+=dt
 	if card.lift>.48 and not hovering and phase>=Grades.FINISH and folding==0.:

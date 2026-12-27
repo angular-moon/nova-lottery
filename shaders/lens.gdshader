@@ -93,6 +93,12 @@ void fragment(){
         hot+=victory*(.14+rays*.36)*exp(-r*3.6)*smoothstep(.19,.32,r);
     }
     if(fanren && tier<.5){
+        float mask=1.-smoothstep(.10,.27,abs(p.x));
+        // Reserve a softer strip behind the branding and show controls.
+        if(p.y<0.) mask=max(mask,.81*smoothstep(.31,.45,-p.y));
+        float hud=smoothstep(1.76,2.13,phase)*mask;
+        alpha=mix(alpha,.94,hud*smoothstep(.29,.395,abs(p.y)));
+        hot*=1.-.75*hud*smoothstep(.29,.395,abs(p.y));
         float thunder=smoothstep(1.57,1.61,phase)*(1.-smoothstep(1.61,1.95,phase));
         tone=mix(vec3(.044,.89,.47),vec3(1.,.79,.27),.82*max(pulse,thunder));
     }

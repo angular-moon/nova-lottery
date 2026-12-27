@@ -1,6 +1,5 @@
 shader_type spatial;
 render_mode unshaded, fog_disabled, blend_add, depth_draw_never, cull_disabled;
-#include "res://shaders/noise.gdshaderinc"
 uniform float intensity;
 uniform float clock;
 uniform float ignite;
@@ -11,25 +10,15 @@ void vertex(){
 void fragment(){
     float x=UV.x;
     float y=abs(UV.y);
-    float b=smoothstep(.13,.30,x)*(1.-smoothstep(.81,1.07,x));
-    float tail=smoothstep(-.45,.07,x)*(1.-smoothstep(.03,.32,x));
-    float tip=length(UV-vec2(.986,0.));
-    float wave=fract(clock*.34+flight.y*5.);
-    float pulse=exp(-abs(wave*1.55-.27-x)*16.);
-    float sheath=b*(.40*exp(-y*46.)+.17*exp(-y*20.))*(1.+pulse+ignite);
-    float wake=tail*exp(-y*111.)*(1.54*flight.z+.55*(1.-flight.w));
-    vec3 jade=vec3(.044,.82,.31);
-    vec3 col=jade*(sheath*(1.+.41*(1.-flight.w))+wake+exp(-tip*31.)*.62);
-    float spark=exp(-tip*98.)+exp(-y*300.-abs(x-.986)*22.);
-    col+=vec3(.7,1.2,.88)*spark*(.34+ignite+pulse);
-    if(flight.w>.5 && x>.2 && x<1.03){
-        // Short, irregular veins of pale golden lightning along the edge.
-        float t=floor(clock*13.)+flight.y*80.;
-        float f=noise2(vec2(x*12.,t))+.44*noise2(vec2(x*43.,t));
-        float tube=abs(UV.y-.036-.053*(f-.72));
-        float fire=.12+ignite*.74+smoothstep(.68,.91,noise2(vec2(clock*2.,flight.y*137.)));
-        col+=vec3(1.44,.82,.24)*b*fire*(exp(-tube*390.)+.26*exp(-tube*92.));
-    }
+    float tip=length(UV-vec2(.993,0.));
+    float pulse=exp(-abs(fract(clock*.42+flight.y*3.)*1.66-.31-x)*15.);
+    float blade=smoothstep(.13,.31,x)*(1.-smoothstep(.86,1.07,x));
+    float sheath=blade*(.20*exp(-y*30.)+.069*exp(-y*13.));
+    float wake=smoothstep(-.45,.11,x)*(1.-smoothstep(.06,.31,x))*exp(-y*57.);
+    vec3 jade=vec3(.08,.89,.59);
+    float energy=(.71+ignite+pulse*.64)*(.56+.44*flight.z);
+    vec3 col=jade*(sheath+wake*.26+exp(-tip*27.)*.23)*energy;
+    col+=vec3(.68,1.,.91)*exp(-tip*107.)*(.29+ignite+pulse);
     ALBEDO=col;
-    ALPHA=flight.x*intensity*(1.-smoothstep(.10,.145,y));
+    ALPHA=flight.x*intensity*(1.-smoothstep(.105,.145,y))*(1.-.54*flight.w);
 }

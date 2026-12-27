@@ -46,6 +46,31 @@ func stop():
 	await settle()
 	assert(not app.stage and app.desk.visible)
 
+# At rest every point faces away from the seal. Check the whole circle,
+# including its seam, regardless of the submission order of the blades.
+func check_sword_ring(blades:MultiMesh) -> float:
+	assert(blades.instance_count==72 and blades.visible_instance_count in [-1,72])
+	var angles:Array[float]=[]
+	var shortest:=INF
+	var longest:=0.
+	for i in blades.instance_count:
+		var pose:=blades.get_instance_transform(i)
+		assert(pose.is_finite() and not pose.basis.y.is_zero_approx())
+		var hilt:=Vector2(pose.origin.x,pose.origin.y)
+		var blade:=Vector2(pose.basis.x.x,pose.basis.x.y)
+		assert(not hilt.is_zero_approx() and not blade.is_zero_approx())
+		assert(absf(hilt.angle_to(blade))<deg_to_rad(4.),"sword must point away from the seal")
+		angles.append(blade.angle())
+		shortest=minf(shortest,blade.length())
+		longest=maxf(longest,blade.length())
+	assert(longest>shortest*1.05,"swords must vary in length")
+	var first:=angles[0]
+	angles.sort()
+	angles.append(angles[0]+TAU)
+	for i in blades.instance_count:
+		assert(absf(angles[i+1]-angles[i]-TAU/72.)<deg_to_rad(1.),"expected one sword every five degrees")
+	return first
+
 func draw(tag:String):
 	var stage:=app.stage
 	stage.command("draw")
@@ -69,31 +94,37 @@ func draw(tag:String):
 		await snap("lock")
 	await wait_state(Stage.Mode.BURST)
 	if tag=="SP":
-		await settle(36)
-		await snap("back")
+		while stage.state==Stage.Mode.BURST and stage.phase<.28:
+			await process_frame
+		var blades:=stage.regalia.swords.multimesh
+		var solo:=blades.get_instance_transform(54)
+		assert(solo.basis.x.normalized().dot(Vector3.DOWN)>.99)
+		assert(solo.basis.x.length()>650. and not stage.collection.prize.visible)
+		await snap("sword")
+		while stage.state==Stage.Mode.BURST and stage.phase<.93:
+			await process_frame
+		check_sword_ring(blades)
+		assert(not stage.collection.prize.visible)
+		await snap("array")
 		if review:
 			while stage.state==Stage.Mode.BURST and stage.phase<1.30:
 				await process_frame
-			await snap("formation")
+			await snap("back")
 	await wait_state(Stage.Mode.WIN)
 	await settle(25)
 	assert(stage.collection.prize.face_up and stage.regalia.fanren)
 	assert(stage.regalia.frame.visible==(rank==0))
 	var swords:MultiMeshInstance3D=stage.regalia.swords
 	assert(swords.is_visible_in_tree()==(rank==0))
-	var orbit:Transform3D
+	var direction:float
 	if rank==0:
 		assert(Stage.Grades.effect_name(rank,true)=="青竹蜂云剑阵")
-		var blades:=swords.multimesh
-		assert(blades.instance_count==72 and blades.visible_instance_count in [-1,72])
-		for i in blades.instance_count:
-			var pose:=blades.get_instance_transform(i)
-			assert(pose.is_finite() and not pose.basis.x.is_zero_approx() and not pose.basis.y.is_zero_approx())
-		orbit=blades.get_instance_transform(12)
+		direction=check_sword_ring(swords.multimesh)
 	await snap(tag)
 	if rank==0:
-		# Keep the orbit alive after the flip, including shared awards.
-		assert(not orbit.is_equal_approx(swords.multimesh.get_instance_transform(12)))
+		# The entire ring keeps rotating after the flip, including shared awards.
+		var rotated:=check_sword_ring(swords.multimesh)
+		assert(not is_zero_approx(angle_difference(direction,rotated)))
 	if tag=="SP" and review:
 		root.size=Vector2i(1920,1080)
 		await snap("win-hd")
