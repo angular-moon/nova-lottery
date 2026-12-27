@@ -19,9 +19,10 @@ const editions = [
     files: [...common, 'mobile.css', 'mobile.js', 'storage.js', 'jsQR.js', 'jsQR-LICENSE.txt'] },
 ];
 
-function validate({ repository, tag, commit, sha256 }) {
+function validate({ repository, tag, commit, run, sha256 }) {
   if (repository !== 'angular-moon/nova-lottery' || typeof tag !== 'string' || !tag || tag.includes('..') ||
-      tag === '.' || !/^[a-f0-9]{40}$/.test(commit) ||
+      tag === '.' || typeof commit !== 'string' || !/^[a-f0-9]{40}$/.test(commit) ||
+      typeof run !== 'string' || !/^[1-9]\d*-[1-9]\d*$/.test(run) ||
       editions.some(({ folder }) => !/^[a-f0-9]{64}$/.test(sha256?.[folder + '.zip']))) {
     throw Error('Invalid NOVA release manifest');
   }
@@ -56,6 +57,9 @@ function stage(release, packages, output) {
     fs.mkdirSync(destination);
     for (const file of files) fs.copyFileSync(path.join(packages, folder, file), path.join(destination, file));
   }
+  // A retry can deploy the same two archives. Identify the specific Actions attempt.
+  const { tag, commit, run } = release;
+  fs.writeFileSync(path.join(output, 'deployment.json'), JSON.stringify({ tag, commit, run }) + '\n');
 }
 
 async function build(release, output) {
@@ -78,7 +82,7 @@ async function build(release, output) {
   } finally { fs.rmSync(work, { recursive: true, force: true }); }
 }
 
-module.exports = { build, stage };
+module.exports = { build, stage, validate };
 if (require.main === module) {
   build(require('./release.json'), path.join(__dirname, 'public')).catch(error => {
     console.error(error.message);

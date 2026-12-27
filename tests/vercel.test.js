@@ -9,6 +9,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 const { build, stage } = require('../tools/vercel/build');
+const { prepare } = require('../tools/vercel/prepare');
 
 test('the root selects a fixed edition and keeps query strings and fragments', () => {
   const html = fs.readFileSync(path.join(__dirname, '../tools/vercel/public/index.html'), 'utf8');
@@ -27,15 +28,16 @@ test('the root selects a fixed edition and keeps query strings and fragments', (
   }
   const config = require('../tools/vercel/vercel.json');
   assert.equal(config.trailingSlash, true);
-  assert.equal(config.git.deploymentEnabled['**'], false);
-  assert.equal(config.git.deploymentEnabled['web-production'], true);
+  assert.equal(config.git.deploymentEnabled, false);
 });
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-site-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const output = path.join(root, 'public');
-  const release = { repository: 'angular-moon/nova-lottery', tag: 'test/v1+2', commit: 'a'.repeat(40), sha256: {} };
+  const release = {
+    repository: 'angular-moon/nova-lottery', tag: 'test/v1+2', commit: 'a'.repeat(40), run: '52132006100-1', sha256: {},
+  };
   const urls = [];
   for (const archive of ['NOVA-Web.zip', 'NOVA-Mobile.zip']) {
     release.sha256[archive] = createHash('sha256').update(archive).digest('hex');
@@ -65,6 +67,35 @@ function fixture(t) {
   return { output, release, urls, unzip };
 }
 
+test('tag publishing and a manual retry prepare the same verified release', t => {
+  const { release } = fixture(t);
+  const latest = {
+    tag_name: release.tag, draft: false, published_at: '2026-12-27T15:55:40Z', target_commitish: 'main',
+    assets: Object.entries(release.sha256).map(([name, hash]) => ({ name, state: 'uploaded', digest: 'sha256:' + hash })),
+  };
+  const common = { GITHUB_REPOSITORY: release.repository, GITHUB_RUN_ID: '52132006100', GITHUB_RUN_ATTEMPT: '1' };
+  const tag = {
+    ...common, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/tags/' + release.tag, RELEASE_COMMIT: release.commit,
+    WEB_SHA256: release.sha256['NOVA-Web.zip'], MOBILE_SHA256: release.sha256['NOVA-Mobile.zip'],
+  };
+  const retry = { ...common, GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main' };
+  function resolve(name) {
+    assert.equal(name, release.tag);
+    return release.commit;
+  }
+  assert.deepEqual(prepare(tag, latest, resolve), release);
+  assert.deepEqual(prepare(retry, latest, resolve), release);
+  assert.equal(prepare({ ...tag, GITHUB_REF: 'refs/tags/old' }, latest, assert.fail), null);
+  assert.throws(() => prepare({ ...retry, GITHUB_REF: 'refs/heads/dev' }, latest, resolve), /main/);
+  assert.throws(() => prepare({ ...tag, GITHUB_REF: 'refs/heads/main' }, latest, resolve), /tag/);
+  assert.throws(() => prepare(tag, latest, () => 'b'.repeat(40)), /tag changed/);
+  assert.throws(() => prepare({ ...tag, WEB_SHA256: 'b'.repeat(64) }, latest, resolve), /NOVA-Web/);
+  assert.throws(() => prepare({ ...tag, MOBILE_SHA256: '' }, latest, resolve), /NOVA-Mobile/);
+  assert.throws(() => prepare(retry, { ...latest, draft: true }, resolve), /published/);
+  latest.assets[1].state = 'open';
+  assert.throws(() => prepare(retry, latest, resolve), /NOVA-Mobile/);
+});
+
 test('Vercel builds both editions from the exact release and keeps only static files', async t => {
   const { output, release, urls } = fixture(t);
   fs.mkdirSync(output);
@@ -82,10 +113,24 @@ test('Vercel builds both editions from the exact release and keeps only static f
   }
 });
 
+test('Vercel identifies each deployment attempt even when the release is unchanged', async t => {
+  const { output, release } = fixture(t);
+  const { tag, commit } = release;
+  for (const run of [release.run, '52132006100-2']) {
+    const directory = path.join(output, run);
+    await build({ ...release, run }, directory);
+    const marker = JSON.parse(fs.readFileSync(path.join(directory, 'deployment.json'), 'utf8'));
+    assert.deepEqual(marker, { tag, commit, run });
+  }
+});
+
 test('Vercel rejects invalid sources before downloading and corrupt ZIPs before unpacking', async t => {
   const { output, release, urls, unzip } = fixture(t);
   for (const change of [{ repository: 'other/repo' }, { tag: '..' }, { commit: null }, { sha256: {} }]) {
     await assert.rejects(build({ ...release, ...change }, output), /manifest/);
+  }
+  for (const run of [undefined, ['1-1'], '42', '0-1', '1-0', '01-1', '1-01', '1-1extra']) {
+    await assert.rejects(build({ ...release, run }, output), /manifest/);
   }
   assert.equal(urls.length, 0);
   release.sha256['NOVA-Mobile.zip'] = 'b'.repeat(64);

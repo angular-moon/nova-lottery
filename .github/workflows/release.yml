@@ -4,6 +4,11 @@ on:
   push:
     tags: ['**']
   workflow_dispatch:
+    inputs:
+      deploy_latest:
+        description: '仅重新部署最近发布的网页版（仅 main，不执行打包或发布）'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,7 +21,9 @@ jobs:
   build:
     outputs:
       android: ${{ steps.version.outputs.android }}
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted)
+    if: >-
+      (github.event_name == 'workflow_dispatch' && !inputs.deploy_latest) ||
+      (github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted)
     name: Check ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -313,77 +320,80 @@ jobs:
     name: Deploy both browser editions to Vercel
     needs: release
     if: >-
-      !cancelled() && needs.release.result == 'success' &&
-      github.repository == 'angular-moon/nova-lottery' && github.event_name == 'push'
+      !cancelled() && github.repository == 'angular-moon/nova-lottery' &&
+      ((github.event_name == 'push' && needs.release.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy_latest && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    environment:
+      name: nova-production
+      url: https://nova.angular-moon.com/
     permissions:
-      contents: write
+      contents: read
+      id-token: write
     concurrency:
-      group: nova-web-production
+      group: nova-vercel-production
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.release.outputs.commit }}
-          sparse-checkout: tools/vercel
           persist-credentials: false
+          sparse-checkout: tools/vercel
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          ref: web-production
-          path: site
+          node-version: '22'
 
-      - name: Send the verified release manifest to the Vercel production branch
-        id: deploy
-        shell: bash
+      - name: Prepare the latest published web packages
+        id: package
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ needs.release.outputs.commit }}
-          WEB: ${{ needs.release.outputs.web }}
-          MOBILE: ${{ needs.release.outputs.mobile }}
+          RELEASE_COMMIT: ${{ needs.release.outputs.commit }}
+          WEB_SHA256: ${{ needs.release.outputs.web }}
+          MOBILE_SHA256: ${{ needs.release.outputs.mobile }}
+        run: node tools/vercel/prepare.js
+
+      - name: Install the pinned Vercel CLI
+        if: steps.package.outputs.ready == 'true'
+        run: npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund vercel@69.10.0
+
+      - name: Exchange GitHub OIDC identity for a short-lived project token
+        if: steps.package.outputs.ready == 'true'
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: ${{ vars.VERCEL_ORG_ID }}
+          audience: https://github.com/angular-moon
+
+      - name: Deploy both editions directly to production
+        if: steps.package.outputs.ready == 'true'
+        env:
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_TELEMETRY_DISABLED: '1'
         run: |
           set -euo pipefail
-          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '[.[] | select(.draft == false)] | max_by([.published_at, .id]) | .tag_name')
-          test -n "$latest" && test "$latest" != null || exit 1
-          if [[ "$latest" != "$GITHUB_REF_NAME" ]]; then
-            echo "A newer release is available. Skipping stale deployment."
-            exit 0
-          fi
-          [[ "$WEB" =~ ^[0-9a-f]{64}$ && "$MOBILE" =~ ^[0-9a-f]{64}$ ]]
-          mkdir -p site/tools/vercel/public
-          cp tools/vercel/{build.js,vercel.json} site/tools/vercel/
-          cp tools/vercel/public/index.html site/tools/vercel/public/
-          cd site
-          jq -n --arg repository "$GITHUB_REPOSITORY" --arg tag "$GITHUB_REF_NAME" \
-            --arg commit "$COMMIT" --arg web "$WEB" --arg mobile "$MOBILE" \
-            --arg run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-            '{repository:$repository, tag:$tag, commit:$commit, run:$run,
-              sha256:{"NOVA-Web.zip":$web, "NOVA-Mobile.zip":$mobile}}' > tools/vercel/release.json
-          git add tools/vercel/{release.json,build.js,vercel.json,public/index.html}
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -m "Deploy NOVA $GITHUB_REF_NAME"
-          git push origin HEAD:refs/heads/web-production
-          echo "pushed=true" >> "$GITHUB_OUTPUT"
+          : "${VERCEL_ORG_ID:?Missing team}" "${VERCEL_PROJECT_ID:?Missing project}" "${VERCEL_TOKEN:?Missing token}"
+          cd "$RUNNER_TEMP/site"
+          "$RUNNER_TEMP/cli/node_modules/.bin/vercel" deploy --prod --yes
 
-      - name: Verify both production URLs on the custom domain
-        if: steps.deploy.outputs.pushed == 'true'
-        env:
-          COMMIT: ${{ needs.release.outputs.commit }}
+      - name: Verify this deployment and both production builds
+        if: steps.package.outputs.ready == 'true'
         shell: bash
         run: |
+          set -euo pipefail
+          manifest="$RUNNER_TEMP/site/tools/vercel/release.json"
           check() {
-            curl --fail --silent --max-time 10 "https://nova.angular-moon.com/$1/BUILD.json" |
-              jq -e --arg tag "$GITHUB_REF_NAME" --arg commit "$COMMIT" --arg target "$2" \
-                '.tag == $tag and .commit == $commit and .target == $target and .dirty == false' >/dev/null
+            curl --fail --silent --show-error --max-time 10 "https://nova.angular-moon.com/$1" |
+              jq -e --slurpfile expected "$manifest" --arg target "$2" '
+                $expected[0] as $m | .tag == $m.tag and .commit == $m.commit and
+                (if $target == "deployment" then .run == $m.run
+                 else .target == $target and .dirty == false end)' >/dev/null
           }
-          for attempt in {1..50}; do
-            if check pc web && check mobile mobile; then
+          for attempt in {1..30}; do
+            if check deployment.json deployment && check pc/BUILD.json web && check mobile/BUILD.json mobile; then
               echo "Both editions are live at https://nova.angular-moon.com/"
               exit 0
             fi
             sleep 10
           done
-          echo "::error::The custom domain did not serve the expected release. Check Vercel and DNS."
+          echo "::error::Production did not serve this deployment and both expected builds. Check Vercel aliases and DNS."
           exit 1

@@ -121,7 +121,7 @@ node nova.js test mobile
 
 ## GitHub Release
 
-**手动检查**　在仓库的 **Actions → NOVA CI and release → Run workflow** 中选择分支并运行。手动运行会执行完整检查并构建 Android 测试 APK。此流程不使用正式密钥，也不上传发行包或创建 Release。推送到任何分支（包括 `main`）和提交 PR 都不会自动运行检查，工作流也没有定时任务。
+**手动检查**　在仓库的 **Actions → NOVA CI and release → Run workflow** 中选择分支并运行。保持「仅重新部署最近发布的网页版」未勾选，即可执行完整检查并构建 Android 测试 APK。此流程不使用正式密钥，也不上传发行包或创建 Release。推送到任何分支（包括 `main`）和提交 PR 都不会自动运行检查，工作流也没有定时任务。
 
 **正式发布**　确保要发布的提交包含[工作流](../.github/workflows/release.yml)、构建脚本、测试和运行资源。推送新的 `v主版本.次版本.修订号` 稳定版标签会触发完整检查、Android 正式签名和六平台发布。版本号使用无前导零的整数，次版本和修订号各不超过 999，首版建议使用 `v1.0.0`。其他格式的新标签仅打包三个桌面和两个网页目标。更新或删除已有标签不会发布。以下示例使用 `v1.2.3`，执行前请换成新的版本号。
 
@@ -130,9 +130,9 @@ git tag -a v1.2.3 -m "NOVA v1.2.3"
 git push origin refs/tags/v1.2.3
 ```
 
-1. 手动运行和推送新标签都会在 Windows x64、Linux x64 和 macOS Apple 芯片运行器上检查项目文件，运行 Node.js 测试，校验并安装 Godot 4.8，运行无界面回归。Linux 还会在虚拟显示器上运行窗口测试。每组 Godot 测试须在时限内以零状态退出，输出对应的 `NOVA_TEST_DONE` 标记，且日志中无引擎错误。现场显卡、投影和音响仍需实测。
+1. 手动检查和推送新标签都会在 Windows x64、Linux x64 和 macOS Apple 芯片运行器上检查项目文件，运行 Node.js 测试，校验并安装 Godot 4.8，运行无界面回归。Linux 还会在虚拟显示器上运行窗口测试。每组 Godot 测试须在时限内以零状态退出，输出对应的 `NOVA_TEST_DONE` 标记，且日志中无引擎错误。现场显卡、投影和音响仍需实测。
 2. Windows 任务构建 PC 网页版，复用字体缓存执行 `node nova.js test android`，用 7-Zip 解压后在 Chrome 中测试。独立的 Linux 任务构建并解压手机网页版，在虚拟显示器上用 WebKit 和 Chrome 测试触控操作。新标签触发时，各系统再核对工作区与标签，打包和测试对应的桌面程序。macOS 生成通用版，自动启动测试使用 Apple 芯片。
-3. 三个平台检查通过后，稳定版会在隔离的 `android-release` 环境内构建正式签名的 Android ZIP，校验 APK 的包名、证书、权限和对齐。签名或指纹验证失败会阻止整次稳定版发布。发布任务会检查所有 ZIP 的完整性，从 Android ZIP 提取 `NOVA.apk` 并与签名任务的摘要比对。工作流会核对远程标签指向的提交与各包中的目标、标签、提交、存档格式和工作区状态。通过后生成 `SHA256SUMS.txt`，为原标签创建带自动发行说明的 Release。只有发布和网页部署任务使用仓库自带令牌的 `contents: write` 权限。
+3. 三个平台检查通过后，稳定版会在隔离的 `android-release` 环境内构建正式签名的 Android ZIP，校验 APK 的包名、证书、权限和对齐。签名或指纹验证失败会阻止整次稳定版发布。发布任务会检查所有 ZIP 的完整性，从 Android ZIP 提取 `NOVA.apk` 并与签名任务的摘要比对。工作流会核对远程标签指向的提交与各包中的目标、标签、提交、存档格式和工作区状态。通过后生成 `SHA256SUMS.txt`，为原标签创建带自动发行说明的 Release。只有创建 Release 的任务需要 `contents: write` 权限。网页部署任务只读仓库，并用 `id-token: write` 申请短期身份凭据。
 
 若构建失败，可在 Actions 中查看失败平台的日志。临时网络问题可重跑失败任务。若需要修改源码，请提交修复并推送新标签。工作流不会覆盖已发布的同名 Release。
 
@@ -140,10 +140,17 @@ git push origin refs/tags/v1.2.3
 
 发布前请核对[素材许可](../ASSET_LICENSES.md)，包括角色图及参考素材的授权范围。两个网页 ZIP 会随 Release 公开，网站也会提供其中的运行资源。
 
-1. 在 `angular-moon/nova-lottery` 中，发布成功后 `deploy` 任务把[站点构建文件](../tools/vercel/build.js)和本次的标签、提交号、两个 ZIP 的 SHA-256 写入独立分支 `web-production` 的 `tools/vercel/`。无需在 GitHub 保存 Vercel 或 Cloudflare 令牌。请勿手工向这个分支提交内容。
-2. Vercel 在构建时按标签下载公开 Release 的 `NOVA-Web.zip` 和 `NOVA-Mobile.zip`，校验摘要、构建信息和运行资源，只将静态文件和许可声明复制到网站。两端一起切换版本。构建失败时保留上一次成功的部署。
-3. [主入口](https://nova.angular-moon.com/) 按设备跳转到 [PC](https://nova.angular-moon.com/pc/) 或[手机](https://nova.angular-moon.com/mobile/)。工作流核对两个地址下的 `BUILD.json`。如果失败，请查看 Vercel 构建日志、域名解析和 HTTPS 状态。修复后可在 Actions 中仅重跑失败的部署任务。已有更新的 Release 时，重跑旧任务会跳过部署。
+1. 发布成功后，GitHub Actions 的 `deploy` 任务检查新标签是否仍对应最近发布的非草稿 Release。它会核对标签指向的提交，并比对 GitHub 附件摘要与发布任务计算的 SHA-256。已有更新版本时，重跑旧任务会跳过部署。
+2. [准备脚本](../tools/vercel/prepare.js)只把 [构建脚本](../tools/vercel/build.js)、[配置](../tools/vercel/vercel.json)、入口页和本次清单放入独立临时目录。工作流通过 [GitHub OIDC](https://vercel.com/docs/cli/oidc) 获取短期凭据，运行 Vercel CLI 直接部署到生产项目。无需关联 Git 仓库或保存个人令牌。
+3. Vercel 按标签下载公开的 `NOVA-Web.zip` 和 `NOVA-Mobile.zip`，校验摘要、版本和运行资源，两端都通过才上线。构建失败时保留上一次成功的部署。
+4. [主入口](https://nova.angular-moon.com/) 按设备跳转到 [PC](https://nova.angular-moon.com/pc/) 或[手机](https://nova.angular-moon.com/mobile/)。工作流核对 [deployment.json](https://nova.angular-moon.com/deployment.json) 中的运行编号和尝试次数，再检查两个入口下的 `BUILD.json`，确保域名已切换到本次部署。
 
-**重新配置站点**　在 Vercel 团队 `moons-projects-d2738899` 下将 `nova-lottery` 项目关联到该 GitHub 仓库，根目录设为 `tools/vercel`，生产分支设为 `web-production`，构建和路由采用 [vercel.json](../tools/vercel/vercel.json)。在项目的 Domains 中添加 `nova.angular-moon.com`。在 Cloudflare 的 `angular-moon.com` 区域添加名为 `nova` 的 CNAME 记录，目标填写 Vercel 为该子域名提示的地址，代理状态选择「仅 DNS」。保留现有名称服务器和根域名记录。首次成功发布前没有可用的网页发行包。
+**重试**　在 Actions 中重跑失败的部署任务。若已在 `main` 修复工作流，可在 **NOVA CI and release → Run workflow** 选择 `main`，勾选「仅重新部署最近发布的网页版」。它使用当前部署脚本和最近公开发布的两份网页包，跳过应用打包、签名和创建 Release。普通分支推送和默认手动检查都不会更新网站。
+
+**重新配置站点**
+
+- 在 Vercel 团队 `moons-projects-d2738899` 下使用 `nova-lottery` 项目，根目录设为 `tools/vercel`。保持 Git 自动部署关闭，清空 Ignored Build Step 中的分支条件。域名为 `nova.angular-moon.com`，在 Cloudflare 将 `nova` CNAME 指向 Vercel 提示的地址，代理状态选「仅 DNS」。
+- 在 GitHub 的 `nova-production` 环境允许 `main` 分支和发布标签，设置环境变量 `VERCEL_ORG_ID` 和 `VERCEL_PROJECT_ID`，分别填入团队和项目 ID。
+- 在 Vercel 的 [OIDC Policies](https://vercel.com/docs/cli/oidc-policies) 中为 Vercel CLI 创建仅限该项目的 `deploy` 策略。签发方为 `https://token.actions.githubusercontent.com`，受众为 `https://github.com/angular-moon`。匹配仓库 `angular-moon/nova-lottery`、仓库 ID `1512199572`、工作流名 `NOVA CI and release`、环境 `nova-production` 和事件 `push` 或 `workflow_dispatch`。更名或迁移仓库时同步更新策略。
 
 网页版存档仅保存在当前设备、浏览器和站点下。从本地服务转到域名时，存档不会自动迁移。在线静态站点不提供本机的局域网扫码分享服务。

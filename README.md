@@ -63,7 +63,7 @@ CLI 会搜索 PATH 和项目根目录，也会检查 Windows 的 WinGet 安装�
 
 只有推送新标签才会打包三个桌面版本，验证抽奖、恢复和导出。采用 `v1.0.0` 这样的稳定版本标签时，检查通过后自动签名 Android 应用，并在 GitHub Release 中提供可直接安装的 `NOVA.apk`、六个平台的 ZIP 和 `SHA256SUMS.txt`。其他新标签保留三个桌面和两个网页发行包。详见[手动检查、发布步骤和失败处理](docs/build.md#github-release)。
 
-每次成功创建 GitHub Release 后，工作流会将本次发布的 PC 和手机网页版一起[部署到 Vercel](docs/build.md#vercel-网页部署)。推送普通分支或手动检查不会更新线上版本。
+每次成功创建 GitHub Release 后，GitHub Actions 会把本次发布的 PC 和手机网页版一起[直接部署到 Vercel](docs/build.md#vercel-网页部署)，并验证线上版本。普通分支推送和默认手动检查不更新网站。如需重新部署最近发布的网页版，可在 `main` 上手动运行工作流并勾选对应选项。
 
 ## 项目文件
 
