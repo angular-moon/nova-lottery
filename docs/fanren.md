@@ -36,7 +36,9 @@
 - 65 号白衣人物与 101 号红袍人物分别对应云露老魔和合欢老魔，见[第 204 集师兄弟同场画面](https://rmji.fyi/zh/news/ep-204-old-debts/)。65 号保留原始文件名。
 - 97 至 100 号配合[第 201 集人物](https://rmji.wiki/zh/recaps/201/#cast)、[覃温人物图鉴](https://map.selfmate.cn/people/qinwen/)和[第 206 集](https://rmji.wiki/zh/recaps/206/)核对。房宗主使用动画名「房坤」。
 - 101 至 106 号对应[第 199 集魔道六宗会盟](https://rmji.wiki/zh/recaps/199/#cast)。怜门主和杜宗主使用[动画中的称谓](https://rmji.wiki/zh/sects/devil-dao/)。
-- 107 号使用按用户单人近照重制的[红衣慕沛灵](../art/fanren_mupeiling_red.png)。73 号保留原有正面造型。旧活动中指定的 107 号也会显示新立绘。
+- 第 7 页首张是 73 号[慕沛灵·绿衣](../art/fanren_mupeiling_green.png)，第 15 页末张是 107 号[慕沛灵·红衣](../art/fanren_mupeiling_red.png)。两套造型使用各自的立绘和抽奖头像，旧活动沿用原编号。指定 73 号的记录会显示新的绿衣造型。
+
+[查看绿衣四档卡面](../preview/fanren-green-compare.png) · [查看绿衣与红衣同轮中奖](../preview/fanren-green-red.png)
 
 [查看宋玉、天恨、风希和红衣慕沛灵同轮揭晓](../preview/fanren-revised.png)
 
@@ -66,7 +68,7 @@
 | 70 | 风希 | 男 | `贵人鸟风息.png` |
 | 71 | 温夫人 | 女 | `温夫人.png` |
 | 72 | 王蝉 | 男 | `王婵.jpg` |
-| 73 | 慕沛灵 | 女 | `ChatGPT 图像 2026年11月1日 22_36_23-1.png` |
+| 73 | 慕沛灵·绿衣 | 女 | `art/fanren_mupeiling_green.png` |
 | 74 | 钟吾 | 男 | `肿吴.png` |
 | 75 | 陈巧倩 | 女 | `青绿汉服女子角色设定图.png` |
 | 76 | 青易 | 男 | `青易.png` |
@@ -104,19 +106,19 @@
 
 ## 素材与复验
 
-[人物表](../scripts/fanren.gd)记录每套造型的来源、半身像和头像取景。49–52 号和 107 号使用独立纹理。其余 54 张按图鉴页打包到 14 张纹理图集，保留选区原始像素。更换来源图后，先检查取景，再运行下列命令重建图集。
+[人物表](../scripts/fanren.gd)记录每套造型的来源、半身像和头像取景。49–52 号、73 号和 107 号使用独立纹理。其余 53 张按图鉴页打包到 14 张纹理图集，保留选区原始像素。更换来源图后，先检查取景，再运行下列命令重建图集。
 
 ```powershell
 godot --headless --path . --script res://tools/pack_fanren.gd -- 'D:\GitHub\fan-ren\经典白底简版三视图'
 godot --headless --path . --import
 ```
 
-[人物着色器](../shaders/fanren_portrait.gdshader)在显示时去除白底，为宋玉的白色发冠和耳饰单独保留高光。107 号直接使用透明通道。银月的两套造型在耳根附近局部缩小耳尖，保留脸部比例。背景、飞剑和卡底使用 imagegen 生成，提示词见 [主题美术记录](../art/fanren-prompts.txt)。转载或再分发相关素材前，请查看[第三方使用说明](../ASSET_LICENSES.md#第三方使用说明)。
+[人物着色器](../shaders/fanren_portrait.gdshader)在显示时去除白底，为宋玉的白色发冠和耳饰单独保留高光。73 号和 107 号直接使用透明通道。银月的两套造型在耳根附近局部缩小耳尖，保留脸部比例。背景、飞剑和卡底使用 imagegen 生成，提示词见 [主题美术记录](../art/fanren-prompts.txt)。转载或再分发相关素材前，请查看[第三方使用说明](../ASSET_LICENSES.md#第三方使用说明)。
 
 运行 `node nova.js test --with-display` 检查图鉴翻页、236 种造型和档位组合、中奖名单及原版切换。用下面两条命令依次生成实机截图和编号图。截图存放于 `.tmp/review/`。
 
 ```powershell
-godot --path . --audio-driver Dummy --fixed-fps 24 --quit-after 2900 --script res://tests/fanren.gd -- --review
+godot --path . --audio-driver Dummy --fixed-fps 24 --quit-after 3600 --script res://tests/fanren.gd -- --review
 godot --path . --audio-driver Dummy --quit-after 90 --script res://tests/fanren_index.gd
 ```
 

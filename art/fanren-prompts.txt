@@ -1,6 +1,9 @@
 NOVA · 凡人修仙传 · 人界篇
 
-内置 imagegen 生成的独立图层。参考图为设计阶段的图鉴和揭晓概念稿。58 套造型取自用户提供的设定图。107 号根据用户提供的单人近照重新生成。
+内置 imagegen 生成的独立图层。参考图为设计阶段的图鉴和揭晓概念稿。57 套造型取自用户提供的设定图。73 号和 107 号根据用户提供的单人参考图生成。
+
+art/fanren_mupeiling_green.png
+Use case: identity-preserve. Keep the supplied green-robed portrait's three-quarter pose with her blue eyes looking slightly up to the left, high dark ponytail, golden leaf tiara, linked earrings, gold necklace and teal silk robes. Remove the mountain and teal graphic background, extend the shoulders and leave a transparent background. Give the face a slightly longer oval with slimmer cheeks and a soft, tapered jaw. Preserve the pose, expression and neck proportions.
 
 art/fanren_mupeiling_red.png
 Use case: identity-preserve. Outpaint the user's single portrait of the woman in a coral red robe. Preserve her original facial proportions, blue-gray eyes, raised gaze, head angle, complexion, stray hair, pearl necklace and shaded coral silk. Extend the tied hair to a complete bun and finish the shoulders within a vertical 4:5 frame. Keep a small margin above her head. Use a transparent background. No text, border or other people.

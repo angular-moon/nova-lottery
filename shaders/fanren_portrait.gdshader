@@ -10,8 +10,8 @@ uniform int role_number;
 // silhouette only. Keep the face, silver hair and light embroidery opaque.
 vec4 portrait(vec2 uv, vec2 src){
     vec4 sample_rgba=texture(heroes,uv);
-    // The red robe is supplied with a real alpha channel, including loose strands.
-    if(role_number==107) return vec4(sample_rgba.rgb*sample_rgba.a,sample_rgba.a);
+    // Both Mu Peiling portraits have a true alpha channel, including loose strands.
+    if(role_number==73 || role_number==107) return vec4(sample_rgba.rgb*sample_rgba.a,sample_rgba.a);
     vec3 color=sample_rgba.rgb;
     vec3 rgb=OUTPUT_IS_SRGB?color:sqrt(color);
     float gray=min(rgb.r,min(rgb.g,rgb.b));
@@ -65,6 +65,12 @@ void fragment(){
     if(role_number==68) height=.894;
     if(role_number==107) q.x-=.032;
     vec2 src=(q+vec2(0.,height))/vec2(1.034,1.2925)+vec2(.5,0.);
+    if(role_number==73){
+        // Give her leftward gaze room. Keep the narrow face framing used by the
+        // circular avatar and ease back to full width at the shoulders.
+        float head=1.-smoothstep(.66,.86,src.y);
+        src.x=mix(src.x,.5+(src.x-.60)*1.08,head);
+    }
     // Yinyue's ear tips sit in the outer corners of the bust. Scale those
     // corners around the roots, keeping the fringe, eyes and cheek line fixed.
     if(role_number==52 || role_number==91){

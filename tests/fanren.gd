@@ -118,9 +118,9 @@ func check_gallery(stage:Stage):
 			var card:=gallery.cards[j]
 			assert(card.actor==Art.TOTAL+i and card.tier==j and card.title==Art.NAMES[i])
 			assert(card.surfaces[1].get_shader_parameter("heroes")==stage.library.texture(card.actor))
-		if i==0 and review:
+		if review and (i==0 or gallery.comparison==72):
 			await settle(14)
-			await snap("compare")
+			await snap("compare" if i==0 else "green-compare")
 		else:
 			await process_frame
 		stage.command("style")
@@ -162,6 +162,7 @@ func run():
 	assert(stage.library.fanren and stage.library.count==59)
 	assert(Art.NAMES.slice(0,4)==["韩立","南宫婉","紫灵","银月"])
 	assert(Art.NAMES[96-49]=="柳眉·青衣" and Art.NAMES[107-49]=="慕沛灵·红衣")
+	assert(Art.NAMES[73-49]=="慕沛灵·绿衣")
 	assert(stage.pool.people.size()==1000 and stage.session.rehearsal)
 	for person in stage.pool.people:
 		assert(Art.matches(person.actor,Art.FANREN) and Art.gender(person.actor)==person.sex)
@@ -258,6 +259,32 @@ func run():
 		revised[card.actor+1]=card.title
 	assert(revised=={68:"陆潇潇",70:"罗钧泽",78:"易远舟",107:"金书瑶"})
 	app.stage.command("history")
+	await stop()
+
+	# The two costumes must keep their own face crops and names through a
+	# shared SP reveal, regardless of which employee is drawn first.
+	var pair:=FileAccess.open(path,FileAccess.WRITE)
+	pair.store_line("工号,姓名,部门,性别,角色编号")
+	pair.store_line("F025,唐忆南,研发中心,女,73")
+	pair.store_line("F059,金书瑶,市场部,女,107")
+	pair.close()
+	desk.import_roster(path)
+	assert(desk.people.size()==2 and desk.people[0].actor==72 and desk.people[1].actor==106)
+	desk.prizes=[{"name":"同门奖","gift":"","quota":2,"batch":2,"allow_repeat":false,"teams":[],"tier":0}]
+	desk.request_start(true)
+	await wait_ready()
+	var green:=app.stage.library.texture(72) as Texture2D
+	assert(green.resource_path=="res://art/fanren_mupeiling_green.png")
+	assert(green!=app.stage.library.texture(106))
+	assert(Art.bounds(72).encloses(Art.face(72)) and Art.face(72).has_area())
+	await draw("green-red")
+	assert(app.stage.regalia.seats==2 and app.stage.collection.active_cards.size()==2)
+	var costumes:={}
+	for card in app.stage.collection.active_cards:
+		assert(card.tier==0 and card.surfaces[1].get_shader_parameter("role_number")==card.actor+1)
+		assert(card.surfaces[1].get_shader_parameter("heroes")==app.stage.library.texture(card.actor))
+		costumes[card.actor+1]=card.title
+	assert(costumes=={73:"唐忆南",107:"金书瑶"})
 	await stop()
 
 	desk.set_role_theme(Art.NOVA)
