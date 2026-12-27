@@ -60,6 +60,47 @@ func lead_tip_radius(blades:MultiMesh,incoming:=false) -> float:
 		radius+=(hilt+blade).length()
 	return radius/12.
 
+# Step through the crossing independently of the render frame rate.
+# Each tip must keep moving, even when its radius reaches a minimum.
+func check_sword_crossing():
+	var swords:=preload("res://scripts/bamboo_swords.gd").new()
+	var seal:=ShaderMaterial.new()
+	seal.shader=preload("res://shaders/bamboo_seal.gdshader")
+	swords.visible=false
+	root.add_child(swords)
+	var previous:=PackedVector2Array()
+	previous.resize(swords.multimesh.instance_count)
+	var velocity:=PackedVector2Array()
+	velocity.resize(previous.size())
+	var overlap:=0
+	# The first tip passes at .41 and the last at .62.
+	for step in 57:
+		var phase:=.38+.005*step
+		var clock:=phase*Stage.Grades.REVEAL[0]/Stage.Grades.FINISH
+		swords.advance(clock,phase,1.,0.,1,Vector2.ZERO,seal)
+		var inward:=0
+		var outward:=0
+		for i in previous.size():
+			var pose:=swords.multimesh.get_instance_transform(i)
+			var point:=pose.origin+pose.basis.x
+			var tip:=Vector2(point.x,point.y)
+			if step>0:
+				var movement:=tip-previous[i]
+				assert(movement.length()>.1,"sword %d stalled at phase %.3f"%[i,phase])
+				if step>1:
+					assert(movement.distance_to(velocity[i])<velocity[i].length()*.2,"sword %d jerked at phase %.3f"%[i,phase])
+				velocity[i]=movement
+				var change:=tip.length()-previous[i].length()
+				if change<-.1:
+					inward+=1
+				elif change>.1:
+					outward+=1
+			previous[i]=tip
+		if inward>=3 and outward>=3:
+			overlap+=1
+	swords.free()
+	assert(overlap>=2,"departing swords must overlap the incoming streams")
+
 # At rest every point faces away from the seal. Check the whole circle,
 # including its seam, regardless of the submission order of the blades.
 func check_sword_ring(blades:MultiMesh) -> float:
@@ -212,6 +253,7 @@ func check_gallery(stage:Stage):
 	assert(gallery.sheet==0 and gallery.comparison<0)
 
 func run():
+	check_sword_crossing()
 	root.borderless=true
 	root.size=Vector2i(1440,810)
 	app.quality=App.Quality.new(folder.path_join("quality.cfg"))

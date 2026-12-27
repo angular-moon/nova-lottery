@@ -58,7 +58,7 @@ void fragment(){
     vec2 p=(UV-.5)*vec2(1960.,1120.)-tilt;
     float r=length(p)*200./max(radius,12.);
     float a=atan(-p.y,p.x+.00001);
-    float bloom=smoothstep(.49,.7,phase);
+    float bloom=smoothstep(.435,.72,phase);
     float k=a-spin;
     vec3 jade=vec3(.097,.78,.48);
     vec3 light=vec3(.48,1.,.81);
@@ -82,11 +82,12 @@ void fragment(){
     float grain=hash(floor(dust));
     float mote=exp(-length(fract(dust)-.5)*17.)*smoothstep(.86,.999,grain);
     col+=vec3(.78,1.,.89)*(1.72*mote+.16*gas*noise2(dir*137.+r*.1))*cover*bloom*(1.-smoothstep(237.,490.,r));
-    // A contracting ring picks up each stream just before impact.
-    float charge=smoothstep(.06,.49,phase)*(1.-bloom);
-    float pinch=length(p)-(490.-430.*smoothstep(.02,.515,phase));
-    col+=jade*charge*(.64*trace(pinch)+.38*exp(-abs(pinch)*.053));
-    col+=light*charge*exp(-length(p)*.013)*1.43;
+    // The intake ring traces the bend, then expands with the dial.
+    float charge=smoothstep(.06,.445,phase)*(1.-bloom);
+    float bend=490.-416.*smoothstep(.02,.48,phase)+122.*bloom;
+    float pinch=length(p)-bend;
+    col+=jade*charge*(.47*trace(pinch)+.34*exp(-abs(pinch)*.053));
+    col+=light*charge*exp(-length(p)*.018)*1.13;
     col+=light*gas*gas*.18*cover*bloom;
     float alpha=.66*(1.-smoothstep(215.,515.,r))*bloom;
     if(r<212.){

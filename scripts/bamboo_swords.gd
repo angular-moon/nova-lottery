@@ -4,6 +4,8 @@ extends MultiMeshInstance3D
 # and up the blade ridge (+Z). The entire array shares one two-surface mesh.
 const Grades=preload("res://scripts/grades.gd")
 const COUNT:=72
+const FORMED:=.93
+const BEND_RADIUS:=770.
 const HEIGHTS:=[1.,.93,.66,.72,.65,.93]
 var metal:=ShaderMaterial.new()
 var aura:=ShaderMaterial.new()
@@ -103,46 +105,101 @@ func forge() -> ImmediateMesh:
 	mesh.surface_end()
 	return mesh
 
-# Twelve curling streams, each with five smaller swords following the lead.
-# The tip travels down a spiral in 3D. Its tangent determines the heading,
-# so a blade can pass through the hub and leave on the opposite side.
-func approach(i:int,phase:float) -> Transform3D:
+func blade_size(i:int) -> float:
+	return HEIGHTS[i%6]+.022*cos(float(i)*17.31)
+
+# Every blade follows a continuous path past the seal. Adjacent streams
+# cross at different times and depths, with space between their tips.
+func crossing(i:int) -> float:
 	var side:=(i+3)%6-3
-	var lane:=((i-side)/6)%12
-	var rank:=absi(side)
-	var seed:=sin(i*13.41)
-	var lag:=.065*rank+.046*sin(lane*4.17)+.019*seed
-	var arrive:=Grades.BRAKE-.033+.021*rank+.022*seed
-	var t:=clampf((phase+.125-lag)/(arrive+.125-lag),-.15,1.)
-	var d:=1120.*(1.-t)*(1.-.68*t*(1.-t))
-	var curl:=1.18+.25*sin(lane*2.27)
-	var angle:=lane*TAU/12.-.29+side*.054-curl*log(1.+d/445.)
+	var lane:=((i+3)/6)%12
+	return Grades.BRAKE-.023+.041*absi(side)+.039*sin(lane*2.17)+.012*sin(i*13.41)
+
+# Position along the stream, negative on the way in. The outgoing curve
+# starts with the incoming velocity and settles into the rotating wheel
+# with zero relative velocity and acceleration.
+func travel(dt:float,speed:float,duration:float,distance:float) -> float:
+	if dt<0.:
+		var t:=maxf(-1.15,dt*speed/1120.)
+		return 1120.*t*(1.+.68*t*(1.+t))
+	var u:=minf(dt/duration,1.)
+	var rest:=1.-u
+	var slope:=speed*duration/distance
+	return distance*(1.-rest*rest*rest*(1.+(3.-slope)*u-2.15*u*u))
+
+func pose_at(i:int,phase:float,clock:float,zoom:float,scale_out:float) -> Transform3D:
+	var slot:=i%6
+	var variation:=sin(float(i)*23.13)
+	var size:=blade_size(i)
+	var angle:=TAU*i/COUNT+clock*.071-.26*(1.-smoothstep(1.12,1.91,phase))+.44*(1.-scale_out)-.012*sin(TAU*slot/6.)
+	var wave:=3.*angle-clock*1.43
+	var root:=(204.+25.*variation+10.*sin(wave)+14.*cos(angle*13.))*zoom*scale_out
 	var ray:=Vector3(cos(angle),sin(angle),0.)
-	var across:=Vector3(-ray.y,ray.x,0.)
-	var slope:=.49+.12*sin(lane*3.46)
-	var distance:=d+rank*18.+13.
-	var axis:=(ray-across*curl*distance/(445.+d)-Vector3.BACK*slope).normalized()
-	var tip:=-ray*distance+Vector3.BACK*(slope*d-170.-47.*rank)
-	var length:=(348. if rank==0 else 191.-21.*rank)*(1.+.11*seed)
-	var y:=Vector3.BACK.cross(axis).normalized()
-	return Transform3D(Basis(axis*length,y,axis.cross(y)),tip-axis*length)
+	var pos:=ray*root
+	pos.z=-182.*(1.-size)+26.*sin(wave)
+	var axis:=(ray+Vector3.BACK*.112*cos(wave)).normalized()
+	var roll:=.39*sin(wave)+.42*variation
+	var span:=size*(345.+7.*sin(wave))*zoom*scale_out
+	if phase<FORMED:
+		var lane:=((i+3)/6)%12
+		var rank:=absi((i+3)%6-3)
+		var seed:=sin(i*13.41)
+		var lag:=.065*rank+.046*sin(lane*4.17)+.019*seed
+		var pass_time:=crossing(i)
+		var dt:=phase-pass_time
+		var duration:=.385-.038*rank
+		var settle:=smoothstep(0.,duration,dt)
+		var target:=pos+axis*span
+		var distance:=target.dot(ray)
+		var speed:=1120./(pass_time+.125-lag)
+		var s:=travel(dt,speed,duration,distance)
+
+		# Turn through the hub on a shallow arc. Offset the path along
+		# its normal so the leading swords skim the core in a spiral.
+		var curl:=1.12+.13*sin(lane*2.27)
+		var end_angle:=asinh(distance/BEND_RADIUS)
+		var turn:=curl*(asinh(s/BEND_RADIUS)-end_angle)
+		var direction:=ray.rotated(Vector3.BACK,turn)
+		var tangent:=Vector3.BACK.cross(direction)
+		var offset:=(49.+13.*seed+16.*rank)*(1.-settle)
+		var slope:=.44+.12*sin(lane*3.46)
+		var depth:=-145.-38.*rank-77.*seed+slope*.5*(sqrt(s*s+90.*90.)-s)
+		var tip:=direction*s-tangent*offset
+		tip.z=lerpf(depth,target.z,smoothstep(-.09,duration*.84,dt))
+
+		# Bank at the blade's midpoint. The grip follows the tip around
+		# the bend and straightens as the blade slides into its socket.
+		var length:=(348. if rank==0 else 191.-21.*rank)*(1.+.11*seed)
+		length*=1.-.18*smoothstep(-.16,.04,dt)
+		span=lerpf(length,span,settle)
+		var mid:=s-span*.42
+		var bank:=atan(curl*mid/sqrt(BEND_RADIUS*BEND_RADIUS+mid*mid))
+		var heading:=curl*(asinh(mid/BEND_RADIUS)-end_angle)+bank
+		var flight:=(ray.rotated(Vector3.BACK,heading)-Vector3.BACK*slope).normalized()
+		axis=flight.lerp(axis,smoothstep(-.02,duration*.94,dt)).normalized()
+		pos=tip-axis*span
+		var twist:=.57*sin(i*2.6+phase*11.)+.86*(1.-smoothstep(.12,.51,phase))
+		roll=lerpf(twist,roll,settle)
+	var y:=Vector3.BACK.cross(axis).normalized().rotated(axis,roll)
+	return Transform3D(Basis(axis,y,axis.cross(y)).scaled(Vector3.ONE*maxf(.001,span)),pos)
 
 # Fit each wake to earlier points on the lead's path, with its first
 # tangent along the grip. Sampling by time keeps replay frame-independent.
-func trace_paths(phase:float,amount:float):
+func trace_paths(phase:float,clock:float,amount:float):
 	if trails.get_surface_count():
 		trails.clear_surfaces()
-	if phase>=.526:
+	if phase>=.74:
 		return
-	silk.set_shader_parameter("strength",amount*(1.-smoothstep(.382,.526,phase)))
+	silk.set_shader_parameter("strength",amount*(1.-smoothstep(.38,.74,phase)))
 	trails.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP,silk)
 	const STEPS:=16
+	var rate:float=Grades.REVEAL[0]/Grades.FINISH
 	for lane in 12:
-		var lead:=approach(lane*6,phase)
+		var lead:=pose_at(lane*6,phase,clock,.85,1.)
 		var head:=lead.origin+lead.basis.x*.095
-		var control:=lead.origin-lead.basis.x*.53
-		var bend:=approach(lane*6,phase-.155).origin
-		var tail:=approach(lane*6,phase-.29).origin
+		var bend:=pose_at(lane*6,phase-.155,clock-.155*rate,.85,1.).origin
+		var tail:=pose_at(lane*6,phase-.29,clock-.29*rate,.85,1.).origin
+		var control:=head-lead.basis.x.normalized()*head.distance_to(tail)*.34
 		for j in STEPS+1:
 			var u:=float(j)/STEPS
 			var p:=head.bezier_interpolate(control,bend,tail,u)
@@ -162,9 +219,8 @@ func trace_paths(phase:float,amount:float):
 func advance(clock:float,phase:float,amount:float,fold:float,seats:int,drift:Vector2,seal:ShaderMaterial):
 	var ignite:=smoothstep(Grades.FLIP-.12,Grades.FLIP+.04,phase)*(1.-smoothstep(Grades.FLIP+.04,2.04,phase))
 	var reveal:=smoothstep(1.12,1.91,phase)
-	var close:=smoothstep(.12,.51,phase)
-	var release:=clampf((phase-.527)/.30,0.,1.)
-	var bloom:=1.+(2.82*release-1.)*(1.-release)*(1.-release)
+	var close:=smoothstep(.12,.53,phase)
+	var bloom:=smoothstep(.435,.72,phase)+.062*smoothstep(.5,.69,phase)*(1.-smoothstep(.69,.86,phase))
 	var impact:=smoothstep(.505,.56,phase)*(1.-smoothstep(.56,.84,phase))
 	var scale_out:=1.-fold
 	var zoom:=lerpf(.85,1.25+.085*mini(seats-1,2),reveal)+.062*ignite
@@ -179,41 +235,18 @@ func advance(clock:float,phase:float,amount:float,fold:float,seats:int,drift:Vec
 		mat.set_shader_parameter("clock",clock)
 		mat.set_shader_parameter("intensity",amount)
 		mat.set_shader_parameter("ignite",ignite+impact)
-	trace_paths(phase,amount)
+	trace_paths(phase,clock,amount)
 
 	for i in COUNT:
-		var slot:=i%6
-		var variation:=sin(float(i)*23.13)
-		var size:float=HEIGHTS[slot]+.022*cos(float(i)*17.31)
-		var angle:=TAU*i/COUNT+spin-.012*sin(TAU*slot/6.)
-		var ray:=Vector3(cos(angle),sin(angle),0.)
-		var wave:=3.*angle-clock*1.43
-		var root:=radius+(25.*variation+10.*sin(wave)+14.*cos(angle*13.))*zoom*scale_out
-		var pos:=ray*root
-		pos.z=-182.*(1.-size)+26.*sin(wave)
-		var axis:=(ray+Vector3.BACK*.112*cos(wave)).normalized()
-		var roll:=.39*sin(wave)+.42*variation
-		var span:=size*(345.+7.*sin(wave))*zoom*scale_out
+		var pose:=pose_at(i,phase,clock,zoom,scale_out)
+		pose.origin+=Vector3(center.x,-center.y,0.)
+		var size:=blade_size(i)
 		var fade:=clampf(size+.18,.78,1.)
 		var rush:=0.
-		if phase<.92:
-			# Stop briefly with the tips together, then fire through the
-			# center. Follow the primary blades with a staggered second wave.
-			var lead:=slot==0
-			var launch:=.531 if lead else .569+.023*variation
-			var u:=clampf((phase-launch)/.31,0.,1.)
-			var reach:=1.+(2.65*u-1.)*(1.-u)*(1.-u)
-			var entry:=approach(i,phase)
-			var tip:=(entry.origin+entry.basis.x).lerp(pos+axis*span,reach)
-			axis=entry.basis.x.normalized().lerp(axis,minf(1.,reach)).normalized()
-			span=lerpf(entry.basis.x.length(),span,smoothstep(.0,.68,u))
-			pos=tip-axis*span
-			rush=1.-smoothstep(.02,.65,u)
-			roll=lerpf(roll,.57*sin(i*2.6+phase*11.)+.86*(1.-close),rush)
-			fade=lerpf(fade,1. if lead else .46-.26*close,rush)
-			rush*=.64 if lead else .26
-		pos+=Vector3(center.x,-center.y,0.)
-		var y:=Vector3.BACK.cross(axis).normalized().rotated(axis,roll)
-		var basis:=Basis(axis,y,axis.cross(y)).scaled(Vector3.ONE*maxf(.001,span))
-		multimesh.set_instance_transform(i,Transform3D(basis,pos))
+		if phase<FORMED:
+			var lead:=i%6==0
+			var mix_out:=smoothstep(-.012,.205,phase-crossing(i))
+			fade=lerpf(1. if lead else .48-.19*close,fade,mix_out)
+			rush=(.64 if lead else .26)*(1.-mix_out)
+		multimesh.set_instance_transform(i,pose)
 		multimesh.set_instance_custom_data(i,Color(fade,float(i)/COUNT,size,rush))

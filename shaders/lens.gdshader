@@ -96,17 +96,17 @@ void fragment(){
         if(phase>0. && phase<1.08){
             // Briefly pull in the light, then send a pressure front
             // along the twelve streams. The flip remains a separate hit.
-            float charge=smoothstep(.17,.495,phase)*(1.-smoothstep(.50,.57,phase));
-            alpha+=charge*.27*smoothstep(.12,.55,r);
-            hot+=charge*(1.4*exp(-r*24.)+.42*exp(-abs(p.y)*327.-abs(p.x)*9.));
-            float t=max(0.,phase-.517);
-            float fire=smoothstep(.501,.545,phase)*exp(-t*10.6);
-            float radius=.86*(1.-exp(-t*7.1));
+            float charge=smoothstep(.17,.445,phase)*(1.-smoothstep(.445,.60,phase));
+            alpha+=charge*.19*smoothstep(.12,.55,r);
+            hot+=charge*(1.13*exp(-r*28.)+.29*exp(-abs(p.y)*327.-abs(p.x)*9.));
+            float t=max(0.,phase-.49);
+            float fire=smoothstep(.47,.538,phase)*exp(-t*8.4);
+            float radius=.069+.79*(1.-exp(-t*5.8));
             float d=r-radius;
             float energy=pow(.5+.5*cos(a*12.+3.2),4.);
             float ray=pow(noise2(vec2(a*76.,.17)),4.);
             hot+=fire*(exp(-abs(d)*266.)+exp(-abs(d)*28.)*.56)*(.52+energy+ray);
-            hot+=fire*(2.1*exp(-r*12.8)+1.52*exp(-abs(p.y)*226.-abs(p.x)*5.));
+            hot+=fire*(1.65*exp(-r*17.6)+1.16*exp(-abs(p.y)*226.-abs(p.x)*5.));
             hot+=fire*(energy*.42+ray*1.28)*exp(-r*3.6);
         }
         float mask=1.-smoothstep(.10,.27,abs(p.x));
