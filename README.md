@@ -7,7 +7,7 @@
   <a href="#下载与试用"><strong>下载客户端</strong></a> &nbsp;·&nbsp; <a href="https://nova.angular-moon.com/">网页版试用</a> &nbsp;·&nbsp; <a href="docs/README.md">使用手册</a>
 </p>
 
-> **正式活动推荐使用客户端，现场体验最佳。** 桌面版支持投影分屏和手机遥控，观众只看舞台，主持人用手机就能开奖。Android 客户端还可以独立离线抽奖。
+> **正式活动推荐使用客户端，现场体验优于网页版。** 桌面版支持投影分屏和手机遥控，主持人用手机开奖，观众只看到舞台画面。Android 客户端可独立离线抽奖。
 
 ## 桌面版实机演示
 
@@ -46,7 +46,7 @@ https://github.com/user-attachments/assets/b71003cf-f7b5-40d0-842e-4d57cc04f047
 
 | 主持人的导播台 | 观众看到的大屏 |
 | :---: | :---: |
-| ![导播台显示舞台预览、剩余人数和下一轮按钮](preview/show-directing.png) | ![大屏只展示四位虚拟嘉宾的中奖卡](preview/show-winning.png) |
+| <img src="preview/show-directing.png" width="640" alt="导播台显示舞台预览、剩余人数和下一轮按钮"> | <img src="preview/show-winning.png" width="640" alt="大屏展示四位虚拟嘉宾的中奖卡"> |
 
 ### 从准备到发奖
 
