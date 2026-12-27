@@ -186,6 +186,9 @@ func _dispatch(msg:Dictionary,args:Array) -> Dictionary:
 			return _roster()
 		"clear_logo":
 			brand.logo=PackedByteArray()
+		"quality":
+			if stage:
+				Engine.max_fps=int(bridge.stageFPS)
 		"sound":
 			if music.muted==msg.enabled:
 				music.toggle_mute()
@@ -285,6 +288,7 @@ func _after(next:String) -> Dictionary:
 		"open":
 			if stage:
 				return _error("舞台已打开")
+			Engine.max_fps=int(bridge.stageFPS)
 			stage=Stage.new()
 			stage.clean=true
 			stage.session=session
@@ -336,6 +340,7 @@ func _stop():
 		remove_child(stage)
 		stage.queue_free()
 		stage=null
+		Engine.max_fps=30
 	music.set_cue(Music.Cue.OFF)
 
 func _process(_dt):

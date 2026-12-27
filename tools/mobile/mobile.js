@@ -6,10 +6,17 @@ const esc = val => String(val ?? '').replace(/[&<>"']/g, c =>
 const grades = ['SP','UR','SSR','SR'];
 const excelMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const motions = ['星轨汇聚','双星螺旋','流星飞雨','新星迸发'];
+const qualityKey = 'nova-phone-quality';
+const defaultQuality = {key:'ultra', title:'极致', width:1600, height:900, fps:60};
+const qualities = [
+  defaultQuality,
+  {key:'hd', title:'高清', width:1024, height:576, fps:30},
+  {key:'smooth', title:'流畅', width:768, height:432, fps:30}
+];
 const draft = {title:'星耀盛典', brand:'NOVA', message:'', logo:'', roleTheme:'nova', motion:0, people:[], prizes:[]};
 let defaults, summary, archives = [], savedRosters = [], stage, info, page, edited = false, busy = false;
 let enabled = false, music = 35, sfx = 80, timer, submitAction;
-let channel, response, transferLimits, roleRanges;
+let channel, response, transferLimits, roleThemes, quality;
 const button = (a, label, cls = '', attrs = '') =>
   '<button type="button" class="'+cls+'" data-action="'+a+'" '+attrs+'>'+label+'</button>';
 const options = (items, selected, offset=0) => items.map((v,i) =>
@@ -61,10 +68,14 @@ async function run(fn) {
   finally { busy = false; }
 }
 window.NovaPhone = {
+  get stageFPS() { return quality.fps; },
   connectGame(fn, initial, bytes, rosters, people, novaCount, fanrenCount) {
     channel = fn;
     transferLimits = {bytes,rosters,people};
-    roleRanges = {nova:[1,novaCount],fanren:[novaCount+1,novaCount+fanrenCount]};
+    roleThemes = {
+      nova:{title:'NOVA 原版',first:1,last:novaCount},
+      fanren:{title:'凡人修仙传 · 人界篇',first:novaCount+1,last:novaCount+fanrenCount}
+    };
     defaults = JSON.parse(initial);
     draft.prizes = defaults.map(p=>({...p}));
     $('loading').hidden = true;
@@ -94,6 +105,45 @@ function sheet(title, html, confirm='', callback=null, danger=false) {
   $('submitBar').innerHTML = confirm ? '<button type="submit" class="'+(danger?'danger':'gold')+'">'+confirm+'</button>' : '';
   submitAction = callback;
   $('sheet').showModal();
+}
+function choice(action, index, selected, title, detail) {
+  return button(action,'<span><strong>'+title+'</strong><small>'+detail+'</small></span><i aria-hidden="true"></i>',
+    'choice','data-i="'+index+'" aria-pressed="'+selected+'"'+(selected?' autofocus':''));
+}
+function themeSheet() {
+  sheet('角色主题',Object.entries(roleThemes).map(([key,t],i)=>
+    choice('chooseTheme',i,key===draft.roleTheme,t.title,'角色编号 '+t.first+'–'+t.last)).join(''));
+}
+async function chooseTheme(key) {
+  if (key!==draft.roleTheme) {
+    const result=await send('change_theme',{roleTheme:key});
+    draft.people=result.people;
+    draft.roleTheme=key;
+    $('roleTheme').querySelector('strong').textContent=roleThemes[key].title;
+  }
+  closeSheet();
+}
+function qualitySheet() {
+  sheet('舞台画质',qualities.map((q,i)=>
+    choice('chooseQuality',i,q===quality,q.title,q.width+' × '+q.height+' · 最高 '+q.fps+' 帧')).join(''));
+}
+function applyQuality(preset) {
+  quality=preset;
+  // Godot follows the WebGL buffer with canvasResizePolicy=0. CSS keeps the
+  // same 16:9 framing and touch targets at every rendering resolution.
+  const canvas=$('canvas');
+  if (canvas.width!==preset.width) canvas.width=preset.width;
+  if (canvas.height!==preset.height) canvas.height=preset.height;
+  for (const btn of document.querySelectorAll('[data-action="quality"]')) btn.textContent=preset.title+'画质';
+}
+async function chooseQuality(preset) {
+  if (preset!==quality) {
+    applyQuality(preset);
+    if (page==='stage') await send('quality');
+  }
+  closeSheet();
+  try { localStorage.setItem(qualityKey,preset.key); }
+  catch { notify('画质已切换，但无法保存到本机。下次打开时请重新选择。'); }
 }
 $('editor').onsubmit = e => {
   e.preventDefault();
@@ -136,7 +186,8 @@ function draftPage() {
   route('draft',
     '<div class="sectionHead"><h1>新建活动</h1>'+button('brand','品牌设置','link')+'</div>'+
     '<label class="entry"><span>活动名称</span><input id="title" maxlength="32" value="'+esc(draft.title)+'"></label>'+
-    '<label class="entry roleTheme"><span>角色主题</span><select id="roleTheme"><option value="nova">NOVA 原版</option><option value="fanren">凡人修仙传 · 人界篇</option></select></label>'+
+    button('roleTheme','<span>角色主题</span><strong>'+roleThemes[draft.roleTheme].title+'</strong>',
+      'entry roleTheme','id="roleTheme" aria-haspopup="dialog"')+
     '<div class="sectionHead"><h2>参与名单</h2><div>'+button('paste','粘贴名单','link')+button('addPerson','＋ 添加人员','link',count>=1024?'disabled':'')+'</div></div>'+
     '<div class="box">'+(count?'<div class="roster">'+button('people','<b>'+count+' 人 · 编辑名单</b><small>'+esc(draft.source)+'</small>','grow')+
       button('saveRoster','保存名单','sub')+'</div>':'')+
@@ -148,17 +199,6 @@ function draftPage() {
     (count?'正式活动仅保存在当前手机浏览器，请及时导出结果。':'无需导入即可使用 1,000 位虚拟参与者彩排。')+'</p>',
     button('practice','进入彩排','sub')+button('create','创建正式活动','gold',count?'':'disabled'));
   $('title').oninput = e=>draft.title=e.target.value;
-  $('roleTheme').value = draft.roleTheme;
-  $('roleTheme').onchange = e=>{
-    const roleTheme=e.target.value;
-    e.target.value=draft.roleTheme;
-    run(async()=>{
-      const result=await send('change_theme',{roleTheme});
-      draft.people=result.people;
-      draft.roleTheme=roleTheme;
-      e.target.value=roleTheme;
-    });
-  };
   $('motion').onchange = e=>draft.motion=+e.target.value;
   prizesHTML();
 }
@@ -360,7 +400,7 @@ function rosterList(people) {
 }
 function editPerson(i) {
   const p = draft.people[i];
-  const [first,last] = roleRanges[draft.roleTheme];
+  const {first,last} = roleThemes[draft.roleTheme];
   sheet(p?'编辑人员':'添加人员',
     '<label>姓名<input required maxlength="64" name="title" value="'+esc(p?.title)+'" placeholder="填写姓名或昵称"></label>'+
     '<label>编号<input maxlength="64" name="code" value="'+esc(p?.code)+'" '+(p?'required':'placeholder="留空自动生成"')+'></label>'+
@@ -517,8 +557,9 @@ function enterStage(data) {
   $('show').hidden=false;
   document.body.classList.add('onstage');
   window.scrollTo(0,0);
-  $('identity').innerHTML=(data.logo?'<img src="data:image/png;base64,'+data.logo+'" alt="">':'')+
-    esc(data.brand)+' · '+esc(data.title)+(data.practice?'　彩排':'');
+  $('identity').innerHTML=(data.practice?'<em>彩排</em> ':'')+
+    (data.logo?'<img src="data:image/png;base64,'+data.logo+'" alt="">':'')+
+    esc(data.brand)+'<span>'+esc(data.title)+'</span>';
   $('rank').innerHTML='';
   $('panel').innerHTML='<p class="pending">正在准备舞台特效…</p>';
   $('show').dataset.phase='loading';
@@ -555,6 +596,10 @@ function drawStage() {
 async function action(name,i) {
   switch(name) {
     case 'close': closeSheet(); break;
+    case 'roleTheme': themeSheet(); break;
+    case 'chooseTheme': await chooseTheme(Object.keys(roleThemes)[i]); break;
+    case 'quality': qualitySheet(); break;
+    case 'chooseQuality': await chooseQuality(qualities[i]); break;
     case 'template': await download(true); break;
     case 'saveRoster': saveRoster(); break;
     case 'library': case 'backToLibrary': await rosterLibrary(); break;
@@ -625,6 +670,7 @@ async function action(name,i) {
   }
 }
 document.addEventListener('click',e=>{
+  if (e.target===$('sheet') && $('fields').querySelector('.choice')) return closeSheet();
   const btn=e.target.closest('button[data-action]');
   const ctx=window.NovaPhone.audio;
   if(ctx && ctx.state!=='running') ctx.resume().catch(()=>notify('声音未能启动，请再次点按开启声音。'));
@@ -643,6 +689,9 @@ $('canvas').addEventListener('webglcontextlost',()=>{
   $('loadInfo').textContent='浏览器释放了图形资源。请重新加载，从历史活动恢复。';
 });
 async function boot() {
+  let saved;
+  try { saved=localStorage.getItem(qualityKey); } catch { /* Storage is optional for rehearsals. */ }
+  applyQuality(qualities.find(q=>q.key===saved) || defaultQuality);
   const missing=Engine.getMissingFeatures({threads:false});
   if(missing.length) throw Error(missing.join(', '));
   const engine=new Engine(engineConfig);

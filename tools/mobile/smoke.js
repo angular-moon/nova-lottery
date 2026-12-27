@@ -64,6 +64,7 @@ async function main() {
     };
     const tap = (a,i)=>btn(a,i).tap();
     const submit = ()=>page.locator('#submitBar button:first-child').tap();
+    const closed = ()=>page.locator('#sheet').waitFor({state:'hidden'});
     const phase = async name=>{
       await page.locator('#show[data-phase="'+name+'"]').waitFor({timeout:software ? 120000 : 45000});
       console.log(name,await page.locator('#rank').innerText());
@@ -81,9 +82,27 @@ async function main() {
     await page.goto(url);
     await page.locator('#desk').waitFor({timeout:software ? 90000 : 35000});
     const fanren = process.env.NOVA_TEST_THEME === 'fanren';
-    const theme = page.locator('#roleTheme');
-    assert.equal(await theme.evaluate(el=>getComputedStyle(el.closest('.entry')).borderTop),'1px solid rgb(255, 221, 150)');
-    if (fanren) await theme.selectOption('fanren');
+    const themeIndex = fanren ? 1 : 0;
+    const theme = page.locator('button#roleTheme');
+    const themeNames = ['NOVA 原版','凡人修仙传 · 人界篇'];
+    const chooseTheme = async index=>{
+      await theme.tap();
+      await tap('chooseTheme',index);
+      await closed();
+      assert.ok((await theme.textContent()).includes(themeNames[index]));
+    };
+    const quality = page.locator('[data-action="quality"]:visible');
+    const checkQuality = async (name,width,height,fps)=>{
+      await quality.filter({hasText:name+'画质'}).waitFor();
+      assert.equal(await page.evaluate(()=>NovaPhone.stageFPS),fps);
+      if (!software) assert.deepEqual(await page.locator('#canvas').evaluate(canvas=>{
+        const gl=canvas.getContext('webgl2');
+        return [gl.drawingBufferWidth,gl.drawingBufferHeight];
+      }),[width,height]);
+    };
+    await checkQuality('极致',1600,900,60);
+    assert.equal(await theme.evaluate(el=>getComputedStyle(el).borderTop),'1px solid rgb(255, 221, 150)');
+    if (fanren) await chooseTheme(1);
     await snap('home');
     console.log('boot',await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio,canvas.width,canvas.height]));
     if(practice) {
@@ -143,11 +162,33 @@ async function main() {
       console.log('PASS 1000 / cancel / all tiers / all motions / paste / prize edit',engine);
       return;
     }
+    await theme.tap();
+    assert.equal(await page.locator('#sheet[open] #caption').innerText(),'角色主题');
+    assert.equal(await btn('chooseTheme',themeIndex).getAttribute('aria-pressed'),'true');
+    assert.equal(await btn('chooseTheme',1-themeIndex).getAttribute('aria-pressed'),'false');
+    assert.match(await btn('chooseTheme',0).innerText(),/角色编号 1–48/);
+    assert.match(await btn('chooseTheme',1).innerText(),/角色编号 49–107/);
+    await snap('role-theme');
+    await tap('close');
+    await closed();
+    assert.ok((await theme.textContent()).includes(themeNames[themeIndex]));
+    await quality.tap();
+    assert.equal(await page.locator('#sheet[open] #caption').innerText(),'舞台画质');
+    assert.equal(await btn('chooseQuality',0).getAttribute('aria-pressed'),'true');
+    await snap('quality');
+    await tap('close');
+    await closed();
+    await checkQuality('极致',1600,900,60);
+    if (!software) {
+      await quality.tap();
+      await tap('chooseQuality',1);
+      await closed();
+      await checkQuality('高清',1024,576,30);
+    }
     await page.locator('#title').fill('星耀盛典 · 测试场');
     const personName=page.locator('#fields [name=title]');
     const total=page.locator('#total');
     const initialTotal=await total.innerText();
-    const closed=()=>page.locator('#sheet').waitFor({state:'hidden'});
     const previewFile=async file=>{
       await page.locator('#transferFile').setInputFiles(file);
       await page.locator('#caption').filter({hasText:'导入名单'}).waitFor();
@@ -207,12 +248,13 @@ async function main() {
     await importAndUse.tap();
     await btn('people').filter({hasText:'4 人'}).waitFor();
     assert.match(await btn('people').innerText(),/临时名单/);
-    if (fanren) {
-      await theme.selectOption('nova');
-      await theme.selectOption('fanren');
+    for (const index of [1-themeIndex,themeIndex]) {
+      await chooseTheme(index);
       await tap('people');
       await tap('editPerson',0);
-      assert.equal(await page.locator('[name=role]').inputValue(),'49');
+      const actor=Number(await page.locator('[name=role]').inputValue());
+      assert.ok(index ? actor>=49 && actor<=107 : actor>=1 && actor<=48);
+      if (index===themeIndex) assert.equal(actor,fanren?49:1);
       await tap('close');
     }
     await tap('library');
@@ -291,6 +333,17 @@ async function main() {
     await snap('ready');
     await tap('start');
     await phase('spin');
+    if (!software) {
+      const rank=await page.locator('#rank h1').innerText();
+      await checkQuality('高清',1024,576,30);
+      await quality.tap();
+      assert.equal(await btn('chooseQuality',1).getAttribute('aria-pressed'),'true');
+      await tap('chooseQuality',2);
+      await closed();
+      await checkQuality('流畅',768,432,30);
+      assert.equal(await page.locator('#show').getAttribute('data-phase'),'spin');
+      assert.equal(await page.locator('#rank h1').innerText(),rank);
+    }
     await page.waitForTimeout(1400);
     await snap('spin');
     await tap('lock');
@@ -301,7 +354,8 @@ async function main() {
     assert.ok(winners.length);
     console.log('winners',winners);
     await page.reload();
-    if (fanren) await theme.selectOption('fanren');
+    if (!software) await checkQuality('流畅',768,432,30);
+    if (fanren) await chooseTheme(1);
     await tap('library');
     await tap('useRoster',0);
     await btn('people').filter({hasText:'24 人'}).waitFor();
@@ -327,6 +381,10 @@ async function main() {
     await phase('win');
     await page.waitForTimeout(1800);
     await snap('replay');
+    await quality.tap();
+    assert.equal(await btn('chooseQuality',software?0:2).getAttribute('aria-pressed'),'true');
+    await tap('close');
+    await closed();
     assert.deepEqual(await page.locator('.winlist strong').allTextContents(),winners);
     await tap('exit');
     await rotate(profile.viewport);
@@ -366,7 +424,7 @@ async function main() {
     await phase('idle');
     await tap('exit');
     await tap('copy');
-    assert.equal(await theme.inputValue(),fanren?'fanren':'nova');
+    await theme.filter({hasText:themeNames[themeIndex]}).waitFor();
     await tap('prize',2);
     assert.equal(await matchMode.inputValue(),'1');
     assert.equal(await matchCount.innerText(),'1 人可参与');

@@ -19,18 +19,19 @@
 </div>
 <main id="desk" hidden>
   <header><div class="brand"><img src="index.icon.png" alt="">NOVA</div>
-    <nav><button data-action="audio" aria-label="音乐与音效">音效</button><button data-action="history">历史活动</button></nav>
+    <nav><button data-action="quality" aria-haspopup="dialog"></button><button data-action="audio" aria-label="音乐与音效">音效</button><button data-action="history">历史活动</button></nav>
   </header>
   <div id="page"></div>
   <footer id="bar"></footer>
 </main>
 <section id="show" hidden>
-  <div class="frame"><canvas width="1024" height="576" id="canvas" tabindex="-1" aria-label="抽奖演出"></canvas></div>
-  <div id="stageHead"><button data-action="exit">‹ 返回</button><span id="identity"></span><button data-action="mute">声音关</button></div>
+  <div class="frame"><canvas width="1600" height="900" id="canvas" tabindex="-1" aria-label="抽奖演出"></canvas></div>
+  <div id="stageHead"><button data-action="exit">‹ 返回</button><span id="identity"></span>
+    <button data-action="quality" aria-haspopup="dialog"></button><button data-action="mute">声音关</button></div>
   <div id="rank"></div>
   <div id="panel"></div>
 </section>
-<dialog id="sheet"><form id="editor">
+<dialog id="sheet" aria-labelledby="caption"><form id="editor">
   <div class="dialogHead"><h2 id="caption"></h2><button type="button" data-action="close" aria-label="关闭">×</button></div>
   <div id="fields"></div><div id="submitBar"></div>
 </form></dialog>
