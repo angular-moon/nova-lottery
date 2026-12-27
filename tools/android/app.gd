@@ -1,6 +1,8 @@
 extends "res://scripts/touch_ui.gd"
 
 const Session=preload("res://scripts/event_session.gd")
+const Files=preload("res://scripts/event_files.gd")
+const Library=preload("res://scripts/roster_library.gd")
 const Store=preload("res://scripts/event_store.gd")
 const Pool=preload("res://scripts/draw_pool.gd")
 const Brand=preload("res://scripts/branding.gd")
@@ -9,11 +11,14 @@ const Motion=preload("res://scripts/motion.gd")
 const Music=preload("res://scripts/music_manager.gd")
 const Quality=preload("res://scripts/quality.gd")
 const Documents=preload("res://scripts/touch_files.gd")
+const Scanner=preload("res://scripts/touch_scanner.gd")
+const Receiver=preload("res://scripts/touch_receiver.gd")
 const Show=preload("res://scripts/touch_stage.gd")
 var assets:=preload("res://scripts/stage_assets.gd").new()
 var music:=Music.new()
 var quality:Quality
 var store:=Store.new()
+var library:Library
 var docs:=Documents.new()
 var session:Session
 var show:Show
@@ -30,6 +35,7 @@ var draft_scroll:=0
 var logo_view:TextureRect
 
 func _ready():
+	library=Library.new(store.folder())
 	if not quality:
 		quality=Quality.new()
 	setup_ui()
@@ -38,7 +44,7 @@ func _ready():
 		history()
 	else:
 		draft()
-	notify(music.library.issue)
+	report(music.library.issue)
 
 func _process(_dt):
 	update_keyboard()
@@ -96,14 +102,16 @@ func draft(keep_position:=false):
 	var input:=entry(name_row,title,"填写活动名称",32)
 	input.text_changed.connect(func(value):title=value)
 	line=section("参与名单")
-	button(line,"保存模板",choose.bind("template"),"link")
-	var roster:=row(box(body,9))
+	button(line,"添加人员",edit_person.bind(people.size()),"link").disabled=people.size()>=Files.MAX_PEOPLE
+	var roster:=column(box(body,9),4)
 	if people:
-		button(roster,"%d 人 · 核对名单"%people.size(),roster_list.bind(people),"soft",true)
-		button(roster,"重新导入",choose.bind("roster"),"flat")
-	else:
-		button(roster,"导入 Excel / CSV",choose.bind("roster"),"soft",true)
-	button(roster,"粘贴名单",paste_sheet,"link")
+		line=row(roster)
+		button(line,"%d 人 · 编辑名单"%people.size(),roster_list.bind(people),"soft",true)
+		button(line,"保存名单",save_roster_sheet,"link")
+	line=row(roster)
+	button(line,"名单库",roster_library,"soft" if people else "main",true,16)
+	button(line,"粘贴名单",paste_sheet,"link")
+	label(roster,"在名单库中导入 Excel / CSV 或扫码接收。",13,MUTED,true)
 	var total:=0
 	for spec in prizes:
 		total+=spec.quota
@@ -139,7 +147,7 @@ func draft(keep_position:=false):
 	label(line,"默认动画",15,MUTED)
 	var animation:=select(line,Motion.NAMES,motion)
 	animation.item_selected.connect(func(value): motion=value)
-	label(body,"活动保存在本机，请及时导出结果。" if people else "未导入名单时，可用 1,000 位虚拟员工彩排。",13,MUTED,true)
+	label(body,"活动保存在本机，请及时导出结果。" if people else "名单为空时，可用 1,000 位虚拟员工彩排。",13,MUTED,true)
 	button(body,"关于 NOVA 与许可",about,"flat",true,13)
 	button(bar,"进入彩排",begin.bind(true),"soft",true,17).custom_minimum_size.y=55
 	var create:=button(bar,"创建正式活动",ask_create,"main",true,17)
@@ -155,9 +163,15 @@ func _ignore_pointer(node:Control):
 
 func paste_sheet():
 	var text:=TextEdit.new()
-	open_sheet("粘贴名单","导入名单",func():import_result(Documents.paste(text.text)))
+	open_sheet("粘贴名单","导入名单")
 	label(fields,"每行填写一个姓名，自动分配工号。也可以粘贴含工号、姓名表头的 Excel 表格。",15,MUTED,true)
-	text.custom_minimum_size.y=235
+	var replace:=toggle(fields,"替换现有名单（默认追加）",false) if people else null
+	submit.pressed.connect(func():
+		import_result(Documents.paste(text.text,[] if replace and replace.button_pressed else people)))
+	var area:=fields.get_parent() as ScrollContainer
+	var fit:=func():text.custom_minimum_size.y=clampf(area.size.y,48.,235.)
+	area.resized.connect(fit)
+	fit.call()
 	text.placeholder_text="林雨桐\n何沐阳\n叶星辰"
 	text.add_theme_font_size_override("font_size",16)
 	text.add_theme_stylebox_override("normal",style(FIELD,EDGE,12,12))
@@ -165,56 +179,253 @@ func paste_sheet():
 	fields.add_child(text)
 	button(fields,"从剪贴板粘贴",func():text.text=DisplayServer.clipboard_get(),"soft")
 
+func edit_person(index:int):
+	if route!="draft":
+		return
+	draft_scroll=body.get_parent().scroll_vertical
+	var adding:=index==people.size()
+	var person:Dictionary={} if adding else people[index]
+	open_sheet("添加人员" if adding else "编辑人员","添加到名单" if adding else "保存修改")
+	var person_name:=entry(group(fields,"姓名"),person.get("title",""),"填写姓名",64)
+	var code:=entry(group(fields,"工号"),person.get("code",""),"留空自动编号" if adding else "填写唯一工号",64)
+	var team:=entry(group(fields,"部门（选填）"),person.get("team",""),"填写部门",128)
+	var line:=row(fields)
+	var sexes:=["","男","女"]
+	var sex:=select(group(line,"性别"),["未填写","男","女"],sexes.find(person.get("sex","")))
+	var role:=entry(group(line,"角色编号 · 1 至 48"),"" if adding else str(person.actor+1),"留空自动分配",8,true)
+	if not adding:
+		button(fields,"移除此人",func():
+			confirm("移除人员","从本场名单移除「%s」（%s）？"%[person.title,person.code],"确认移除",func():
+				people.remove_at(index)
+				refresh_roster(true),true),"danger")
+	submit.pressed.connect(func():
+		var result:=Files.edit_person(people,index,{"title":person_name.text,"code":code.text,
+			"team":team.text,"sex":sexes[sex.selected],"role":role.text})
+		if result.issue:
+			report(result.issue)
+			return
+		people=result.people
+		refresh_roster(true)
+		notify("已添加 %s · 工号 %s"%[people[index].title,people[index].code] if adding else "已保存修改"))
+
+func refresh_roster(keep_position:=false):
+	if not edited:
+		prizes=Session.defaults(people.size()) if people else Session.defaults()
+	draft(keep_position)
+
+func save_roster_sheet():
+	open_sheet("保存名单","保存到本机")
+	var input:=entry(group(fields,"名单名称（最多 32 字）"),"","例如 研发中心",0)
+	label(fields,"保存当前 %d 人的名单副本。之后编辑草稿不会改动副本。"%people.size(),15,MUTED,true)
+	submit.pressed.connect(func():save_roster(input.text.strip_edges()))
+
+func save_roster(name_:String,expected:=""):
+	var result:=library.save_roster(name_,people,expected)
+	if result.issue:
+		report(result.issue)
+	elif result.has("existing"):
+		var item:Dictionary=result.existing
+		confirm("覆盖同名名单","「%s」已有 %d 人，保存于 %s。确认用当前 %d 人的名单覆盖？"%[
+			item.title,item.count,item.updated,people.size()],"确认覆盖",save_roster.bind(name_,item.version),true)
+	else:
+		close_sheet()
+		notify("已将「%s」保存到名单库"%name_)
+
+func roster_library():
+	open_sheet("名单库")
+	var result:=library.list_rosters()
+	var tools:=column(fields,4)
+	var actions:=row(tools)
+	button(actions,"导入名单",choose.bind("library_import"),"main",true)
+	button(actions,"扫码接收",scan_roster_sheet,"soft",true)
+	actions=row(tools)
+	button(actions,"下载模板",choose.bind("template"),"flat",true)
+	var export_all:=button(actions,"导出全部",export_roster_sheet.bind(result.entries),"flat",true)
+	export_all.disabled=result.entries.is_empty() or not result.issue.is_empty()
+	label(fields,"支持 Excel（.xlsx）、UTF-8 CSV 和 NOVA JSON。文件含明文人员信息，请妥善保管。",14,MUTED,true)
+	if result.issue:
+		label(fields,result.issue,15,RED,true)
+	elif not result.entries:
+		label(fields,"还没有保存的名单。可导入文件、扫码接收，或在活动草稿中添加人员后点「保存名单」。",15,MUTED,true)
+	for item in result.entries:
+		var line:=row(box(fields))
+		var info:=column(line,3)
+		grow(info)
+		label(info,item.title,16,PEARL,true)
+		label(info,"%d 人 · %s"%[item.count,item.updated],13,MUTED,true)
+		button(line,"选用",ask_use_roster.bind(item),"soft")
+		button(line,"导出",export_roster_sheet.bind([item]),"flat")
+		button(line,"删除",ask_delete_roster.bind(item),"danger")
+
+func export_roster_sheet(entries:Array):
+	open_sheet("导出名单")
+	var caption:="「%s」"%entries[0].title if entries.size()==1 else "共 %d 份名单"%entries.size()
+	label(fields,caption,17,GOLD,true)
+	button(fields,"Excel（.xlsx）",choose.bind("library_export",-1,entries,true),"main",true,17)
+	label(fields,"每份名单一个工作表，可在 Excel 中编辑后重新导入。",14,MUTED,true)
+	button(fields,"NOVA JSON",choose.bind("library_export",-1,entries,false),"soft",true,17)
+	label(fields,"适合在不同设备的 NOVA 名单库之间转移。两种文件均含明文人员信息，请妥善保管。",14,MUTED,true)
+
+func scan_roster_sheet():
+	open_sheet("扫码接收")
+	var scanner:=Scanner.new()
+	var receiver:=Receiver.new()
+	scanner.name="RosterScanner"
+	receiver.name="RosterReceiver"
+	sheet.add_child(scanner)
+	sheet.add_child(receiver)
+	var status:=label(box(fields,18),"正在打开相机…",17,GOLD,true)
+	label(fields,"手机和电脑连接同一可信局域网。在电脑「名单库」点「扫码分享」，用手机对准二维码。",16,PEARL,true)
+	label(fields,"画面仅在手机上识别。名单通过局域网明文传输，确认导入后才保存。",14,MUTED,true)
+	var fallback:=column(fields)
+	fallback.hide()
+	button(fallback,"重新扫码",scan_roster_sheet,"main",true)
+	button(fallback,"导入名单",choose.bind("library_import"),"soft",true)
+	button(fallback,"粘贴已复制的名单",func():receive_scan(DisplayServer.clipboard_get()),"flat",true)
+	var retry:=func(message:String):
+		status.text=message
+		fallback.show()
+	scanner.failed.connect(retry)
+	scanner.scanned.connect(func(qr:String):
+		status.text="正在从电脑接收名单…"
+		var issue:=receiver.receive(qr)
+		if issue:
+			retry.call(issue))
+	receiver.completed.connect(func(result:Dictionary):
+		if result.issue:
+			retry.call(result.issue)
+			return
+		preview_rosters(result.bytes,"",retry))
+	scanner.begin()
+
+func receive_scan(text:String):
+	var result:=Library.scan_bytes(text)
+	if result.issue:
+		report(result.issue)
+		return
+	preview_rosters(result.bytes)
+
+func preview_rosters(bytes:PackedByteArray,filename:="",on_error:=Callable()):
+	var prepared:=library.prepare_import(bytes,filename)
+	if prepared.issue:
+		if on_error.is_valid():
+			on_error.call(prepared.issue)
+		else:
+			report(prepared.issue)
+		return
+	confirm("导入名单",prepared.preview,"确认导入",import_rosters.bind(prepared.rosters))
+	if not people and prepared.rosters.size()==1:
+		button(fields,"导入并选用",import_rosters.bind(prepared.rosters,true),"soft",true,17)
+
+func import_rosters(rosters:Array,use_now:=false):
+	var result:=library.import_rosters(rosters)
+	if not result.issue and use_now and not people and rosters.size()==1:
+		apply_roster(rosters[0].people,rosters[0].title)
+		return
+	roster_library()
+	report(result.issue,"已导入 %d 份名单，点「选用」加入草稿"%result.count)
+
+func ask_use_roster(item:Dictionary):
+	if people:
+		confirm("替换当前名单","选用「%s」（%d 人）将替换草稿中的 %d 人。尚未保存的名单修改将丢失。"%[
+			item.title,item.count,people.size()],"确认替换",use_roster.bind(item))
+	else:
+		use_roster(item)
+
+func use_roster(item:Dictionary):
+	var result:=library.load_roster(item.title,item.version)
+	if result.issue:
+		report(result.issue)
+		return
+	apply_roster(result.people,item.title)
+
+func apply_roster(roster:Array,name_:String):
+	people=roster
+	refresh_roster()
+	notify("已选用「%s」，请核对名单和名额"%name_)
+
+func ask_delete_roster(item:Dictionary):
+	var message:="删除名单库中的「%s」（%d 人）？当前草稿和历史活动不受影响。"%[item.title,item.count]
+	confirm("删除名单",message,"确认删除",func():
+		var issue:=library.delete_roster(item.title,item.version)
+		roster_library()
+		report(issue,"已删除名单"),true)
+
 func import_result(result:Dictionary):
 	if result.issue:
-		notify(result.issue)
+		report(result.issue)
 		return
 	people=result.people
-	if not edited:
-		prizes=Session.defaults(people.size())
-	draft()
+	refresh_roster()
 	notify("已导入 %d 人，请核对名单和名额"%people.size())
 
-func choose(kind:String,index:=-1):
+func choose(kind:String,index:=-1,entries:=[],excel:=false):
 	if choosing:
 		return
-	var save:=kind in ["template","export"]
+	var save:=kind in ["template","export","library_export"]
 	var filename:="NOVA-名单模板.csv"
 	if kind=="export":
 		filename="NOVA-中奖明细-"+session.data.key.left(8)+".csv"
+	var data:=PackedByteArray()
+	var prompt:="选择文件"
 	var filters:PackedStringArray
 	match kind:
-		"template","export": filters=PackedStringArray(["*.csv;CSV;text/csv"])
+		"library_import":
+			prompt="选择 Excel、CSV 或 NOVA JSON 名单"
+			# Android providers may return a generic MIME type and no suffix.
+			filters=PackedStringArray(["*.*;Excel、CSV 或 NOVA JSON;*/*"])
+		"library_export":
+			var result:=library.export_transfer(entries,excel)
+			if result.issue:
+				report(result.issue)
+				return
+			filename=result.filename
+			data=result.bytes
+			if excel:
+				prompt="保存 Excel 名单"
+				filters=PackedStringArray(["*.xlsx;Excel;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"])
+			else:
+				prompt="保存 NOVA JSON 名单"
+				filters=PackedStringArray(["*.json;NOVA 名单;application/json"])
+		"template","export":
+			prompt="下载名单模板" if kind=="template" else "导出中奖明细"
+			filters=PackedStringArray(["*.csv;CSV;text/csv"])
 		"logo": filters=PackedStringArray(["*.png,*.jpg,*.jpeg,*.webp;图片;image/*"])
 		"track": filters=PackedStringArray(["*.mp3,*.wav,*.ogg;音乐;audio/*"])
-		_: filters=PackedStringArray(["*.*;名单;*/*"])
+		_: return
 	choosing=true
 	var mode:=DisplayServer.FILE_DIALOG_MODE_SAVE_FILE if save else DisplayServer.FILE_DIALOG_MODE_OPEN_FILE
 	# Android can detach the Vulkan surface while the last frame is still
 	# being submitted. Stop presenting before handing off to DocumentsUI.
 	RenderingServer.set_render_loop_enabled(false)
-	var error:=DisplayServer.file_dialog_show("保存 CSV" if save else "选择文件","",filename if save else "",
-		false,mode,filters,_selected.bind(kind,index))
+	var error:=DisplayServer.file_dialog_show(prompt,"",filename if save else "",
+		false,mode,filters,_selected.bind(kind,index,data))
 	if error!=OK:
 		RenderingServer.set_render_loop_enabled(true)
 		choosing=false
-		notify("无法打开系统文件选择器，请检查文件管理应用")
+		report("无法打开系统文件选择器，请检查文件管理应用")
 
-func _selected(ok:bool,paths:PackedStringArray,_filter:int,kind:String,index:int):
+func _selected(ok:bool,paths:PackedStringArray,_filter:int,kind:String,index:int,data:PackedByteArray):
 	RenderingServer.set_render_loop_enabled(true)
 	choosing=false
 	if not ok or paths.is_empty():
 		return
+	if kind=="library_export":
+		var issue:=docs.write_document(paths[0],data)
+		if not issue:
+			roster_library()
+		report(issue,"已导出名单，请妥善保管含人员信息的文件")
+		return
 	if kind in ["template","export"]:
 		var issue:=docs.export_csv(paths[0],{} if kind=="template" else session.data)
-		notify(issue if issue else "已保存 CSV，请核对文件")
+		report(issue,"名单模板已下载" if kind=="template" else "已导出中奖明细，请核对文件")
 		return
 	var result:=docs.read_document(paths[0],kind,editing_brand,music,index)
 	if result.issue:
-		notify(result.issue)
+		report(result.issue)
 		return
 	match kind:
-		"roster": import_result(result)
+		"library_import": preview_rosters(result.bytes,paths[0])
 		"logo": logo_view.texture=Brand.texture(editing_brand)
 		"track": audio_settings()
 
@@ -235,7 +446,7 @@ func edit_brand():
 		editing_brand.message=message_input.text.strip_edges()
 		var issue:=Brand.validate(editing_brand)
 		if issue:
-			notify(issue)
+			report(issue)
 			return
 		brand=editing_brand
 		close_sheet())
@@ -255,9 +466,12 @@ func edit_prize(index:int):
 	var tier:=select(group(line,"揭晓特效"),Grades.RARITY,Grades.tier(item,index))
 	var animation:=select(group(line,"抽奖动画"),["跟随默认"]+Motion.NAMES,item.get("motion",-1)+1)
 	var repeat:=toggle(fields,"允许已中过其他奖项的人员参与",item.get("allow_repeat",false))
-	if people:
+	var departments:=Session.departments(people)
+	if people or item.get("teams",[]):
 		label(fields,"可选部门 · 不勾选即所有人",14,GOLD)
-		var departments:=Session.departments(people)
+		for team in item.get("teams",[]):
+			if not departments.has(team):
+				choices[team]=toggle(fields,"已失效，请取消 · "+(team if team else "未填部门"),true)
 		for team in departments:
 			var text:="%s  ·  %d 人"%[team if team else "未填部门",departments[team]]
 			choices[team]=toggle(fields,text,team in item.get("teams",[]))
@@ -270,15 +484,18 @@ func edit_prize(index:int):
 	submit.pressed.connect(func():
 		var value:=prize_name.text.strip_edges()
 		if not value or not quota.text.is_valid_int() or quota.text.to_int()<0 or quota.text.to_int()>1024:
-			notify("请填写奖项名称，总名额为 0 至 1,024 的整数")
+			report("请填写奖项名称，总名额为 0 至 1,024 的整数")
 			return
 		for i in prizes.size():
 			if i!=index and prizes[i].name==value:
-				notify("奖项名称重复，请换一个名称")
+				report("奖项名称重复，请换一个名称")
 				return
 		var teams:=[]
 		for team in choices:
 			if choices[team].button_pressed:
+				if not departments.has(team):
+					report("请取消已失效的部门并核对候选范围")
+					return
 				teams.append(team)
 		var spec:={"name":value,"gift":gift.text.strip_edges(),"quota":quota.text.to_int(),
 			"batch":batch.selected+1,"tier":tier.selected,"motion":animation.selected-1,
@@ -293,7 +510,7 @@ func edit_prize(index:int):
 func ask_create():
 	var issue:=Session.config_error(title.strip_edges(),people,prizes,motion)
 	if issue:
-		notify(issue)
+		report(issue)
 		return
 	var count:=0
 	for p in prizes:
@@ -307,7 +524,7 @@ func begin(practice:bool):
 	var next:=Session.new(store)
 	var issue:=next.create(title.strip_edges(),roster,prizes,practice,brand,motion)
 	if issue:
-		notify(issue)
+		report(issue)
 		return
 	session=next
 	play()
@@ -330,7 +547,7 @@ func finish(issue:String):
 		history()
 	else:
 		summary()
-	notify(issue)
+	report(issue)
 
 func history():
 	route="history"
@@ -356,13 +573,13 @@ func ask_delete(item:Dictionary):
 		if session and session.data.key==item.key:
 			session=null
 		history()
-		notify(issue if issue else "已删除"),true)
+		report(issue,"已删除"),true)
 
 func restore(key:String):
 	var live:=Session.new(store)
 	var issue:=live.restore(key)
 	if issue:
-		notify(issue)
+		report(issue)
 	else:
 		session=live
 		summary()
@@ -422,7 +639,7 @@ func ask_export():
 
 func roster_list(roster:Array):
 	open_sheet("参与名单 · %d 人"%roster.size())
-	_search_list(fields,roster,false,false)
+	_search_list(fields,roster,range(roster.size()),false,false)
 
 func record_list(parent:Node,allow_void:bool):
 	var visible_records:=[]
@@ -439,20 +656,20 @@ func record_list(parent:Node,allow_void:bool):
 	if not visible_records:
 		label(parent,"暂无已确认的记录",15,MUTED)
 	else:
-		_search_list(parent,visible_records,true,allow_void)
+		_search_list(parent,session.data.people,visible_records,true,allow_void)
 
-func _search_list(parent:Node,values:Array,records:bool,allow_void:bool):
+func _search_list(parent:Node,roster:Array,indices:Array,records:bool,allow_void:bool):
 	# Keep lists bounded, including a 1,024-person event or repeated prizes.
 	var query:=entry(parent,"","搜索姓名、工号、部门"+("或奖项" if records else ""),128)
 	var items:=column(parent,7)
 	var matches:=[]
-	var render:=func(offset:int):_list_page(items,matches,offset,records,allow_void)
+	var render:=func(offset:int):_list_page(items,roster,matches,offset,records,allow_void)
 	var refresh:=func(value:String):
 		matches.clear()
 		var text:=value.strip_edges()
-		for item in values:
+		for item in indices:
 			var record:Dictionary=session.data.records[item] if records else {}
-			var p:Dictionary=session.data.people[record.id] if records else item
+			var p:Dictionary=roster[record.id if records else item]
 			var name_:String=session.data.prizes[record.rank].name if records else ""
 			if not text or " ".join([p.title,p.code,p.team,name_]).findn(text)>=0:
 				matches.append(item)
@@ -460,7 +677,7 @@ func _search_list(parent:Node,values:Array,records:bool,allow_void:bool):
 	query.text_changed.connect(refresh)
 	refresh.call("")
 
-func _list_page(items:VBoxContainer,values:Array,offset:int,records:bool,allow_void:bool):
+func _list_page(items:VBoxContainer,roster:Array,values:Array,offset:int,records:bool,allow_void:bool):
 	clear(items)
 	if not values:
 		label(items,"未找到匹配记录",14,MUTED)
@@ -468,14 +685,14 @@ func _list_page(items:VBoxContainer,values:Array,offset:int,records:bool,allow_v
 	const LIMIT:=16
 	if values.size()>LIMIT:
 		var line:=row(items)
-		var turn:=func(start:int):_list_page(items,values,start,records,allow_void)
+		var turn:=func(start:int):_list_page(items,roster,values,start,records,allow_void)
 		button(line,"上一页",turn.bind(offset-LIMIT),"soft",true).disabled=offset<=0
 		centered(line,"%d / %d"%[1+offset/LIMIT,ceili(values.size()/float(LIMIT))],14,MUTED)
 		button(line,"下一页",turn.bind(offset+LIMIT),"soft",true).disabled=offset+LIMIT>=values.size()
 	for i in range(offset,mini(offset+LIMIT,values.size())):
-		var item:Variant=values[i]
+		var item:int=values[i]
 		var r:Dictionary=session.data.records[item] if records else {}
-		var p:Dictionary=session.data.people[r.id] if records else item
+		var p:Dictionary=roster[r.id if records else item]
 		var line:=row(box(items))
 		var text:=column(line,3)
 		grow(text)
@@ -487,6 +704,8 @@ func _list_page(items:VBoxContainer,values:Array,offset:int,records:bool,allow_v
 				label(text,"已作废 · "+r.void_reason,13,RED,true)
 			elif allow_void and not session.data.pending:
 				button(line,"作废",ask_void.bind(item),"danger")
+		elif route=="draft":
+			button(line,"编辑",edit_person.bind(item),"soft")
 
 func ask_void(index:int):
 	var r:Dictionary=session.data.records[index]
@@ -497,7 +716,7 @@ func ask_void(index:int):
 	submit.pressed.connect(func():
 		var issue:=session.cancel_award(index,reason.text)
 		if issue:
-			notify(issue)
+			report(issue)
 		else:
 			summary()
 			notify("已作废，名额已退回"))
@@ -540,12 +759,12 @@ func audio_settings():
 	button(fields,"恢复默认音乐与音量",func():
 		var issue:=music.save_settings(music.defaults())
 		audio_settings()
-		notify(issue),"soft")
+		report(issue),"soft")
 
 func _audio_change(key:String,value:Variant):
 	var settings:=music.settings.duplicate(true)
 	settings[key]=value
-	notify(music.save_settings(settings))
+	report(music.save_settings(settings))
 
 func about():
 	open_sheet("关于 NOVA")

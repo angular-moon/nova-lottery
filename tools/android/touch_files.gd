@@ -6,6 +6,7 @@ extends RefCounted
 const Files=preload("res://scripts/event_files.gd")
 const Brand=preload("res://scripts/branding.gd")
 const Library=preload("res://scripts/music_library.gd")
+const Rosters=preload("res://scripts/roster_library.gd")
 var _cache:String
 
 func _init(cache:=OS.get_cache_dir()):
@@ -16,8 +17,6 @@ func _path(extension:String) -> String:
 
 static func _format(kind:String,data:PackedByteArray) -> String:
 	match kind:
-		"roster":
-			return "xlsx" if data.slice(0,2)=="PK".to_ascii_buffer() else "csv"
 		"logo":
 			if data.slice(0,4)==PackedByteArray([137,80,78,71]):
 				return "png"
@@ -39,9 +38,18 @@ func read_document(uri:String,kind:String,brand:Dictionary,music,index:int) -> D
 	if not file:
 		return {"issue":"无法读取所选文件，请将文件保存到本机再试"}
 	var limit:int=Library.MAX_BYTES if kind=="track" else Files.MAX_BYTES
+	if kind=="library_import":
+		limit=Rosters.TRANSFER_LIMIT
 	var size:=file.get_length()
 	if size<=0 or size>limit:
 		return {"issue":"请选择非空文件，大小不超过 %d MB"%(limit/1024/1024)}
+	# Let the library identify files with opaque provider IDs by their contents.
+	if kind=="library_import":
+		var data:=file.get_buffer(size)
+		file.close()
+		if data.size()!=size:
+			return {"issue":"文件读取不完整，请重试"}
+		return {"issue":"","bytes":data}
 	# Keep only one block in memory while copying. The audio library will
 	# read and validate the complete track when saving its private copy.
 	var bytes:=file.get_buffer(mini(size,12))
@@ -68,7 +76,6 @@ func read_document(uri:String,kind:String,brand:Dictionary,music,index:int) -> D
 	var result:={"issue":"文件复制失败，请确认文件可读并检查手机空间"}
 	if ok:
 		match kind:
-			"roster": result=Files.read_roster(path)
 			"logo": result.issue=Brand.import_logo(path,brand)
 			"track":
 				var profile:Dictionary=music.settings.duplicate(true)
@@ -84,8 +91,11 @@ func export_csv(uri:String,event:Dictionary) -> String:
 		return issue
 	var data:=FileAccess.get_file_as_bytes(path)
 	DirAccess.remove_absolute(path)
+	return write_document(uri,data)
+
+func write_document(uri:String,data:PackedByteArray) -> String:
 	if data.is_empty():
-		return "生成 CSV 失败，请检查手机空间"
+		return "生成文件失败，请检查手机空间"
 	var target:=FileAccess.open(uri,FileAccess.WRITE)
 	if not target:
 		return "无法写入所选位置，请换一个文件夹"
@@ -95,34 +105,5 @@ func export_csv(uri:String,event:Dictionary) -> String:
 	target.close()
 	return "" if ok else "写入失败，请检查可用空间并重试"
 
-static func paste(text:String) -> Dictionary:
-	if text.length()>Files.MAX_BYTES or text.to_utf8_buffer().size()>Files.MAX_BYTES:
-		return {"issue":"名单超过 8 MB，请只粘贴员工名单"}
-	var table:=Files.Roster.new()
-	var index:=0
-	var width:=0
-	for line in text.replace("\r\n","\n").replace("\r","\n").split("\n"):
-		if line.strip_edges().is_empty():
-			continue
-		index+=1
-		if index==1:
-			width=line.count("\t")+1
-			if width==1:
-				table.add_row({0:"工号",1:"姓名"},0)
-		var values:={}
-		if width>1:
-			if width>16384 or line.count("\t")>=width:
-				return {"issue":"第 %d 行列数超过表头或表格上限"%index}
-			var cells:=line.split("\t")
-			for i in cells.size():
-				values[i]=cells[i]
-		else:
-			if line.contains("\t"):
-				return {"issue":"多列名单需要在首行填写工号和姓名表头"}
-			values={0:"%04d"%index,1:line}
-		table.add_row(values,index)
-		if table.issue:
-			return {"issue":table.issue}
-	if table.people.is_empty():
-		return {"issue":"请每行填写一位参与人的姓名"}
-	return {"issue":"","people":table.people}
+static func paste(text:String,existing:=[]) -> Dictionary:
+	return Files.paste_roster(text,existing)
