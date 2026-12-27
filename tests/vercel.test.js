@@ -9,7 +9,8 @@ const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 const { build, stage } = require('../tools/vercel/build');
-const { prepare } = require('../tools/vercel/prepare');
+const { prepare, latestProduction } = require('../tools/vercel/prepare');
+const { buildInfo } = require('../tools/release');
 
 test('the root selects a fixed edition and keeps query strings and fragments', () => {
   const html = fs.readFileSync(path.join(__dirname, '../tools/vercel/public/index.html'), 'utf8');
@@ -67,10 +68,39 @@ function fixture(t) {
   return { output, release, urls, unzip };
 }
 
+test('web-only tags retain the full label and embed the three-part application version', () => {
+  const commit = 'b'.repeat(40);
+  const env = { GITHUB_ACTIONS: 'true', GITHUB_REF_TYPE: 'tag', GITHUB_REF_NAME: 'web-v1.2.3' };
+  const info = buildInfo('4.8', env, command => command === 'rev-parse' ? commit : '');
+  assert.equal(info.version, '1.2.3');
+  assert.equal(info.tag, 'web-v1.2.3');
+  assert.equal(info.label, 'web-v1.2.3 · ' + commit.slice(0, 12));
+});
+
+test('production follows the newest published stable or web tag, excluding unrelated, draft and RC releases', () => {
+  const stable = {
+    id: 1, tag_name: 'v3.1.0', draft: false, prerelease: false, published_at: '2026-12-25T00:00:00Z',
+  };
+  const web = { ...stable, id: 2, tag_name: 'web-v1.0.0', published_at: '2026-12-26T00:00:00Z' };
+  const newer = { ...stable, id: 3, tag_name: 'v3.1.1', published_at: '2026-12-27T00:00:00Z' };
+  const ignored = [
+    { ...newer, tag_name: 'v4.0.0-rc.1' }, { ...newer, tag_name: 'other' },
+    { ...newer, tag_name: 'web-v1.0.1', draft: true }, { ...newer, published_at: null },
+    { ...newer, prerelease: true },
+  ];
+  assert.equal(latestProduction(ignored), undefined);
+  assert.equal(latestProduction([...ignored, stable]), stable);
+  assert.equal(latestProduction([stable, ...ignored, web]), web);
+  assert.equal(latestProduction([{ ...web, prerelease: true }, stable]).tag_name, web.tag_name);
+  assert.equal(latestProduction([newer, web, stable]), newer);
+  assert.equal(latestProduction([web, { ...newer, published_at: web.published_at }]).id, newer.id);
+});
+
 test('tag publishing and a manual retry prepare the same verified release', t => {
   const { release } = fixture(t);
+  release.tag = 'web-v1.2.3';
   const latest = {
-    tag_name: release.tag, draft: false, published_at: '2026-12-27T15:55:40Z', target_commitish: 'main',
+    tag_name: release.tag, draft: false, prerelease: false, published_at: '2026-12-27T15:55:40Z', target_commitish: 'main',
     assets: Object.entries(release.sha256).map(([name, hash]) => ({ name, state: 'uploaded', digest: 'sha256:' + hash })),
   };
   const common = { GITHUB_REPOSITORY: release.repository, GITHUB_RUN_ID: '52132006100', GITHUB_RUN_ATTEMPT: '1' };
@@ -85,7 +115,10 @@ test('tag publishing and a manual retry prepare the same verified release', t =>
   }
   assert.deepEqual(prepare(tag, latest, resolve), release);
   assert.deepEqual(prepare(retry, latest, resolve), release);
-  assert.equal(prepare({ ...tag, GITHUB_REF: 'refs/tags/old' }, latest, assert.fail), null);
+  assert.equal(prepare({ ...tag, GITHUB_REF: 'refs/tags/v1.0.0' }, latest, assert.fail), null);
+  assert.equal(prepare(tag, { ...latest, tag_name: 'v1.3.0' }, assert.fail), null);
+  assert.throws(() => prepare(retry, { ...latest, tag_name: 'v1.3.0-rc.1' }, assert.fail), /published/);
+  assert.throws(() => prepare(retry, { ...latest, tag_name: 'nightly' }, assert.fail), /published/);
   assert.throws(() => prepare({ ...retry, GITHUB_REF: 'refs/heads/dev' }, latest, resolve), /main/);
   assert.throws(() => prepare({ ...tag, GITHUB_REF: 'refs/heads/main' }, latest, resolve), /tag/);
   assert.throws(() => prepare(tag, latest, () => 'b'.repeat(40)), /tag changed/);

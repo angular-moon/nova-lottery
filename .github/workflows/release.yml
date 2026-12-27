@@ -2,171 +2,157 @@ name: NOVA CI and release
 
 on:
   push:
-    tags: ['**']
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+'
+      - 'web-v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
     inputs:
+      target:
+        description: '手动构建目标（browsers 为两套网页，tests 只运行检查）'
+        type: choice
+        options: [all, windows, linux, macos, android, web, mobile, browsers, tests]
+        default: all
       deploy_latest:
-        description: '仅重新部署最近发布的网页版（仅 main，不执行打包或发布）'
+        description: '仅重新部署最近发布的网页（仅 main，target 保留 all）'
         type: boolean
         default: false
 
 permissions:
   contents: read
 
+env:
+  PLAYWRIGHT_VERSION: '1.66.1'
+
 concurrency:
   group: nova-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  build:
+  plan:
+    name: Select release channel and targets
+    if: github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
-      android: ${{ steps.version.outputs.android }}
-    if: >-
-      (github.event_name == 'workflow_dispatch' && !inputs.deploy_latest) ||
-      (github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted)
+      channel: ${{ steps.plan.outputs.channel }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      packages: ${{ steps.plan.outputs.packages }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_TARGET: ${{ inputs.target }}
+          DEPLOY_LATEST: ${{ inputs.deploy_latest }}
+        run: node tools/release-plan.js
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.matrix != ''
     name: Check ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: windows-2025
-            target: windows
-            editor: win64.exe
-            sha256: a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001
-            executable: Godot_v4.8-stable_win64_console.exe
-            zip: NOVA-Windows-x64.zip
-          - os: ubuntu-24.04
-            target: linux
-            editor: linux.x86_64
-            sha256: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
-            executable: Godot_v4.8-stable_linux.x86_64
-            zip: NOVA-Linux-x64.zip
-          - os: ubuntu-24.04
-            target: mobile
-            editor: linux.x86_64
-            sha256: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
-            executable: Godot_v4.8-stable_linux.x86_64
-            zip: NOVA-Mobile.zip
-          - os: macos-15
-            target: macos
-            editor: macos.arm64
-            sha256: dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a
-            executable: Godot.app/Contents/MacOS/Godot
-            zip: NOVA-macOS-Universal.zip
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
-      GODOT_CONSOLE: .tmp/godot/${{ matrix.executable }}
-      EDITOR_ARCHIVE: Godot_v4.8-stable_${{ matrix.editor }}.zip
-      EDITOR_SHA256: ${{ matrix.sha256 }}
+      TARGET: ${{ matrix.target }}
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/mobile-test/browsers
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '22'
-
-      - name: Identify stable Android releases
-        id: version
-        if: github.event_name == 'push'
-        shell: bash
-        run: |
-          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            node -e "require('./tools/android/build').releaseCode(process.env.GITHUB_REF_NAME)"
-            echo 'android=true' >> "$GITHUB_OUTPUT"
-          fi
-
+      - *checkout
+      - *node
       - name: Check formatting, local links and bundled assets
         run: node tools/check-project.js
+      - name: Test CLI tooling and release rules
+        run: node --test tests/build.test.js tests/dev.test.js tests/vercel.test.js tests/release-plan.test.js
 
-      - name: Test CLI tooling
-        run: node --test tests/build.test.js tests/dev.test.js tests/vercel.test.js
+      - uses: ./.github/actions/setup-godot
 
-      - &install-godot
-        name: Install verified Godot 4.8 editor
-        shell: bash
-        run: |
-          mkdir -p .tmp/godot
-          curl -fsSL --retry 3 --retry-all-errors --max-time 300 \
-            "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/$EDITOR_ARCHIVE" \
-            -o .tmp/godot.zip
-          node -e '
-            const zip = require("node:fs").readFileSync(".tmp/godot.zip");
-            const hash = require("node:crypto").createHash("sha256").update(zip).digest("hex");
-            if (hash !== process.env.EDITOR_SHA256) throw new Error("Godot archive SHA-256 mismatch");
-          '
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            "$PROGRAMFILES/7-Zip/7z.exe" x -y -o.tmp/godot .tmp/godot.zip
-          else
-            unzip -q .tmp/godot.zip -d .tmp/godot
-          fi
-          "$GODOT_CONSOLE" --version
+      # Only cache public downloads. The Android test keystore lives in this same directory.
+      - name: Restore build inputs
+        id: deps
+        if: matrix.zip != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &public-inputs |
+            build/.cache/windows_release_x86_64.exe
+            build/.cache/linux_release.x86_64
+            build/.cache/macos.zip
+            build/.cache/web_nothreads_release.zip
+            build/.cache/android_release.apk
+            build/.cache/NotoSansSC.ttf
+            build/.cache/NotoSansSC-OFL.txt
+            build/.cache/zxing-core-3.5.3.jar
+            .tmp/playwright-npm/_cacache
+            .tmp/mobile-test/browsers
+          key: &deps-key nova-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.TARGET }}-${{ env.PLAYWRIGHT_VERSION }}-${{ hashFiles('tools/templates.js', 'tools/web/build.js', 'tools/android/build.js') }}
 
       - name: Run headless Godot tests
-        if: matrix.target != 'linux' && matrix.target != 'mobile'
+        if: matrix.target == 'windows' || matrix.target == 'macos'
         run: node nova.js test
 
-      - name: Prepare Android SDK 36 and JDK 17
-        if: matrix.target == 'linux' && github.event_name == 'workflow_dispatch'
+      - name: Run Linux core and theme tests in parallel jobs
+        if: matrix.target == 'linux' || matrix.target == 'fanren'
+        env:
+          GROUP: ${{ matrix.target == 'linux' && 'core' || 'fanren' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth mesa-vulkan-drivers
+          xvfb-run -a -s '-screen 0 1920x1080x24' node nova.js test --with-display --group "$GROUP"
+
+      - name: Prepare Android SDK 36 and JDK 17 for test APK
+        if: matrix.target == 'android'
         shell: bash
         run: &android-sdk-command |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'platforms;android-36' 'build-tools;36.1.0'
 
-      - name: Validate a disposable Android APK without release credentials
-        if: matrix.target == 'linux' && github.event_name == 'workflow_dispatch'
-        run: node nova.js build android --fetch-template
+      - name: Export and validate the selected package
+        if: matrix.zip != ''
+        shell: bash
+        run: node nova.js build "$TARGET" --fetch-template
 
-      - name: Run headless and window tests with a virtual display
-        if: matrix.target == 'linux'
+      - name: Validate the Android touch UI and storage
+        if: >-
+          matrix.target == 'android' ||
+          (matrix.target == 'web' && needs.plan.outputs.channel == 'stable') ||
+          (matrix.target == 'windows' && matrix.zip == '')
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth mesa-vulkan-drivers
-          xvfb-run -a -s '-screen 0 1920x1080x24' node nova.js test --with-display
+          if [[ "$TARGET" == windows ]]; then
+            node -e "require('./tools/web/build').fontAssets('build/.cache', true)"
+          fi
+          node nova.js test android
 
-      - name: Build and unpack the desktop browser edition
-        if: matrix.target == 'windows'
-        shell: bash
-        run: |
-          node nova.js build web --fetch-template
-          "$PROGRAMFILES/7-Zip/7z.exe" x -y -o.tmp/browser-packages build/NOVA-Web.zip
-
-      # Reuse the verified font cached by the browser build.
-      - name: Test Android touch UI and storage on the host
-        if: matrix.target == 'windows'
-        run: node nova.js test android
-
-      - name: Test the packaged desktop site in Chrome
-        if: matrix.target == 'windows'
+      - name: Unpack and test the selected browser edition
+        if: matrix.target == 'web' || matrix.target == 'mobile'
         shell: bash
         env:
           NOVA_TEST_BUILD: .tmp/browser-packages
         run: |
-          npm install --prefix .tmp/web-pc --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
-          node nova.js test web
-
-      - name: Build and unpack the mobile browser edition
-        if: matrix.target == 'mobile'
-        shell: bash
-        run: |
-          node nova.js build mobile --fetch-template
-          unzip -q build/NOVA-Mobile.zip -d .tmp/browser-packages
-          npm install --prefix .tmp/web-pc --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
-          node .tmp/web-pc/node_modules/playwright-core/cli.js install --with-deps webkit
-
-      - name: Test the packaged mobile site with touch input in WebKit and Chrome
-        if: matrix.target == 'mobile'
-        env:
-          NOVA_TEST_BUILD: .tmp/browser-packages
-          LIBGL_ALWAYS_SOFTWARE: '1'
-        run: xvfb-run -a node nova.js test mobile
+          set -euo pipefail
+          npm install --prefix .tmp/web-pc --ignore-scripts --no-audit --no-fund \
+            --cache .tmp/playwright-npm --prefer-offline "playwright-core@$PLAYWRIGHT_VERSION"
+          if [[ "$TARGET" == web ]]; then
+            "$PROGRAMFILES/7-Zip/7z.exe" x -y -o.tmp/browser-packages build/NOVA-Web.zip
+            node nova.js test web
+          else
+            unzip -q build/NOVA-Mobile.zip -d .tmp/browser-packages
+            node .tmp/web-pc/node_modules/playwright-core/cli.js install --with-deps webkit
+            LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a node nova.js test mobile
+          fi
 
       - name: Keep synthetic browser screenshots on test failure
-        if: failure() && (matrix.target == 'windows' || matrix.target == 'mobile')
+        if: failure() && (matrix.target == 'web' || matrix.target == 'mobile')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-diagnostics-${{ matrix.target }}
@@ -178,50 +164,47 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-      - name: Export and smoke-test the native application
-        if: matrix.target != 'mobile' && github.event_name == 'push' && github.ref_type == 'tag'
-        run: node nova.js build ${{ matrix.target }} --fetch-template
+      - name: Save verified dependencies for future tags
+        if: github.ref == 'refs/heads/main' && matrix.zip != '' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *public-inputs
+          key: ${{ steps.deps.outputs.cache-primary-key }}
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' && github.ref_type == 'tag'
+      - name: Label the disposable Android package
+        if: matrix.target == 'android'
+        run: mv build/NOVA-Android.zip build/NOVA-Android-Test.zip
+
+      - name: Upload the selected package
+        if: matrix.zip != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nova-${{ matrix.target }}
-          path: build/${{ matrix.zip }}
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-
-      - name: Upload the tested desktop browser ZIP
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.target == 'windows' && github.event_name == 'push' && github.ref_type == 'tag'
-        with:
-          name: nova-web
-          path: build/NOVA-Web.zip
+          path: build/${{ matrix.target == 'android' && 'NOVA-Android-Test.zip' || matrix.zip }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
   android:
     name: Sign Android release
-    needs: build
-    if: needs.build.outputs.android == 'true'
+    needs: [plan, build]
+    if: github.event_name == 'push' && needs.plan.outputs.channel == 'stable'
     runs-on: ubuntu-24.04
     environment: android-release
     timeout-minutes: 20
     outputs:
       sha256: ${{ steps.sign.outputs.sha256 }}
     env:
-      GODOT_CONSOLE: .tmp/godot/Godot_v4.8-stable_linux.x86_64
-      EDITOR_ARCHIVE: Godot_v4.8-stable_linux.x86_64.zip
-      EDITOR_SHA256: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
+      TARGET: android
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *node
+      - uses: ./.github/actions/setup-godot
+      - name: Restore verified Android inputs without saving any signing data
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '22'
-      - *install-godot
+          path: *public-inputs
+          key: *deps-key
       - name: Prepare Android SDK 36 and JDK 17
         shell: bash
         run: *android-sdk-command
@@ -254,15 +237,15 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [build, android]
+    needs: [plan, build, android]
     outputs:
       commit: ${{ steps.publish.outputs.commit }}
       web: ${{ steps.publish.outputs.web }}
       mobile: ${{ steps.publish.outputs.mobile }}
     if: >-
       !cancelled() && github.event_name == 'push' && needs.build.result == 'success' &&
-      ((needs.build.outputs.android == 'true' && needs.android.result == 'success') ||
-       (needs.build.outputs.android != 'true' && needs.android.result == 'skipped'))
+      ((needs.plan.outputs.channel == 'stable' && needs.android.result == 'success') ||
+       (contains(fromJSON('["web","rc"]'), needs.plan.outputs.channel) && needs.android.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -274,55 +257,85 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Verify archives, extract signed APK and publish release
+      - name: Verify selected archives and publish the release
         id: publish
         shell: bash
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
+          PACKAGES: ${{ needs.plan.outputs.packages }}
           ANDROID_SHA256: ${{ needs.android.outputs.sha256 }}
         run: |
-          files=(NOVA-Windows-x64.zip NOVA-Linux-x64.zip NOVA-macOS-Universal.zip NOVA-Web.zip NOVA-Mobile.zip)
-          targets=(windows linux macos web mobile)
-          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            [[ "$ANDROID_SHA256" =~ ^[0-9a-f]{64}$ ]]
-            files+=(NOVA-Android.zip)
-            targets+=(android)
-          fi
+          set -euo pipefail
+          case "$CHANNEL" in
+            stable)
+              jq -e 'sort == ["android","linux","macos","mobile","web","windows"]' <<< "$PACKAGES" >/dev/null
+              [[ "$ANDROID_SHA256" =~ ^[0-9a-f]{64}$ ]]
+              flags=(--latest) ;;
+            web)
+              jq -e 'sort == ["mobile","web"]' <<< "$PACKAGES" >/dev/null
+              flags=(--latest=false) ;;
+            rc) flags=(--prerelease --latest=false) ;;
+            *) exit 1 ;;
+          esac
           commit=$(gh api --method GET "repos/$GITHUB_REPOSITORY/commits" \
             -f sha="$GITHUB_REF" -F per_page=1 --jq '.[0].sha')
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
-          for i in "${!files[@]}"; do
-            file="${files[$i]}"
+          version=${GITHUB_REF_NAME#web-}
+          version=${version#v}
+          version=${version%-rc.*}
+          files=()
+          for target in $(jq -r '.[]' <<< "$PACKAGES"); do
+            case "$target" in
+              windows) folder=NOVA-Windows-x64 ;;
+              linux) folder=NOVA-Linux-x64 ;;
+              macos) folder=NOVA-macOS-Universal ;;
+              web) folder=NOVA-Web ;;
+              mobile) folder=NOVA-Mobile ;;
+              android) folder=NOVA-Android ;;
+              *) exit 1 ;;
+            esac
+            file="$folder.zip"
+            if [[ "$target" == android && "$CHANNEL" == rc ]]; then file=NOVA-Android-Test.zip; fi
             test -s "$file"
             unzip -tq "$file"
-            unzip -p "$file" "${file%.zip}/BUILD.json" | jq -e \
-              --arg tag "$GITHUB_REF_NAME" --arg commit "$commit" --arg target "${targets[$i]}" \
-              '.target == $target and .tag == $tag and .commit == $commit and .dirty == false and .saveFormat > 0' > /dev/null
+            unzip -p "$file" "$folder/BUILD.json" | jq -e \
+              --arg tag "$GITHUB_REF_NAME" --arg commit "$commit" --arg target "$target" --arg version "$version" \
+              '.target == $target and .tag == $tag and .commit == $commit and .version == $version
+               and .dirty == false and .saveFormat > 0' >/dev/null
+            if [[ "$target" == android && "$CHANNEL" == rc ]]; then
+              unzip -p "$file" "$folder/BUILD.json" | jq -e \
+                '.packageId == "org.novalottery.app.local" and .signing == "local"' >/dev/null
+            fi
+            files+=("$file")
           done
-          if [[ -n "$ANDROID_SHA256" ]]; then
-            unzip -p NOVA-Android.zip NOVA-Android/BUILD.json | jq -e \
-              --arg digest "$ANDROID_SHA256" --arg version "${GITHUB_REF_NAME#v}" \
-              '.packageId == "org.novalottery.app" and .signing == "custom" and .version == $version
-               and .versionCode > 0 and .sha256 == $digest' > /dev/null
+          (( ${#files[@]} > 0 ))
+          if [[ "$CHANNEL" == stable ]]; then
+            unzip -p NOVA-Android.zip NOVA-Android/BUILD.json | jq -e --arg digest "$ANDROID_SHA256" \
+              '.packageId == "org.novalottery.app" and .signing == "custom"
+               and .versionCode > 0 and .sha256 == $digest' >/dev/null
             unzip -p NOVA-Android.zip NOVA-Android/NOVA.apk > NOVA.apk
             echo "$ANDROID_SHA256  NOVA.apk" | sha256sum -c -
             files+=(NOVA.apk)
           fi
           sha256sum "${files[@]}" > SHA256SUMS.txt
-          gh release create --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+          gh release create --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}" \
             --title "$GITHUB_REF_NAME" -- "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS.txt
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          echo "web=$(awk '$2 == "NOVA-Web.zip" {print $1}' SHA256SUMS.txt)" >> "$GITHUB_OUTPUT"
-          echo "mobile=$(awk '$2 == "NOVA-Mobile.zip" {print $1}' SHA256SUMS.txt)" >> "$GITHUB_OUTPUT"
+          if [[ "$CHANNEL" != rc ]]; then
+            echo "web=$(awk '$2 == "NOVA-Web.zip" {print $1}' SHA256SUMS.txt)" >> "$GITHUB_OUTPUT"
+            echo "mobile=$(awk '$2 == "NOVA-Mobile.zip" {print $1}' SHA256SUMS.txt)" >> "$GITHUB_OUTPUT"
+          fi
 
   deploy:
     name: Deploy both browser editions to Vercel
-    needs: release
+    needs: [plan, release]
     if: >-
       !cancelled() && github.repository == 'angular-moon/nova-lottery' &&
-      ((github.event_name == 'push' && needs.release.result == 'success') ||
-       (github.event_name == 'workflow_dispatch' && inputs.deploy_latest && github.ref == 'refs/heads/main'))
+      ((github.event_name == 'push' && needs.release.result == 'success' &&
+        contains(fromJSON('["stable","web"]'), needs.plan.outputs.channel)) ||
+       (github.event_name == 'workflow_dispatch' && needs.plan.outputs.channel == 'redeploy' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -338,7 +351,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: tools/vercel
+          sparse-checkout: tools
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

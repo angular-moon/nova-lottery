@@ -4,7 +4,7 @@
 
 桌面版、Android 应用、PC 网页版和手机网页版都可独立[编辑或导入名单](docs/README.md#参与者与角色)、设置奖项、彩排、开奖、恢复活动和导出结果。桌面版另支持投影分屏和手机遥控。
 
-首个版本发布后，打开 [nova.angular-moon.com](https://nova.angular-moon.com/) 可自动进入对应的网页版，也可以直接访问[电脑版](https://nova.angular-moon.com/pc/)或[手机版](https://nova.angular-moon.com/mobile/)。活动保存在当前浏览器中。局域网扫码传名单请使用下表中的本机服务或桌面程序。
+打开 [nova.angular-moon.com](https://nova.angular-moon.com/) 可自动进入对应的网页版，也可以直接访问[电脑版](https://nova.angular-moon.com/pc/)或[手机版](https://nova.angular-moon.com/mobile/)。活动保存在当前浏览器中。局域网扫码传名单请使用下表中的本机服务或桌面程序。
 
 新建活动时可选择 NOVA 原版或[凡人修仙传 · 人界篇](docs/fanren.md)。凡人主题包含 [59 套角色造型](preview/fanren-roles.jpg)和特等奖青竹蜂云剑阵。主题只影响形象与演出，详见[素材使用说明](ASSET_LICENSES.md)。
 
@@ -33,7 +33,8 @@
 | `node nova.js check` | 导入资源并检查脚本 |
 | `node nova.js test` | 运行无界面回归测试 |
 | `node nova.js test --with-display` | 追加窗口、现场流程和舞台动画测试 |
-| `node --test tests/build.test.js tests/dev.test.js` | 离线检查开发模式、命令参数、打包和发布回滚 |
+| `node nova.js test --with-display --group core` / `--group fanren` | 分开运行桌面常规测试（含无界面测试）和凡人主题窗口测试 |
+| `node --test tests/build.test.js tests/dev.test.js tests/vercel.test.js tests/release-plan.test.js` | 离线检查开发模式、命令参数、打包、发布计划和网页部署 |
 | `node tools/check-project.js` | 检查文档链接、素材清单和文件格式 |
 | `node nova.js build` | 打包当前系统的版本，也可用 `package` |
 | `node nova.js build linux` | 指定目标平台，可选 `windows`、`linux`、`macos`、`web`、`mobile` 或 `android` |
@@ -59,11 +60,15 @@ CLI 会搜索 PATH 和项目根目录，也会检查 Windows 的 WinGet 安装�
 
 ## 持续集成与自动发布
 
-手动运行[工作流](.github/workflows/release.yml)或推送新标签时，GitHub Actions 会在三个桌面系统上运行检查。Linux 使用虚拟显示器执行窗口测试，手动运行时还会构建 Android 测试包，Windows 还会运行 Android 界面无头测试，并构建、解压和测试两个网页版。普通分支推送和 PR 不触发检查，也没有定时任务。
+在 **Actions → NOVA CI and release → Run workflow** 可选全部六端、单个平台、两个网页版或仅测试。手动构建的包在 Actions 中保留 7 天，Android 使用测试签名。普通分支推送和 PR 不会触发[工作流](.github/workflows/release.yml)。
 
-只有推送新标签才会打包三个桌面版本，验证抽奖、恢复和导出。采用 `v1.0.0` 这样的稳定版本标签时，检查通过后自动签名 Android 应用，并在 GitHub Release 中提供可直接安装的 `NOVA.apk`、六个平台的 ZIP 和 `SHA256SUMS.txt`。其他新标签保留三个桌面和两个网页发行包。详见[手动检查、发布步骤和失败处理](docs/build.md#github-release)。
+| 新标签示例 | GitHub Release | 更新网站 |
+| --- | --- | --- |
+| `v1.2.3` | 全部六端统一构建，包含六个 ZIP、正式签名的 `NOVA.apk` 和 `SHA256SUMS.txt`，标记为 Latest | 是 |
+| `web-v1.2.4` | 独立发布 PC 和手机网页 ZIP 及校验清单，保留原有 Latest | 是 |
+| `v1.2.3-rc.1` | 按相对于上个正式版的改动选择平台，范围不明确时构建六端，标记为预发布 | 否 |
 
-每次成功创建 GitHub Release 后，GitHub Actions 会把本次发布的 PC 和手机网页版一起[直接部署到 Vercel](docs/build.md#vercel-网页部署)，并验证线上版本。普通分支推送和默认手动检查不更新网站。如需重新部署最近发布的网页版，可在 `main` 上手动运行工作流并勾选对应选项。
+其他标签不构建。正式版和网页独立版发布后，GitHub Actions 会把两个网页版一起[直接部署到 Vercel](docs/build.md#vercel-网页部署)。如需重新部署最近发布的网页版，在 `main` 上保留默认目标 `all` 并勾选仅重新部署选项。详见[构建选项和发布步骤](docs/build.md#github-release)。
 
 ## 项目文件
 

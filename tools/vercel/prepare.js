@@ -5,6 +5,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { validate } = require('./build');
+const { classifyTag } = require('../release-plan');
+
+// Both channels ship a complete web pair. GitHub's "Latest" badge is reserved for stable releases.
+function productionRelease(release) {
+  if (release?.draft !== false || !release.published_at) return false;
+  const channel = classifyTag(release.tag_name);
+  return channel === 'web' || (channel === 'stable' && release.prerelease === false);
+}
+
+function latestProduction(releases) {
+  return releases.filter(productionRelease).sort((a, b) =>
+    b.published_at.localeCompare(a.published_at) || b.id - a.id)[0];
+}
 
 function prepare(env, latest, resolveCommit) {
   const { GITHUB_EVENT_NAME: event, GITHUB_REF: ref, GITHUB_REPOSITORY: repository } = env;
@@ -12,7 +25,7 @@ function prepare(env, latest, resolveCommit) {
   if (!publish && !(event === 'workflow_dispatch' && ref === 'refs/heads/main')) {
     throw Error('Expected a release tag or a manual deployment from main');
   }
-  if (!latest?.tag_name || latest.draft !== false || !latest.published_at) throw Error('No published release');
+  if (!productionRelease(latest)) throw Error('No published production release');
   const tag = latest.tag_name;
   if (publish && ref !== 'refs/tags/' + tag) return null;
 
@@ -32,10 +45,13 @@ function prepare(env, latest, resolveCommit) {
 }
 
 function main(env) {
-  const api = (...args) => execFileSync('gh', ['api', ...args], { encoding: 'utf8' }).trim();
+  const api = (...args) => execFileSync('gh', ['api', ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).trim();
   const repo = 'repos/' + env.GITHUB_REPOSITORY;
-  const latest = JSON.parse(api(repo + '/releases?per_page=100', '--jq',
-    '[.[] | select(.draft == false)] | max_by([.published_at, .id]) | {tag_name, draft, published_at, assets}'));
+  // --jq outputs one compact JSON object per release, across all pages including RC-only pages.
+  const rows = api(repo + '/releases?per_page=100', '--paginate', '--jq',
+    '.[] | {id,tag_name,draft,prerelease,published_at,assets:[.assets[] | ' +
+    'select(.name == "NOVA-Web.zip" or .name == "NOVA-Mobile.zip") | {name,state,digest}]}');
+  const latest = latestProduction(rows ? rows.split(/\r?\n/).map(line => JSON.parse(line)) : []);
   const manifest = prepare(env, latest, tag => api('--method', 'GET', repo + '/commits',
     '-f', 'sha=refs/tags/' + tag, '-F', 'per_page=1', '--jq', '.[0].sha'));
   if (!manifest) {
@@ -54,5 +70,5 @@ function main(env) {
   fs.appendFileSync(env.GITHUB_OUTPUT, 'ready=true\n');
 }
 
-module.exports = { prepare };
+module.exports = { prepare, latestProduction };
 if (require.main === module) main(process.env);

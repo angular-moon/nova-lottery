@@ -21,7 +21,7 @@ function buildInfo(engine, env = process.env, query = git) {
     throw new Error('Release must be built from a clean checkout of the triggering tag.');
   }
   const label = [tag || 'dev', commit?.slice(0, 12) || 'source', dirty && 'modified'].filter(Boolean).join(' · ');
-  const numeric = /^v?(\d{1,5}\.\d{1,5}\.\d{1,5})(?:[-+].*)?$/.exec(tag || '')?.[1];
+  const numeric = /^(?:web-v|v?)(\d{1,5}\.\d{1,5}\.\d{1,5})(?:[-+].*)?$/.exec(tag || '')?.[1];
   const version = numeric && numeric.split('.').every(part => Number(part) < 65536) ? numeric : '0.0.0';
   return { label, version, tag, commit, dirty, engine };
 }

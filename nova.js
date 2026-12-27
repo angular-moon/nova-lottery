@@ -3,7 +3,8 @@
 const { spawn, execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { needsImport } = require('./tools/assets');
-const { root, findGodot, runGodot } = require('./tools/godot');
+const godot = require('./tools/godot');
+const { root, findGodot } = godot;
 
 const help = `Usage: node nova.js [command] [options]
 
@@ -25,6 +26,7 @@ const help = `Usage: node nova.js [command] [options]
   node nova.js serve web
   node nova.js serve mobile [--host <private IPv4> | --addresses]
   node nova.js test [desktop|web|mobile|android|all] [--with-display]
+  node nova.js test [desktop] --with-display --group core|fanren
 
 Windows and Linux target x64. macOS targets Intel and Apple Silicon.
 desktop builds the three desktop editions. all builds all six editions.
@@ -32,6 +34,7 @@ Android APK builds require JDK 17 and Android SDK 36. See tools/android/README.m
 Only selected releases are replaced. Templates and web fonts are cached in build/.cache.
 Browser tests need Chrome and playwright-core. Mobile tests also need WebKit.
 --with-display adds window and stage tests, including Android UI on the build host.
+--group splits desktop tests into core (including headless tests) and fanren (theme only).
 Use --console <path> or GODOT_CONSOLE to select Godot 4.8.`;
 
 function parseCommand(args) {
@@ -46,6 +49,7 @@ function parseCommand(args) {
       help: { type: 'boolean', short: 'h' },
       console: { type: 'string' },
       'with-display': { type: 'boolean' },
+      group: { type: 'string' },
       'fetch-template': { type: 'boolean' },
       target: { type: 'string' },
       platform: { type: 'string' },
@@ -71,6 +75,7 @@ function parseCommand(args) {
   }
   if (building) for (const name of ['target', 'platform', 'fetch-template']) allowed.add(name);
   if (command === 'test' && !browserTest) allowed.add('with-display');
+  if (command === 'test' && (edition === undefined || edition === 'desktop')) allowed.add('group');
   const seen = new Set();
   for (const token of tokens) {
     if (token.kind !== 'option') continue;
@@ -88,6 +93,9 @@ function parseCommand(args) {
     if (positionals.length > 2 || (edition !== undefined && !['desktop', 'web', 'mobile', 'android', 'all'].includes(edition))) {
       throw Error('Use test desktop, web, mobile, android or all.');
     }
+    if (values.group && (!values['with-display'] || !['core', 'fanren'].includes(values.group))) {
+      throw Error('Use test --with-display --group core or --group fanren.');
+    }
     return { command, values, edition: edition ?? 'desktop' };
   }
   const targets = [positionals[1], values.target, values.platform].filter(value => value !== undefined);
@@ -102,7 +110,7 @@ function parseCommand(args) {
 }
 
 function launch(engine, demo) {
-  if (needsImport(root)) runGodot(engine, ['--headless', '--import']);
+  if (needsImport(root)) godot.runGodot(engine, ['--headless', '--import']);
   const gui = engine.replace(/_console\.exe$/i, '.exe');
   const args = ['--path', root];
   if (demo) args.push('--', '--demo');
@@ -156,23 +164,26 @@ async function main(args) {
     return require('./tools/build').buildReleases(engine, targets, values['fetch-template']);
   }
 
-  runGodot(engine, ['--headless', '--import']);
-  runGodot(engine, ['--headless', '--check-only', '--script', 'res://scripts/app.gd']);
+  godot.runGodot(engine, ['--headless', '--import']);
+  godot.runGodot(engine, ['--headless', '--check-only', '--script', 'res://scripts/app.gd']);
   if (command !== 'test') return;
   function runTests(names, options) {
     for (const name of names) {
       // Bound software rasterization cost without changing the logical canvas.
       const size = process.env.GITHUB_ACTIONS && ['onsite', 'flow', 'stage_assets', 'round_save'].includes(name)
         ? ['--resolution', '640x360'] : [];
-      runGodot(engine, [...options, ...size, '--script', 'res://tests/' + name + '.gd'], { test: name });
+      godot.runGodot(engine, [...options, ...size, '--script', 'res://tests/' + name + '.gd'], { test: name });
     }
   }
-  runTests(['event_files', 'event_store', 'event_session', 'pair_qr', 'phone_server', 'music', 'sound'],
-    ['--headless', '--quit-after', '120']);
-  if (values['with-display']) {
-    runTests(['layout', 'projection', 'onsite', 'flow', 'stage_assets', 'quality', 'round_save', 'fanren'],
-      ['--audio-driver', 'Dummy', '--fixed-fps', '24', '--quit-after', '3600']);
+  const windowOptions = ['--audio-driver', 'Dummy', '--fixed-fps', '24', '--quit-after', '3600'];
+  if (values.group !== 'fanren') {
+    runTests(['event_files', 'event_store', 'event_session', 'pair_qr', 'phone_server', 'music', 'sound'],
+      ['--headless', '--quit-after', '120']);
+    if (values['with-display']) {
+      runTests(['layout', 'projection', 'onsite', 'flow', 'stage_assets', 'quality', 'round_save'], windowOptions);
+    }
   }
+  if (values['with-display'] && values.group !== 'core') runTests(['fanren'], windowOptions);
   if (edition === 'all') browserTests(edition);
 }
 

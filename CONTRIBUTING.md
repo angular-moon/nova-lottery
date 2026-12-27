@@ -25,7 +25,7 @@ node nova.js dev
 | PC 网页版或手机独立版 | 先按[浏览器回归测试](docs/build.md#浏览器回归测试)准备 Chrome、Playwright Core 和 WebKit。执行 `node nova.js build web` 与 `node nova.js test web`，手机版将 `web` 换为 `mobile` |
 | Android 应用 | 按 [Android 构建说明](docs/build.md#android-应用) 生成 APK，运行 `node nova.js test android --with-display`，再在手机或模拟器上核对系统文件选择、键盘、横竖屏与中断重播 |
 | 共享构建和发布流程 | `node nova.js build all` 后执行 `node nova.js test all --with-display`，首次构建可加 `--fetch-template` |
-| 启动器、构建和开发工具 | `node --test tests/build.test.js tests/dev.test.js` |
+| 启动器、构建、发布计划和部署工具 | `node --test tests/build.test.js tests/dev.test.js tests/vercel.test.js tests/release-plan.test.js` |
 
 - **抽奖和存档**　保持彩排与正式记录隔离。覆盖旧存档加载、保存失败和锁定后重启重播，核对人选和顺序。测试数据请使用 [tests/paths.gd](tests/paths.gd) 分配临时位置，避免读写用户活动目录。
 - **操作和演出**　核对键盘、电脑与手机在同一阶段允许的动作。投影改动需说明断开、重连或本屏接管的验证结果。单项测试和截图方式见[复验说明](docs/README.md#复验)。

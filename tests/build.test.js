@@ -158,6 +158,45 @@ test('browser commands work without starting the desktop editor', () => {
   }
 });
 
+test('desktop core and fanren groups cover the full display suite once, without overlapping headless tests', async t => {
+  const run = t.mock.method(require('../tools/godot'), 'runGodot', () => {});
+  const suite = async (...args) => {
+    run.mock.resetCalls();
+    await cli(['test', ...args, '--console', process.execPath]);
+    const calls = run.mock.calls.map(call => call.arguments);
+    assert.deepEqual(calls[0][1], ['--headless', '--import']);
+    assert.ok(calls[1][1].includes('--check-only'));
+    return calls.slice(2).map(([, options, { test }]) => {
+      assert.equal(options.at(-1), 'res://tests/' + test + '.gd');
+      return { test, headless: options.includes('--headless') };
+    });
+  };
+  const headless = await suite();
+  const full = await suite('--with-display');
+  const core = await suite('desktop', '--with-display', '--group', 'core');
+  const fanren = await suite('--with-display', '--group=fanren');
+  assert.deepEqual(headless.map(item => item.test), [
+    'event_files', 'event_store', 'event_session', 'pair_qr', 'phone_server', 'music', 'sound',
+  ]);
+  assert.deepEqual(core.filter(item => item.headless), headless);
+  assert.deepEqual(core.filter(item => !item.headless).map(item => item.test), [
+    'layout', 'projection', 'onsite', 'flow', 'stage_assets', 'quality', 'round_save',
+  ]);
+  assert.deepEqual(fanren, [{ test: 'fanren', headless: false }]);
+  assert.deepEqual([...core, ...fanren], full);
+});
+
+test('desktop test groups require display mode and reject unsupported editions and options', () => {
+  for (const edition of ['all', 'android', 'web', 'mobile']) {
+    assert.throws(() => parseCommand(['test', edition, '--group', 'core', '--with-display']), /--group/);
+  }
+  assert.throws(() => parseCommand(['build', '--group', 'core']), /not valid/);
+  assert.throws(() => parseCommand(['test', '--group', 'core']), /--with-display/);
+  assert.throws(() => parseCommand(['test', '--with-display', '--group', 'other']), /--group/);
+  assert.throws(() => parseCommand(['test', '--with-display', '--group=']), /Empty option/);
+  assert.throws(() => parseCommand(['test', '--with-display', '--group=core', '--group=fanren']), /Repeated option/);
+});
+
 test('browser start waits for the selected build, while serve and address lookup skip checks', async t => {
   const build = require('../tools/build');
   const mobile = require('../tools/mobile/serve.cjs');

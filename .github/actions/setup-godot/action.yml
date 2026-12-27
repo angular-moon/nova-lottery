@@ -1,0 +1,71 @@
+name: Prepare verified Godot editor
+description: Restore and verify the editor before executing it.
+runs:
+  using: composite
+  steps:
+    - name: Select Godot 4.8 stable editor
+      id: editor
+      shell: bash
+      run: |
+        set -euo pipefail
+        case "$RUNNER_OS" in
+          Windows)
+            editor=win64.exe
+            executable=Godot_v4.8-stable_win64_console.exe
+            sha256=a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001 ;;
+          Linux)
+            editor=linux.x86_64
+            executable=Godot_v4.8-stable_linux.x86_64
+            sha256=df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893 ;;
+          macOS)
+            editor=macos.arm64
+            executable=Godot.app/Contents/MacOS/Godot
+            sha256=dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a ;;
+          *) exit 1 ;;
+        esac
+        echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+        echo "archive=Godot_v4.8-stable_${editor}.zip" >> "$GITHUB_OUTPUT"
+        echo "GODOT_CONSOLE=.tmp/godot/$executable" >> "$GITHUB_ENV"
+        mkdir -p .tmp/godot build/.cache
+        touch build/.gdignore
+
+    - name: Restore the editor ZIP
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .tmp/godot.zip
+        key: nova-editor-${{ runner.os }}-${{ runner.arch }}-${{ steps.editor.outputs.sha256 }}
+
+    - name: Verify and unpack the editor
+      shell: bash
+      env:
+        EDITOR_ARCHIVE: ${{ steps.editor.outputs.archive }}
+        EDITOR_SHA256: ${{ steps.editor.outputs.sha256 }}
+      run: |
+        set -euo pipefail
+        verify() {
+          node -e '
+            const zip = require("node:fs").readFileSync(".tmp/godot.zip");
+            const hash = require("node:crypto").createHash("sha256").update(zip).digest("hex");
+            if (hash !== process.env.EDITOR_SHA256) throw new Error("Godot archive SHA-256 mismatch");
+          '
+        }
+        if ! test -s .tmp/godot.zip || ! verify; then
+          curl -fsSL --retry 3 --retry-all-errors --max-time 300 \
+            "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/$EDITOR_ARCHIVE" \
+            -o .tmp/godot.zip
+          verify
+        fi
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          "$PROGRAMFILES/7-Zip/7z.exe" x -y -o.tmp/godot .tmp/godot.zip
+        else
+          unzip -q .tmp/godot.zip -d .tmp/godot
+        fi
+        "$GODOT_CONSOLE" --version
+
+    - name: Seed the default branch editor cache
+      if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .tmp/godot.zip
+        key: ${{ steps.cache.outputs.cache-primary-key }}

@@ -60,7 +60,7 @@ APK 声明 `android.permission.CAMERA` 和 `android.permission.INTERNET`。首�
 | `NOVA_ANDROID_KEY_PASS` | 可选，默认使用密钥库口令 |
 | `NOVA_ANDROID_VERSION_CODE` | 可选，1 至 2100000000 的整数。默认按主版本 × 1000000 + 次版本 × 1000 + 修订号生成，最低取 1 |
 
-更新需沿用原包名和签名。正式发布时请保证版本号递增，特别是预发布和正式版共用相同的三段版本时。测试版和正式版的存档相互独立。卸载或清除数据会删除活动，导出的 CSV 不能恢复存档。工作流不会上传本地签名的 APK。
+更新需沿用原包名和签名。正式发布时请保证版本号递增。手动构建和候选版使用临时测试密钥，跨次构建的测试包可能无法覆盖安装。测试版和正式版的存档相互独立。卸载或清除数据会删除活动，导出的 CSV 不能恢复存档。
 
 ### NOVA 正式签名
 
@@ -96,11 +96,13 @@ node nova.js start mobile --host 192.168.1.20
 - 每个平台在 `build/` 下生成 ZIP 和同名目录。请交付 ZIP，尤其从 Windows 导出 Linux 或 macOS 时，压缩包内记录了 Unix 执行权限。若 Linux 解压工具丢失权限，可在解压目录执行 `chmod +x NOVA.x86_64`。
 - Windows 和 Linux 将 PCK 嵌入主程序。Windows 版未使用发行者证书签名，重建时会清理旧版的 `NOVA.pck`。macOS 的资源保留在应用包内，请勿拆分。通用版支持 Intel 和 Apple 芯片，使用 [Godot 内置临时签名](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_macos.html)，没有 Developer ID 签名和 Apple 公证，系统可能限制首次打开。
 - 桌面 ZIP 附[主持人操作单](NOVA.txt)和程序生成的虚构示例名单 `participants.example.csv`，网页版 ZIP 附 `README.md`、静态服务器、Windows 启动脚本和字体许可。Android ZIP 附已签名的 APK、示例名单、说明、哈希和字体许可。六个版本均包含[源码 MIT 许可证](../LICENSE)、[素材清单](../ASSET_LICENSES.md)、[第三方声明](../THIRD_PARTY_NOTICES.md)和 `GODOT_NOTICES.txt`。请保留这些声明。内置音乐和音效由 Codex 生成，随 NOVA 免费发行，使用范围见素材清单。
-- `BUILD.json` 记录目标平台、标签、完整提交号、工作区修改状态、引擎版本和存档格式。在桌面控制台的全屏按钮上悬停可查看构建标识。无 Git 信息时标记 `dev · source`，本地有改动时附加 `modified`。如 `v1.2.3` 或 `v1.2.3-rc1` 的标签会把 `1.2.3` 写入应用版本字段，其他格式使用 `0.0.0`，完整标签保留在构建标识中。
+- `BUILD.json` 记录目标平台、标签、完整提交号、工作区修改状态、引擎版本和存档格式。在桌面控制台的全屏按钮上悬停可查看构建标识。无 Git 信息时标记 `dev · source`，本地有改动时附加 `modified`。`v1.2.3`、`web-v1.2.3` 和 `v1.2.3-rc.1` 均把 `1.2.3` 写入应用版本字段，完整标签保留在构建标识中。无法解析版本号时使用 `0.0.0`。
 - 脚本在 `.tmp/` 下创建独立项目，只复制项目配置、入口场景、脚本、着色器、窗口图标、12 张角色图集、音频总线、三首内置音乐和舞台音效。启动器和打包脚本共用 [资源清单](../tools/assets.js)，新增内置图集或音频时请同步更新。ZIP 从全新目录生成，排除真实名单、存档、自选曲目、自定义图片、测试文件和旧包内的其他文件。
 - 三个桌面目标共用一次资源导入。两个网页版分别在隔离的临时工程中导入资源和检查脚本，手机版单独缩小贴图。每个 ZIP 生成后，脚本将其解压到临时目录，逐项比对文件摘要与构建信息。网页版还检查启动资源、许可、HTML 引用和 WASM、PCK 文件头。桌面版在系统和架构匹配时运行解压出的程序，否则由本机 Godot 加载解压出的 PCK。首次启动用示例名单在独立目录创建活动并锁定一名中奖者，第二次启动从历史活动恢复、确认并导出。脚本核对两次的活动编号、参与者编号、版本、待揭晓状态和 CSV。交叉导出的程序仍需在目标机实测。日志位于 `.tmp/logs/`。
 
-执行 `node tools/check-project.js` 可检查文件格式、文档本地路径和素材清单。执行 `node --test tests/build.test.js tests/dev.test.js` 可离线检查目标选择、参数校验、测试完成判定、构建标识、产物清理、缓存保留、模板下载逻辑和开发模式。
+执行 `node tools/check-project.js` 可检查文件格式、文档本地路径和素材清单。执行 `node --test tests/build.test.js tests/dev.test.js tests/vercel.test.js tests/release-plan.test.js` 可离线检查目标选择、参数校验、测试完成判定、构建标识、产物清理、缓存保留、模板下载、开发模式、发布计划和网页部署。
+
+桌面完整回归使用 `node nova.js test --with-display`。若只需复验 Linux 上的某一组测试，可使用 `node nova.js test --with-display --group core` 运行无界面测试和常规窗口测试，或使用 `node nova.js test --with-display --group fanren` 单独运行凡人主题窗口测试。
 
 重新打包前请退出从输出目录打开的程序。换机时请单独备份活动存档与音乐设置。演出前用现场投影和音响设备检查画面比例、字体、遥控与音效。
 
@@ -121,18 +123,45 @@ node nova.js test mobile
 
 ## GitHub Release
 
-**手动检查**　在仓库的 **Actions → NOVA CI and release → Run workflow** 中选择分支并运行。保持「仅重新部署最近发布的网页版」未勾选，即可执行完整检查并构建 Android 测试 APK。此流程不使用正式密钥，也不上传发行包或创建 Release。推送到任何分支（包括 `main`）和提交 PR 都不会自动运行检查，工作流也没有定时任务。
+### 手动构建与检查
 
-**正式发布**　确保要发布的提交包含[工作流](../.github/workflows/release.yml)、构建脚本、测试和运行资源。推送新的 `v主版本.次版本.修订号` 稳定版标签会触发完整检查、Android 正式签名和六平台发布。版本号使用无前导零的整数，次版本和修订号各不超过 999，首版建议使用 `v1.0.0`。其他格式的新标签仅打包三个桌面和两个网页目标。更新或删除已有标签不会发布。以下示例使用 `v1.2.3`，执行前请换成新的版本号。
+在 **Actions → NOVA CI and release → Run workflow** 中选择分支和目标 `target`，保持仅重新部署选项未勾选。手动构建不创建 Release，也不更新网站。在本次运行的 **Artifacts** 下载测试包，保留期为 7 天。普通分支推送和 PR 不会自动运行检查，工作流也没有定时任务。
+
+| 目标 | 检查与打包范围 |
+| --- | --- |
+| `all`（默认） | 六端完整检查和打包，Android 使用测试签名 |
+| `windows`、`linux`、`macos`、`android` | 只构建所选应用，Android 使用测试签名 |
+| `web`、`mobile`、`browsers` | 分别构建并测试 PC 网页版、手机网页版或两者 |
+| `tests` | 项目检查、Node.js 测试、三个桌面系统的无界面测试、Linux 两组窗口测试和 Android 界面测试。跳过打包与浏览器测试 |
+
+**依赖缓存**　在默认分支 `main` 手动运行一次 `all`，后续标签构建即可复用默认分支缓存。工作流校验 Godot 编辑器、导出模板、字体和 ZXing 的 SHA-256，并缓存 Playwright 的 npm 下载和 WebKit。更新依赖后可再次运行 `all` 预热。缓存排除密钥、日志和发行包，每次按所选平台重新打包。
+
+### 推送发布标签
+
+确认提交包含[工作流](../.github/workflows/release.yml)、构建脚本、测试和运行资源。选用下表中的一种新标签，更新或删除已有标签不会发布。
+
+| 标签 | 发布内容 | 更新生产网站 |
+| --- | --- | --- |
+| `v1.2.3` | 统一重建六端，附正式签名的独立 `NOVA.apk`，设为 GitHub Latest | 是 |
+| `web-v1.2.4` | 独立发布 `NOVA-Web.zip` 和 `NOVA-Mobile.zip`，不替换 Latest | 是 |
+| `v1.2.3-rc.1` | 按变更打包候选版，标为 Pre-release，不替换 Latest。若包含 Android，提供测试签名的 `NOVA-Android-Test.zip`，包名为 `org.novalottery.app.local` | 否 |
+| 其他标签 | 不构建、不创建 Release | 否 |
+
+三段版本号均用无前导零的整数，每段最大值为 65535。正式版和候选版还需符合 [Android 版本码限制](#签名和更新)，次版本和修订号各不超过 999。候选版的 `-rc.N` 使用无前导零的正整数。以下命令发布正式版，若只发布网页，请将两行中的标签都改为新的网页版本号，如 `web-v1.2.4`。
 
 ```text
 git tag -a v1.2.3 -m "NOVA v1.2.3"
 git push origin refs/tags/v1.2.3
 ```
 
-1. 手动检查和推送新标签都会在 Windows x64、Linux x64 和 macOS Apple 芯片运行器上检查项目文件，运行 Node.js 测试，校验并安装 Godot 4.8，运行无界面回归。Linux 还会在虚拟显示器上运行窗口测试。每组 Godot 测试须在时限内以零状态退出，输出对应的 `NOVA_TEST_DONE` 标记，且日志中无引擎错误。现场显卡、投影和音响仍需实测。
-2. Windows 任务构建 PC 网页版，复用字体缓存执行 `node nova.js test android`，用 7-Zip 解压后在 Chrome 中测试。独立的 Linux 任务构建并解压手机网页版，在虚拟显示器上用 WebKit 和 Chrome 测试触控操作。新标签触发时，各系统再核对工作区与标签，打包和测试对应的桌面程序。macOS 生成通用版，自动启动测试使用 Apple 芯片。
-3. 三个平台检查通过后，稳定版会在隔离的 `android-release` 环境内构建正式签名的 Android ZIP，校验 APK 的包名、证书、权限和对齐。签名或指纹验证失败会阻止整次稳定版发布。发布任务会检查所有 ZIP 的完整性，从 Android ZIP 提取 `NOVA.apk` 并与签名任务的摘要比对。工作流会核对远程标签指向的提交与各包中的目标、标签、提交、存档格式和工作区状态。通过后生成 `SHA256SUMS.txt`，为原标签创建带自动发行说明的 Release。只有创建 Release 的任务需要 `contents: write` 权限。网页部署任务只读仓库，并用 `id-token: write` 申请短期身份凭据。
+**候选版按需构建**　[发布计划](../tools/release-plan.js)对比最近的六端正式版与候选提交。仅改 `tools/android/` 时可只构建 Android，仅改 `docs/NOVA.txt` 时构建三个桌面版。两个网页共用部分代码，字体配置和扫码许可也可能影响 Android。涉及通用资源、缺少基准或无法确认差异范围时，回退到六端构建。
+
+### 检查与交付
+
+1. 完整检查覆盖 Windows x64、Linux x64 和 macOS Apple 芯片。Linux 在独立运行器上用虚拟显示器并行运行 `core` 和 `fanren` 两组测试。每组 Godot 测试须在时限内以零状态退出，输出对应的 `NOVA_TEST_DONE` 标记，且日志中无引擎错误。macOS 生成通用版，自动启动测试使用 Apple 芯片。现场显卡、投影和音响仍需实测。
+2. PC 网页版在 Windows 解压后用 Chrome 测试。手机网页版在 Linux 解压后用 WebKit 和 Chrome 测试触控操作。
+3. 只有正式版在其他检查通过后进入隔离的 `android-release` 环境签名，校验 APK 的包名、证书、权限和对齐。签名或指纹验证失败会阻止发布。工作流从正式 Android ZIP 提取 `NOVA.apk` 并与签名任务的摘要比对。
+4. 发布前验证本次所选 ZIP 的完整性，核对目标平台、标签、远程提交、存档格式和工作区状态。所有 Release 均附 `SHA256SUMS.txt` 和自动生成的发行说明。只有创建 Release 的任务需要 `contents: write` 权限。网页部署任务只读仓库，并用 `id-token: write` 申请短期身份凭据。
 
 若构建失败，可在 Actions 中查看失败平台的日志。临时网络问题可重跑失败任务。若需要修改源码，请提交修复并推送新标签。工作流不会覆盖已发布的同名 Release。
 
@@ -140,12 +169,12 @@ git push origin refs/tags/v1.2.3
 
 发布前请核对[素材许可](../ASSET_LICENSES.md)，包括角色图及参考素材的授权范围。两个网页 ZIP 会随 Release 公开，网站也会提供其中的运行资源。
 
-1. 发布成功后，GitHub Actions 的 `deploy` 任务检查新标签是否仍对应最近发布的非草稿 Release。它会核对标签指向的提交，并比对 GitHub 附件摘要与发布任务计算的 SHA-256。已有更新版本时，重跑旧任务会跳过部署。
+1. 正式版和网页独立版共用同一生产站。GitHub Actions 的 `deploy` 任务按发布时间在两类 Release 中选择最近的一次，跳过草稿、候选版和其他标签。它会核对标签指向的提交，并比对 GitHub 附件摘要与发布任务计算的 SHA-256。若已有更新的正式版或网页独立版，重跑旧任务会跳过部署。GitHub Latest 始终用于六端正式版。
 2. [准备脚本](../tools/vercel/prepare.js)只把 [构建脚本](../tools/vercel/build.js)、[配置](../tools/vercel/vercel.json)、入口页和本次清单放入独立临时目录。工作流通过 [GitHub OIDC](https://vercel.com/docs/cli/oidc) 获取短期凭据，运行 Vercel CLI 直接部署到生产项目。无需关联 Git 仓库或保存个人令牌。
 3. Vercel 按标签下载公开的 `NOVA-Web.zip` 和 `NOVA-Mobile.zip`，校验摘要、版本和运行资源，两端都通过才上线。构建失败时保留上一次成功的部署。
 4. [主入口](https://nova.angular-moon.com/) 按设备跳转到 [PC](https://nova.angular-moon.com/pc/) 或[手机](https://nova.angular-moon.com/mobile/)。工作流核对 [deployment.json](https://nova.angular-moon.com/deployment.json) 中的运行编号和尝试次数，再检查两个入口下的 `BUILD.json`，确保域名已切换到本次部署。
 
-**重试**　在 Actions 中重跑失败的部署任务。若已在 `main` 修复工作流，可在 **NOVA CI and release → Run workflow** 选择 `main`，勾选「仅重新部署最近发布的网页版」。它使用当前部署脚本和最近公开发布的两份网页包，跳过应用打包、签名和创建 Release。普通分支推送和默认手动检查都不会更新网站。
+**重试**　在 Actions 中重跑失败的部署任务。若已在 `main` 修复工作流，可在 **NOVA CI and release → Run workflow** 选择 `main`，保留默认目标 `all` 并勾选仅重新部署选项（`deploy_latest`）。此组合使用当前部署脚本和按上述规则选出的两份已发布网页包，跳过应用打包、签名和创建 Release。
 
 **重新配置站点**
 
