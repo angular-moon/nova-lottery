@@ -21,7 +21,7 @@ void fragment(){
     float stripe=pow(max(0.,dot(reflected,sun)),12.);
     float rim=pow(1.-abs(n.z),2.);
     float x=local.x;
-    float glow=1.-flight.w;
+    float glow=1.-.47*flight.w;
     float wave=fract(clock*.42+flight.y*3.);
     float sweep=exp(-abs(wave*1.66-.31-x)*14.);
     float cloud=noise2(vec2(48.*x,local.y*265.));

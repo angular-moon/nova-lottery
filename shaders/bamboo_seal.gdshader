@@ -58,7 +58,7 @@ void fragment(){
     vec2 p=(UV-.5)*vec2(1960.,1120.)-tilt;
     float r=length(p)*200./max(radius,12.);
     float a=atan(-p.y,p.x+.00001);
-    float bloom=smoothstep(.21,.82,phase);
+    float bloom=smoothstep(.49,.7,phase);
     float k=a-spin;
     vec3 jade=vec3(.097,.78,.48);
     vec3 light=vec3(.48,1.,.81);
@@ -82,8 +82,11 @@ void fragment(){
     float grain=hash(floor(dust));
     float mote=exp(-length(fract(dust)-.5)*17.)*smoothstep(.86,.999,grain);
     col+=vec3(.78,1.,.89)*(1.72*mote+.16*gas*noise2(dir*137.+r*.1))*cover*bloom*(1.-smoothstep(237.,490.,r));
-    float shaft=exp(-abs(p.x)*.006-abs(p.y+307.)*.004);
-    col+=vec3(.06,.42,.29)*shaft*(1.-bloom);
+    // A contracting ring picks up each stream just before impact.
+    float charge=smoothstep(.06,.49,phase)*(1.-bloom);
+    float pinch=length(p)-(490.-430.*smoothstep(.02,.515,phase));
+    col+=jade*charge*(.64*trace(pinch)+.38*exp(-abs(pinch)*.053));
+    col+=light*charge*exp(-length(p)*.013)*1.43;
     col+=light*gas*gas*.18*cover*bloom;
     float alpha=.66*(1.-smoothstep(215.,515.,r))*bloom;
     if(r<212.){
@@ -102,6 +105,17 @@ void fragment(){
         float flicker=pow(max(0.,cos(k*3.+clock*1.6)),6.);
         float bolt=(trace(strike)*1.3+.38*exp(-abs(strike)*.23))*(.22*flicker+ignite);
         col+=amber*bolt*bloom;
+    }
+    // The pressure front sheds hot flecks before the award enters.
+    if(phase>.525 && phase<1.05){
+        float t=phase-.525;
+        vec2 sector=vec2(floor(a*65.),8.);
+        float speed=hash(sector);
+        float radius_px=(1.-exp(-t*4.9))*(195.+940.*speed);
+        float along=(length(p)-radius_px)/mix(37.,4.,smoothstep(.0,.4,t));
+        float across=(fract(a*65.)-.5)*length(p)*.014;
+        float fleck=exp(-along*along-across*across);
+        col+=mix(amber,light,hash(sector-6.))*fleck*speed*exp(-t*5.5);
     }
     float halo=exp(-abs(d-9.)*.014);
     col+=jade*(.053+.15*ignite)*halo;

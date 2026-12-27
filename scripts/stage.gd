@@ -470,7 +470,7 @@ func _process(frame_delta:float):
 					enter(Mode.BURST)
 					age=excess
 					action_age=0.
-					sound.play("burst")
+					sound.play("flyby" if sword_array else "burst")
 			Mode.BURST:
 				# Keep the back and face keyed to a common edge-on angle at
 				# every speed. UI/audio use real seconds, physics has its own ramp.
@@ -492,6 +492,8 @@ func _process(frame_delta:float):
 				collection.emerge(card_phase,elapsed)
 				if rank<3 and phase>=Grades.BRAKE and previous_phase<Grades.BRAKE:
 					sound.play("brake")
+					if sword_array:
+						sound.play("burst")
 				if phase>=Grades.FLIP and previous_phase<Grades.FLIP:
 					sound.play("flip")
 				hud.fade=smoothstep(1.78,2.19,phase)
@@ -529,7 +531,7 @@ func _process(frame_delta:float):
 		opacity=1.-smoothstep(.0,.43,age)
 	galaxy.sparks(particle_phase,blast,0. if sword_array else opacity)
 	crystals.advance(particle_phase if rank<3 and not sword_array else -1.,blast,opacity)
-	var unfold:=smoothstep(.025,.21,phase) if sword_array else smoothstep(.52,1.67,phase)
+	var unfold:=smoothstep(.0,.095,phase) if sword_array else smoothstep(.52,1.67,phase)
 	var folding:=0.
 	if state==Mode.RESET:
 		folding=smoothstep(.01,.63,age)

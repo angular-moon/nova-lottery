@@ -16,8 +16,8 @@ func settle(n:int=4):
 	for i in n:
 		await process_frame
 
-func snap(tag:String):
-	await settle()
+func snap(tag:String,frames:=4):
+	await settle(frames)
 	await RenderingServer.frame_post_draw
 	if review:
 		var image:=root.get_texture().get_image()
@@ -45,6 +45,20 @@ func stop():
 	app.stage.command("console")
 	await settle()
 	assert(not app.stage and app.desk.visible)
+
+# Each of the twelve streams has one lead sword. Measure the tip in
+# the screen plane so depth changes alone cannot satisfy the approach.
+func lead_tip_radius(blades:MultiMesh,incoming:=false) -> float:
+	var radius:=0.
+	for stream in 12:
+		var pose:=blades.get_instance_transform(stream*6)
+		var hilt:=Vector2(pose.origin.x,pose.origin.y)
+		var blade:=Vector2(pose.basis.x.x,pose.basis.x.y)
+		assert(pose.is_finite() and not blade.is_zero_approx())
+		if incoming:
+			assert(hilt.dot(blade)<0.,"each lead sword must point inwards")
+		radius+=(hilt+blade).length()
+	return radius/12.
 
 # At rest every point faces away from the seal. Check the whole circle,
 # including its seam, regardless of the submission order of the blades.
@@ -94,18 +108,24 @@ func draw(tag:String):
 		await snap("lock")
 	await wait_state(Stage.Mode.BURST)
 	if tag=="SP":
-		while stage.state==Stage.Mode.BURST and stage.phase<.28:
+		while stage.state==Stage.Mode.BURST and stage.phase<.26:
 			await process_frame
 		var blades:=stage.regalia.swords.multimesh
-		var solo:=blades.get_instance_transform(54)
-		assert(solo.basis.x.normalized().dot(Vector3.DOWN)>.99)
-		assert(solo.basis.x.length()>650. and not stage.collection.prize.visible)
-		await snap("sword")
+		var incoming:=lead_tip_radius(blades,true)
+		assert(not stage.collection.prize.visible)
+		await snap("sword",0)
+		while stage.state==Stage.Mode.BURST and stage.phase<Stage.Grades.BRAKE:
+			await process_frame
+		var gathered:=lead_tip_radius(blades)
+		assert(gathered<incoming*.7,"incoming swords must close on the seal")
+		assert(not stage.collection.prize.visible)
+		await snap("gather",0)
 		while stage.state==Stage.Mode.BURST and stage.phase<.93:
 			await process_frame
 		check_sword_ring(blades)
+		assert(lead_tip_radius(blades)>gathered*1.5,"the gathered swords must burst outwards")
 		assert(not stage.collection.prize.visible)
-		await snap("array")
+		await snap("array",0)
 		if review:
 			while stage.state==Stage.Mode.BURST and stage.phase<1.30:
 				await process_frame

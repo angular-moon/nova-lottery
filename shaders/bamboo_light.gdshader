@@ -19,6 +19,7 @@ void fragment(){
     float energy=(.71+ignite+pulse*.64)*(.56+.44*flight.z);
     vec3 col=jade*(sheath+wake*.26+exp(-tip*27.)*.23)*energy;
     col+=vec3(.68,1.,.91)*exp(-tip*107.)*(.29+ignite+pulse);
+    col+=flight.w*jade*(1.87*exp(-tip*29.)+.65*blade*exp(-y*21.)+.63*wake);
     ALBEDO=col;
     ALPHA=flight.x*intensity*(1.-smoothstep(.105,.145,y))*(1.-.54*flight.w);
 }
