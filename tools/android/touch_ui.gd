@@ -13,18 +13,22 @@ const CARD:=Color("142340")
 const EDGE:=Color("2b4063")
 const FIELD:=Color("0b162f")
 const MARK:=preload("res://art/nova.svg")
+const DRAG_THRESHOLD:=9.0
 var screen:=Control.new()
 var safe:=MarginContainer.new()
 var desk:VBoxContainer
 var head:HBoxContainer
+var page_title:Label
+var sheet_title:Label
 var body:VBoxContainer
 var bar:HBoxContainer
 var sheet:PanelContainer
 var fields:VBoxContainer
 var submit:Button
-var toast:PanelContainer
-var notice_id:=0
+var toast:=preload("res://scripts/touch_notice.gd").new()
 var keyboard_height:=-1
+var next_inset_check:=0
+var insets:=Vector4i.ZERO
 var glow:=GradientTexture2D.new()
 var unchecked:ImageTexture
 
@@ -48,6 +52,9 @@ func setup_ui():
 	screen.resized.connect(_resize)
 	screen.add_child(safe)
 	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	screen.add_child(toast)
+	toast.minimum_size_changed.connect(_position_notice)
+	screen.resized.connect(_position_notice)
 	_resize()
 
 func _paint():
@@ -65,31 +72,35 @@ func _resize():
 	keyboard_height=-1
 	update_keyboard()
 
+static func logical_insets(area:Rect2i,pixels:Vector2i,canvas:Vector2,keyboard:int) -> Vector4i:
+	if pixels.x<=0 or pixels.y<=0:
+		return Vector4i.ZERO
+	var scale:=canvas/Vector2(pixels)
+	var bounds:=Rect2i(Vector2i.ZERO,pixels)
+	# The previous orientation's rectangle can arrive before the new insets.
+	if not area.has_area() or not bounds.encloses(area):
+		area=bounds
+	return Vector4i(ceili(area.position.x*scale.x),ceili(area.position.y*scale.y),
+		ceili((pixels.x-area.end.x)*scale.x),ceili(maxi(keyboard,pixels.y-area.end.y)*scale.y))
+
 func update_keyboard():
 	var height:=maxi(0,DisplayServer.virtual_keyboard_get_height()) if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
-	if height==keyboard_height:
+	# Android can move the cutout to the opposite edge without a resize or
+	# keyboard event. Poll the platform at low frequency even when idle.
+	var now:=Time.get_ticks_msec()
+	if height==keyboard_height and (OS.get_name()!="Android" or now<next_inset_check):
 		return
+	next_inset_check=now+250
 	keyboard_height=height
-	var margin:=Vector4i(0,0,0,0)
-	var pixels:=get_window().size
-	if OS.get_name()=="Android" and pixels.x>0 and pixels.y>0:
-		var scale:=screen.size/Vector2(pixels)
-		var area:=DisplayServer.get_display_safe_area()
-		if area.has_area():
-			margin.x=ceili(area.position.x*scale.x)
-			margin.y=ceili(area.position.y*scale.y)
-			margin.z=ceili((pixels.x-area.end.x)*scale.x)
-			margin.w=ceili((pixels.y-area.end.y)*scale.y)
-		margin.w=maxi(margin.w,ceili(height*scale.y))
-	pad(safe,maxi(margin.x,0),maxi(margin.y,0),maxi(margin.z,0),maxi(margin.w,0))
-	if height>0:
-		var focused:=get_viewport().gui_get_focus_owner()
-		if focused:
-			var node:=focused.get_parent()
-			while node and not node is ScrollContainer:
-				node=node.get_parent()
-			if node:
-				node.call_deferred("ensure_control_visible",focused)
+	var area:=DisplayServer.get_display_safe_area() if OS.get_name()=="Android" else Rect2i()
+	_apply_insets(logical_insets(area,get_window().size,screen.size,height))
+
+func _apply_insets(margins:Vector4i):
+	if margins==insets:
+		return
+	insets=margins
+	pad(safe,insets.x,insets.y,insets.z,insets.w)
+	_position_notice()
 
 func style(tint:Color,edge:=Color.TRANSPARENT,radius:=14,inset:=0) -> StyleBoxFlat:
 	var box:=StyleBoxFlat.new()
@@ -249,12 +260,12 @@ func select(parent:Node,options:Array,index:int) -> OptionButton:
 	return node
 
 func scroll(parent:Node,gap:=10) -> VBoxContainer:
-	var scroller:=ScrollContainer.new()
+	var scroller:=preload("res://scripts/touch_scroll.gd").new()
 	scroller.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	scroller.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	scroller.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroller.follow_focus=true
-	scroller.scroll_deadzone=9
+	scroller.scroll_deadzone=int(DRAG_THRESHOLD)
 	parent.add_child(scroller)
 	var contents:=column(scroller,gap)
 	grow(contents)
@@ -263,12 +274,31 @@ func scroll(parent:Node,gap:=10) -> VBoxContainer:
 func _center(parent:Control) -> VBoxContainer:
 	var margins:=MarginContainer.new()
 	parent.add_child(margins)
+	var layout:=column(margins,9)
 	var fit:=func():
-		var side:=maxi(18,roundi((margins.size.x-570)*.5))
-		pad(margins,side,7,side,14)
+		var side:=maxi(20,roundi((margins.size.x-570)*.5))
+		# Leave at least one full input row above a tall landscape keyboard.
+		# Restore the same header and actions when the keyboard retracts.
+		var room:=screen.size.y-insets.y-insets.w
+		var tight:=room<224
+		var inset:=clampi(floori((room-48)*.5),0,6)
+		pad(margins,side,inset if tight else 14,side,inset if tight else 16)
+		for child in layout.get_children():
+			if not child is ScrollContainer:
+				child.visible=not tight
 	margins.resized.connect(fit)
 	fit.call()
-	return column(margins,9)
+	return layout
+
+func _input(event:InputEvent):
+	# Dismiss on the next interaction without consuming the user's gesture.
+	if toast.visible and (event is InputEventScreenDrag or event.is_pressed() and (
+			event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey)):
+		toast.dismiss()
+	# A sheet owns the entire gesture band, including both side gutters.
+	var content:=fields if sheet else body
+	if is_instance_valid(content) and content.is_inside_tree():
+		content.get_parent().handle_pointer(event)
 
 func page(title:String):
 	close_sheet()
@@ -276,7 +306,8 @@ func page(title:String):
 	desk=_center(safe)
 	head=row(desk)
 	icon(head,MARK,33)
-	label(head,title,20,GOLD)
+	page_title=label(head,title,20,GOLD)
+	page_title.item_rect_changed.connect(_position_notice)
 	body=scroll(desk)
 	bar=row(desk,10)
 
@@ -288,7 +319,8 @@ func open_sheet(title:String,confirm_text:="",action:=Callable(),danger:=false):
 	safe.add_child(sheet)
 	var layout:=_center(sheet)
 	var line:=row(layout)
-	label(line,title,20,GOLD)
+	sheet_title=label(line,title,20,GOLD)
+	sheet_title.item_rect_changed.connect(_position_notice)
 	button(line,"取消" if confirm_text else "关闭",close_sheet,"flat")
 	fields=scroll(layout,13)
 	if confirm_text:
@@ -300,31 +332,35 @@ func close_sheet():
 		safe.remove_child(sheet)
 		sheet.queue_free()
 		sheet=null
+		sheet_title=null
 		fields=null
 		submit=null
-	if toast:
-		toast.hide()
+	toast.dismiss()
 
 func confirm(title:String,detail:String,accept:String,action:Callable,danger:=false):
 	open_sheet(title,accept,action,danger)
 	label(box(fields,18),detail,17,PEARL,true)
 
-func notify(message:String):
+func _position_notice():
+	if not toast.visible or not toast.is_inside_tree():
+		return
+	var area:=Rect2(Vector2(insets.x,insets.y),screen.size-Vector2(insets.x+insets.z,insets.y+insets.w))
+	var controls:Control=submit if sheet else (bar if is_instance_valid(bar) else null)
+	# Use the unused part of the expanding title, without relaying out the
+	# buttons or shifting the list under the user's finger.
+	var title:Label=sheet_title if sheet else (page_title if is_instance_valid(page_title) else null)
+	var gap:=Rect2()
+	if is_instance_valid(title) and title.is_visible_in_tree():
+		var font:=title.get_theme_font("font")
+		var text_width:=font.get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,title.get_theme_font_size("font_size")).x
+		gap=title.get_global_rect().grow_side(SIDE_LEFT,-ceilf(text_width)-8.)
+	toast.place(area,gap,is_instance_valid(controls) and controls.is_visible_in_tree())
+
+func report(issue:String,success:=""):
+	notify(issue if issue else success,not issue.is_empty())
+
+func notify(message:String,problem:=false):
 	if not message:
 		return
-	if toast:
-		toast.queue_free()
-	toast=box(screen,14,Color("263957"))
-	toast.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	var text:=label(toast,message,15,PEARL,true)
-	text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	toast.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	toast.offset_left=20
-	toast.offset_right=-20
-	toast.offset_top=60
-	toast.set_deferred("offset_bottom",106)
-	notice_id+=1
-	var id:=notice_id
-	await get_tree().create_timer(3.7).timeout
-	if id==notice_id:
-		toast.hide()
+	toast.present(message,problem,RED if problem else MINT)
+	_position_notice()
