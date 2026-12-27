@@ -15,7 +15,8 @@ async function run(channel) {
   let browser;
   try {
     browser = await chromium.launch({ channel, headless: true, args: ['--enable-gpu'] });
-    const context = await browser.newContext({ viewport: {width:1280, height:720}, acceptDownloads: true });
+    const scale = process.env.GITHUB_ACTIONS ? 3 : 1.5;
+    const context = await browser.newContext({ viewport: {width:1920/scale, height:1080/scale}, acceptDownloads: true });
     const page = await context.newPage();
     const out = path.join(temp, 'web-pc', channel);
     fs.mkdirSync(out, { recursive: true });
@@ -25,12 +26,34 @@ async function run(channel) {
       if (errors.length < 12) console.log(msg.type(), msg.text().slice(0,250));
     });
     page.on('pageerror', error => errors.push(error.message));
-    const wait = ms => page.waitForTimeout(ms);
+    // Software WebGL can spend several seconds compiling a single frame.
+    // Wait for both wall time and enough rendered frames for the engine to advance.
+    const wait = (ms, frames = 2) => Promise.all([
+      page.waitForTimeout(ms),
+      page.evaluate(async count => {
+        for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame);
+      }, frames),
+    ]);
+    const saved = revision => page.waitForFunction(async n => {
+      const request = indexedDB.open('/userfs');
+      const db = await new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        const keys = db.transaction('FILE_DATA').objectStore('FILE_DATA').getAllKeys();
+        return await new Promise((resolve, reject) => {
+          keys.onsuccess = () => resolve(keys.result.some(key =>
+            key.endsWith('.nova/' + String(n).padStart(10, '0') + '/event.bin')));
+          keys.onerror = () => reject(keys.error);
+        });
+      } finally { db.close(); }
+    }, revision, { timeout: 45000, polling: 200 });
     const shot = async name => {
       await page.screenshot({path:path.join(out, name + '.jpg'), quality:95});
       console.log(name, Date.now() - start);
     };
-    const click = (x,y) => page.mouse.click(x/1.5,y/1.5,{delay:80});
+    const click = (x,y) => page.mouse.click(x/scale,y/scale,{delay:80});
     const key = k => page.keyboard.press(k,{delay:80});
     const start = Date.now();
     async function ready() {
@@ -39,7 +62,7 @@ async function run(channel) {
       assert.equal(await page.evaluate(() => window.NOVAWeb.writable), true);
     }
     const download = async (x,y,name) => {
-      const [file] = await Promise.all([page.waitForEvent('download',{timeout:8000}),click(x,y)]);
+      const [file] = await Promise.all([page.waitForEvent('download',{timeout:30000}),click(x,y)]);
       const target = path.join(out, name + '.csv');
       await file.saveAs(target);
       return fs.readFileSync(target,'utf8');
@@ -65,8 +88,9 @@ async function run(channel) {
     await chooser.setFiles(process.argv[3] || {name:'虚拟名单.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
     await wait(1000); await shot('import');
     await click(1600,904); await wait(420); await shot('check');
-    await click(1174,692); await wait(7000); await shot('formal');
-    await key('Space'); await wait(1900); await shot('spin'); await key('Space');
+    await click(1174,692); await saved(1); await wait(7000, 12); await shot('formal');
+    await key('Space'); await wait(1900, 9); await shot('spin'); await key('Space');
+    await saved(2);
     // On Chrome, reload during the reveal to test recovery of an interrupted draw.
     await wait(channel === 'chrome' ? 800 : 6800); await shot('locked');
     await page.reload(); await ready(); await shot('history');
@@ -74,7 +98,7 @@ async function run(channel) {
     await click(1695,200); await wait(440);
     const pending = await download(1175,690,'pending');
     assert.equal(pending.trimEnd().split('\n').length,5);
-    await wait(400); await click(1600,921); await wait(9000); await shot('replay');
+    await wait(400); await click(1600,921); await wait(9000, 36); await shot('replay');
     await key('F2'); await wait(1600); await shot('summary');
     const confirmed = await download(1695,200,'confirmed');
     assert.equal(confirmed, pending, 'The same four winners must be retained.');
@@ -82,8 +106,8 @@ async function run(channel) {
     await wait(800);
     await click(1700,594); await wait(400); await page.keyboard.type('void-test'); await wait(200);
     await click(1180,690); await wait(600); await shot('void');
-    await click(1600,920); await wait(3500);
-    await key('Space'); await wait(1600); await key('Space'); await wait(6800);
+    await click(1600,920); await wait(3500, 10);
+    await key('Space'); await wait(1600, 9); await key('Space'); await wait(6800, 32);
     await key('F2'); await wait(1200); await shot('redraw');
     const amended = await download(1695,200,'amended');
     assert.match(amended, /作废,[^,]+,void-test/);

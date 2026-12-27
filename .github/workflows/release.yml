@@ -95,14 +95,6 @@ jobs:
         if: matrix.target != 'linux'
         run: node nova.js test
 
-      - name: Run headless and window tests with a virtual display
-        if: matrix.target == 'linux'
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth mesa-vulkan-drivers
-          xvfb-run -a -s '-screen 0 1920x1080x24' node nova.js test --with-display
-
       - name: Prepare Android SDK 36 and JDK 17
         if: matrix.target == 'linux' && github.event_name == 'workflow_dispatch'
         shell: bash
@@ -114,6 +106,14 @@ jobs:
       - name: Validate a disposable Android APK without release credentials
         if: matrix.target == 'linux' && github.event_name == 'workflow_dispatch'
         run: node nova.js build android --fetch-template
+
+      - name: Run headless and window tests with a virtual display
+        if: matrix.target == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth mesa-vulkan-drivers
+          xvfb-run -a -s '-screen 0 1920x1080x24' node nova.js test --with-display
 
       # Build the portable browser editions once, using the Windows Chrome and
       # WebKit test environment. Exercise the actual archives before uploading.
@@ -142,6 +142,19 @@ jobs:
           node .tmp/web-pc/node_modules/playwright-core/cli.js install webkit
           node nova.js test web
           node nova.js test mobile
+
+      - name: Keep synthetic browser screenshots on test failure
+        if: failure() && matrix.target == 'windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-diagnostics
+          path: |
+            .tmp/web-pc/chrome/*.jpg
+            .tmp/mobile-test/chrome/*.jpg
+            .tmp/mobile-test/webkit/*.jpg
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Export and smoke-test the native application
         if: github.event_name == 'push' && github.ref_type == 'tag'

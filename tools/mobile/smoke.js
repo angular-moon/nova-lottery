@@ -25,13 +25,13 @@ async function main() {
   const url = process.env.NOVA_TEST_URL || 'http://127.0.0.1:'+server.address().port+'/';
   let browser, page;
   const errors = [];
-  const snap = name=>page.screenshot({path:path.join(dir,name+'.jpg'),scale:'css',type:'jpeg',quality:93,timeout:6500});
+  const snap = name=>page.screenshot({path:path.join(dir,name+'.jpg'),scale:'css',type:'jpeg',quality:93,timeout:30000});
   try {
     browser = await (iphone ? pw.webkit.launch() : pw.chromium.launch({channel:'chrome',args:['--enable-gpu']}));
     const recordVideo=record ? {dir:path.join(scratch,'recordings'), size:{
       width:profile.viewport.width + profile.viewport.width % 2, height:profile.viewport.height + profile.viewport.height % 2
     }} : undefined;
-    const context = await browser.newContext({...profile,acceptDownloads:true,recordVideo});
+    const context = await browser.newContext({...profile,deviceScaleFactor:process.env.GITHUB_ACTIONS ? 1 : profile.deviceScaleFactor,acceptDownloads:true,recordVideo});
     page = await context.newPage();
     const startTime=Date.now();
     page.setDefaultTimeout(25000);

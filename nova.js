@@ -106,7 +106,7 @@ function launch(engine, demo) {
 
 function browserTests(edition) {
   const run = (target, ...args) => execFileSync(process.execPath, ['tools/' + target + '/smoke.js', ...args],
-    { cwd: root, stdio: 'inherit', windowsHide: true, timeout: 360000 });
+    { cwd: root, stdio: 'inherit', windowsHide: true, timeout: 600000 });
   if (edition === 'web' || edition === 'all') run('web', 'chrome');
   if (edition === 'mobile' || edition === 'all') {
     for (const engine of ['chrome', 'webkit']) {
@@ -144,7 +144,10 @@ async function main(args) {
   if (command !== 'test') return;
   function runTests(names, options) {
     for (const name of names) {
-      runGodot(engine, [...options, '--script', 'res://tests/' + name + '.gd'], { test: name });
+      // Bound software rasterization cost without changing the logical canvas.
+      const size = process.env.GITHUB_ACTIONS && ['onsite', 'flow', 'stage_assets', 'round_save'].includes(name)
+        ? ['--resolution', '640x360'] : [];
+      runGodot(engine, [...options, ...size, '--script', 'res://tests/' + name + '.gd'], { test: name });
     }
   }
   runTests(['event_files', 'event_store', 'event_session', 'pair_qr', 'phone_server', 'music', 'sound'],

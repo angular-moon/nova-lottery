@@ -116,6 +116,11 @@ func base(mode:String):
 		ProjectSettings.get_setting("application/config/build_label","开发版"),Engine.get_version_info().string,Store.FORMAT]
 	update_screen_button()
 
+func screen_mode():
+	super()
+	# A mode change need not resize the window, e.g. on a bare X server.
+	update_screen_button()
+
 func update_screen_button():
 	if is_instance_valid(screen_button):
 		var full:=DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN
