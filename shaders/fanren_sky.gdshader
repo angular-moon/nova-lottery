@@ -13,9 +13,15 @@ uniform bool gallery;
 void fragment(){
     // Preserve the mountain skyline, including on ultrawide and 4:3 projectors.
     vec2 p=(UV-.5)*field;
-    vec2 bg=UV;
-    bg.y=1.-(1.-UV.y)*max(1.,field.y*.89);
-    vec3 scene=texture(landscape,bg).rgb;
+    float scale=max(1.,field.y*.89);
+    float y=1.-(1.-UV.y)*scale;
+    vec3 scene=texture(landscape,vec2(UV.x,max(0.,y))).rgb;
+    if(scale>1.){
+        // Fade into clear sky before the top edge so its highlights don't
+        // stretch into vertical streaks above the mountains on tall screens.
+        vec3 sky=texture(landscape,vec2(.5,0.)).rgb;
+        scene=mix(sky,scene,smoothstep(0.,min(.08,scale-1.),y));
+    }
     float vignette=smoothstep(.64,.95,UV.y);
     scene*=1.-.42*vignette;
     vec2 drift=p*42.+vec2(clock*.25,clock*.51);

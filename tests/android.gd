@@ -172,6 +172,25 @@ func choose_theme(key:String):
 	picker.item_selected.emit(index)
 	assert(app.role_theme==key)
 
+func check_portrait_sky(show):
+	show.zoom()
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var image:Image=show.feed.get_texture().get_image()
+	show.zoom()
+	var size:=image.get_size()
+	assert(size.y>size.x)
+	# A stretched highlight stays bright down the column, unlike scattered stars.
+	var dimmest:=1.
+	var brightest:=0.
+	for x in range(int(size.x*.8),size.x):
+		var base:=1.
+		for y in range(int(size.y*.2),int(size.y*.3),4):
+			base=minf(base,image.get_pixel(x,y).get_luminance())
+		dimmest=minf(dimmest,base)
+		brightest=maxf(brightest,base)
+	assert(brightest-dimmest<.05,"Vertical highlight in portrait sky")
+
 func check_role_theme():
 	tap(app.bar,"新建活动")
 	assert(app.role_theme==Portraits.NOVA)
@@ -185,6 +204,7 @@ func check_role_theme():
 		assert(show.stage.library.fanren and show.stage.pool.tier==0)
 		while not show.stage.galaxy.ready_for_show:
 			await process_frame
+		await check_portrait_sky(show)
 		show.command("draw")
 		while not show.stage.can_draw():
 			await process_frame
