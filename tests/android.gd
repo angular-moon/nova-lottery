@@ -37,7 +37,7 @@ func run():
 	assert(docs.read_document(root_path.path_join("missing"),"library_import",{},null,-1).issue)
 	app=load("res://scripts/app.gd").new()
 	app.store=disk
-	app.quality=load("res://scripts/quality.gd").new(root_path.path_join("quality.cfg"))
+	app.quality=load("res://scripts/touch_quality.gd").new(root_path.path_join("quality.cfg"))
 	app.music.library=Library.new(root_path.path_join("music"))
 	app.docs=docs
 	root.add_child(app)
@@ -45,6 +45,7 @@ func run():
 	assert(app.route=="draft" and app.bar.get_child(1).disabled)
 	check_insets()
 	await load(get_script().resource_path.get_base_dir().path_join("android_notices.gd")).new().run(app)
+	load(get_script().resource_path.get_base_dir().path_join("android_motion.gd")).new().run()
 	await load(get_script().resource_path.get_base_dir().path_join("android_receiver.gd")).new().run(app)
 	await load(get_script().resource_path.get_base_dir().path_join("android_gestures.gd")).new().run(app)
 	check_documents()
@@ -143,6 +144,7 @@ func run():
 	assert(not app.sheet and not app.prizes[0].teams)
 	if DisplayServer.get_name()!="headless":
 		await practice()
+		await other_batches()
 	app.history()
 	tap(app.body,"删除")
 	assert(disk.list_events().size()==1)
@@ -150,6 +152,12 @@ func run():
 	assert(disk.list_events().is_empty())
 	app.queue_free()
 	await process_frame
+	# As in the layout test, the dummy audio mixer releases the last victory
+	# playback in real time, independently of the fixed render clock.
+	if DisplayServer.get_name()!="headless":
+		var until:=Time.get_ticks_msec()+600
+		while Time.get_ticks_msec()<until:
+			await process_frame
 	print("NOVA_TEST_DONE android")
 	quit()
 
@@ -411,8 +419,7 @@ func replay(saved:Array):
 	assert(show.stage.session.data.records==saved and show.stage.session.current.size()==2)
 	await process_frame
 	assert(show.cards.visible and show.cards.get_child_count()==2)
-	show.quality.pressed.emit()
-	assert(app.quality.smooth and show.feed.scaling_3d_scale<1.0)
+	await load(get_script().resource_path.get_base_dir().path_join("android_quality.gd")).new().run(show)
 	root.size=Vector2i(868,412)
 	for i in 8:
 		await process_frame
@@ -420,8 +427,8 @@ func replay(saved:Array):
 	assert(not show.cards.visible and show.winners.visible)
 	assert(show.info.get_rect().end.y<=show.actions.position.y)
 	assert(show.stage.session.data.records==saved)
-	show.zoom()
-	assert(not show.actions.visible)
+	await check_zoom(show)
+	check_frame(show,2)
 	app.back()
 	assert(show.actions.visible)
 	show.primary.pressed.emit()
@@ -435,15 +442,19 @@ func practice():
 	app.prizes[0].quota=4
 	app.prizes[0].batch=4
 	app.prizes[0].gift="纪念礼盒"
+	var extra:Dictionary=Session.defaults()[0]
+	extra.allow_repeat=true
+	app.prizes.push_front(extra)
 	tap(app.bar,"进入彩排")
 	var show=app.show
 	while not show.stage.galaxy.ready_for_show:
 		await process_frame
 	await process_frame
 	assert(show.primary.text=="开始抽奖" and not show.primary.disabled)
-	assert(show.feed.scaling_3d_scale<1.0)
-	show.quality.pressed.emit()
-	assert(is_equal_approx(show.feed.scaling_3d_scale,1.0))
+	assert(show.quality.text=="极致画质" and show.feed.scaling_3d_scale==1.)
+	await check_arrows(show)
+	await check_quality_touch(show,true)
+	assert(app.quality.title()=="极致" and show.feed.size==Vector2i(show.picture.size.round()))
 	root.size=Vector2i(412,732)
 	for i in 6:
 		await process_frame
@@ -461,8 +472,253 @@ func practice():
 		await process_frame
 	assert(show.cards.visible and show.cards.get_child_count()==4)
 	assert(show.info.get_rect().end.y<=show.actions.position.y)
+	load(get_script().resource_path.get_base_dir().path_join("android_cards.gd")).new().run(show.stage)
+	await check_drag(show)
+	await check_rotation(show)
 	app.back()
 	app.submit.pressed.emit()
 	while app.show:
 		await process_frame
 	assert(app.route=="draft" and disk.list_events().size()==1)
+
+func check_arrows(show):
+	await RenderingServer.frame_post_draw
+	var image:=root.get_texture().get_image()
+	var density:Vector2=Vector2(image.get_size())/app.screen.size
+	for button:Button in [show.previous,show.following]:
+		# Measure the actual rendered icon independently of its font or padding.
+		var center:=button.get_global_rect().get_center()*density
+		var bounds:=Rect2i()
+		for y in range(int(center.y-16*density.y),int(center.y+16*density.y)):
+			for x in range(int(center.x-16*density.x),int(center.x+16*density.x)):
+				if image.get_pixel(x,y).r>.6:
+					var pixel:=Rect2i(x,y,1,1)
+					bounds=bounds.merge(pixel) if bounds.has_area() else pixel
+		assert(bounds.size.y>=15 and bounds.size.x>=9,str(bounds))
+		assert(Rect2(bounds).get_center().distance_to(center)<1.5,str(bounds," vs ",center))
+	var rank:int=show.stage.pool.prize
+	var point:Vector2=show.following.get_global_rect().get_center()
+	finger(point,true)
+	finger(point,false)
+	assert(show.stage.pool.prize!=rank)
+	point=show.previous.get_global_rect().get_center()
+	finger(point,true)
+	finger(point,false)
+	assert(show.stage.pool.prize==rank)
+
+func finger(point:Vector2,pressed:bool,cancel:=false):
+	var event:=InputEventScreenTouch.new()
+	event.position=point
+	event.pressed=pressed
+	event.canceled=cancel
+	root.push_input(event,true)
+
+func check_quality_touch(show,change:=false):
+	var state=show.stage.state
+	var center:Vector2=show.quality.get_global_rect().get_center()
+	var records:Array=app.session.data.records.duplicate(true)
+	for preset in ([-1,app.quality.HD,app.quality.ULTRA] if change else [-1]):
+		# The 36-unit face leaves a live strip above and below the border.
+		var origin:=center+Vector2(0,-21 if preset==-1 else 21)
+		finger(origin,true)
+		finger(origin,false)
+		for i in 3:
+			await process_frame
+		assert(app.sheet and show.get_global_rect().encloses(app.sheet.panel.get_global_rect()))
+		assert(app.sheet.panel.global_position.y>=show.header.get_global_rect().end.y)
+		var previous:float=0.
+		for index in [app.quality.ULTRA,app.quality.HD,app.quality.SMOOTH]:
+			var option:Button=app.sheet.find_child("Preset%d"%index,true,false)
+			assert(option.size.y>=48 and option.global_position.y>=previous)
+			assert(option.accessibility_name.contains("已选中")==(index==app.quality.preset))
+			previous=option.get_global_rect().end.y
+		# The scrim must absorb taps over the draw / confirm button.
+		var target:Control=show.primary if preset==-1 else app.sheet.find_child("Preset%d"%preset,true,false)
+		var point:Vector2=target.get_global_rect().get_center()
+		if preset==-1 and app.sheet.panel.get_global_rect().has_point(point):
+			point.x=show.global_position.x+9
+		finger(point,true)
+		finger(point,false)
+		await process_frame
+		assert(not app.sheet and not show.clean and show.stage.state==state)
+		assert(show.quality.text==app.quality.title()+"画质")
+		assert(app.quality.preset==(app.quality.ULTRA if preset==-1 else preset))
+		assert(app.session.data.records==records)
+
+func check_zoom(show):
+	app.report("画质已切换，但无法保存到本机")
+	await process_frame
+	assert(app.toast.visible and app.toast.warning)
+	var center:Vector2=show.picture.get_global_rect().get_center()
+	finger(center,true)
+	assert(not show.clean)
+	var move:=InputEventScreenDrag.new()
+	move.relative=Vector2(1,-50)
+	move.position=center+move.relative
+	root.push_input(move,true)
+	finger(center,false)
+	assert(not show.clean)
+	finger(center,true)
+	finger(center,false,true)
+	assert(not show.clean)
+	finger(center,true)
+	finger(center+Vector2(2,1),false)
+	assert(show.clean and not show.actions.visible and show.restore_hint.visible)
+	assert(not app.toast.visible and show.restore_hint.mouse_filter==Control.MOUSE_FILTER_IGNORE)
+	assert(show.restore_hint.size.x<115 and show.restore_hint.size.y<=30)
+	await create_timer(.92).timeout
+	assert(not show.restore_hint.visible)
+	for pressed in [true,false]:
+		var click:=InputEventMouseButton.new()
+		click.position=center
+		click.button_index=MOUSE_BUTTON_LEFT
+		click.pressed=pressed
+		root.push_input(click,true)
+	assert(not show.clean)
+	show.zoom()
+	assert(not show.restore_hint.visible)
+
+func check_drag(show):
+	var center:Vector2=show.picture.get_global_rect().get_center()
+	var records:Array=app.session.data.records.duplicate(true)
+	var move:=InputEventScreenDrag.new()
+	assert(show.tracking and show.stage.collection.portrait_grid)
+	for end in [center,show.primary.get_global_rect().get_center()]:
+		finger(center,true)
+		move.relative=Vector2(112,22)
+		move.position=center+move.relative
+		root.push_input(move,true)
+		for i in 5:
+			await process_frame
+		assert(show.tilt.dragging and show.stage.collection.tilt.x>.7)
+		for card in show.stage.collection.active_cards:
+			assert(card.lean.x>.7 and card.rotation.y>deg_to_rad(5.))
+		move.relative=end-move.position
+		move.position=end
+		root.push_input(move,true)
+		finger(end,false)
+		for i in 12:
+			await process_frame
+		assert(not show.clean and not show.tilt.dragging and show.stage.collection.tilt.length()<.01)
+		assert(app.session.data.records==records and app.session.data.pending and show.stage.done())
+	# Rotation should discard the old pointer and neutralize the old grip.
+	for offset in [-21,21]:
+		show.tilt.drag(Vector2(120,0),show.picture.size)
+		await process_frame
+		var point:Vector2=show.rotate_screen.get_global_rect().get_center()+Vector2(0,offset)
+		finger(point,true)
+		finger(point,false)
+		assert(not show.tilt.dragging and show.stage.collection.tilt.is_zero_approx())
+		assert(not show.clean and not app.sheet and app.session.data.records==records)
+
+func check_frame(show,count:int):
+	var picture:Rect2=show.picture.get_global_rect()
+	var safe:Rect2=show.get_global_rect()
+	if show.clean:
+		assert(picture.is_equal_approx(app.screen.get_global_rect()))
+	else:
+		assert(safe.encloses(picture))
+	var canvas:Vector2=show.feed.get_visible_rect().size
+	assert(show.stage.lens_rect.size==canvas and canvas.y>=1080)
+	var grid:bool=count==4 and app.screen.size.y>=app.screen.size.x
+	assert(show.stage.collection.portrait_grid==grid)
+	if grid:
+		assert(canvas.x>=1080 and canvas.y>=1480)
+	elif count==4 or picture.size.x>=picture.size.y:
+		assert(canvas.x>=1920)
+	elif count==1 and show.clean:
+		assert(canvas.x<=960)
+	for source:Vector2 in [canvas,Vector2(show.feed.size)]:
+		var scale:=source/picture.size
+		assert(absf(scale.x/scale.y-1.)<.004,str(source," vs ",picture))
+	var camera:Camera3D=show.stage.galaxy.camera
+	var active:Array=show.stage.collection.active_cards
+	assert(active.size()==count)
+	if grid:
+		assert(active[0].position.x==active[2].position.x and active[0].position.y>active[2].position.y)
+		assert(active[1].position.x==active[3].position.x and active[1].position.y>active[3].position.y)
+	elif count==4:
+		for i in 3:
+			assert(active[i].position.x<active[i+1].position.x)
+	# Project the four corners of the front layer, including its tilt and
+	# depth. A full-screen image can still crop an outer winner at the notch.
+	for card in active:
+		assert(card.visible)
+		var face:MeshInstance3D=card.find_children("*","MeshInstance3D",false,false)[1]
+		for direction in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
+			var corner:Vector2=direction*face.mesh.size*.5
+			var point:=camera.unproject_position(face.to_global(Vector3(corner.x,corner.y,0.)))
+			var pixel:=picture.position+point*picture.size/canvas
+			assert(picture.has_point(pixel) and safe.has_point(pixel),str(pixel," outside ",safe," / ",picture))
+
+func check_rotation(show):
+	var records:Array=app.session.data.records.duplicate(true)
+	for pixels in [Vector2i(732,412),Vector2i(916,412),Vector2i(962,412),Vector2i(1100,824),
+			Vector2i(412,412),Vector2i(412,549),Vector2i(412,916),Vector2i(412,732)]:
+		root.size=pixels
+		for i in 4:
+			await process_frame
+		var wide:bool=pixels.x>pixels.y
+		var edges:=Vector4i(0,9,39,17) if wide else Vector4i(0,28,0,14)
+		if pixels==Vector2i(1100,824):
+			edges=Vector4i(0,0,32,0)
+		app._apply_insets(edges)
+		for i in 4:
+			await process_frame
+		var audio:Rect2=show.audio.get_global_rect()
+		assert(show.rotate_screen.text==("切竖屏" if wide else "切横屏"))
+		assert(show.quality.size.y>=46 and show.rotate_screen.size.y>=46)
+		assert(show.quality.get_global_rect().end.x<show.rotate_screen.global_position.x)
+		assert(show.header.get_global_rect().encloses(show.rotate_screen.get_global_rect()))
+		assert(audio.end.x<=show.get_global_rect().end.x-19 and audio.position.y>=show.global_position.y+14)
+		assert(show.info.get_rect().end.y<=show.actions.position.y,str(pixels," ",show.info.get_rect()))
+		assert(show.extras.get_rect().end.y<=show.size.y-16)
+		if wide:
+			assert(show.picture.get_rect().end.x<show.info.position.x)
+			for line in show.winners.text.split("\n"):
+				var font:Font=show.winners.get_theme_font("font")
+				var pt:int=show.winners.get_theme_font_size("font_size")
+				assert(font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x<=show.winners.size.x)
+		check_frame(show,4)
+		await check_quality_touch(show)
+		show.zoom()
+		await process_frame
+		await process_frame
+		check_frame(show,4)
+		if wide:
+			app._apply_insets(Vector4i(edges.z,edges.y,0,edges.w))
+			for i in 3:
+				await process_frame
+			check_frame(show,4)
+		app.back()
+		assert(not show.clean and show.actions.visible)
+		assert(app.session.data.records==records)
+	app._apply_insets(Vector4i.ZERO)
+
+func other_batches():
+	# Rotate during the reveal, with the controls already hidden.
+	for count in [1,3]:
+		app.prizes[-1].batch=count
+		app.begin(true)
+		var show=app.show
+		while not show.stage.galaxy.ready_for_show:
+			await process_frame
+		show.command("draw")
+		while not show.stage.can_draw():
+			await process_frame
+		show.command("draw")
+		show.zoom()
+		root.size=Vector2i(916,412)
+		while not show.stage.done() or not show.stage.can_draw():
+			await process_frame
+		check_frame(show,count)
+		root.size=Vector2i(412,916)
+		for i in 5:
+			await process_frame
+		check_frame(show,count)
+		app.back()
+		app.back()
+		app.submit.pressed.emit()
+		while app.show:
+			await process_frame
+		assert(app.route=="draft" and disk.list_events().size()==1)

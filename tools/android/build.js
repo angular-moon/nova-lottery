@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { prepareGraphics } = require('../mobile/build');
+const { bundledAssets } = require('../assets');
 const { root, temp } = require('../godot');
 const { notices } = require('../release');
 
@@ -131,6 +131,32 @@ function launcherIcons(project) {
     '<rect x="-88" y="-88" width="432" height="432" fill="url(#night)"/></svg>');
 }
 
+function prepareGraphics(project) {
+  // Native Android keeps the full artwork even in the low-power preset.
+  // The card shaders use mipmaps when the stage shrinks to a preview.
+  for (const asset of bundledAssets.filter(name => name.endsWith('.png'))) {
+    fs.writeFileSync(path.join(project, asset + '.import'), [
+      '[remap]', 'importer="texture"', 'type="CompressedTexture2D"', '', '[params]',
+      'compress/mode=0', 'process/size_limit=0', 'mipmaps/generate=true', 'detect_3d/compress_to=0', '',
+    ].join('\n'));
+  }
+  // Specialize only the disposable Android project, leaving desktop and Web intact.
+  const change = (name, from, to) => {
+    const file = path.join(project, name);
+    const source = fs.readFileSync(file, 'utf8');
+    if (!source.includes(from)) throw Error('Check Android rendering in ' + name + ': ' + from);
+    fs.writeFileSync(file, source.replace(from, to));
+  };
+  change('scripts/stage.gd', 'preload("res://scripts/collection.gd")', 'preload("res://scripts/touch_collection.gd")');
+  change('scripts/galaxy.gd', 'var pixels:=Vector2i(Badges.CELL)*grid',
+    'var cell:=preload("res://scripts/touch_quality.gd").badge_cell(Badges.CELL,grid)\n\tvar pixels:=cell*grid');
+  change('scripts/galaxy.gd', 'atlas.add_child(badges)', 'badges.scale=Vector2(cell)/Badges.CELL\n\tatlas.add_child(badges)');
+  change('scripts/relic.gd', 'mini(53,870/', 'mini(66,870/');
+  fs.copyFileSync(path.join(__dirname, 'touch_caption.gdshaderinc'), path.join(project, 'shaders/touch_caption.gdshaderinc'));
+  change('shaders/gilding.gdshader', 'void fragment(){', '#include "res://shaders/touch_caption.gdshaderinc"\nvoid fragment(){');
+  change('shaders/gilding.gdshader', 'texture(caption,clamp(uv,.001,.999))', 'read_engraving(uv)');
+}
+
 function configure(project, template, font, profile) {
   fs.copyFileSync(font.ttf, path.join(project, 'NotoSansSC.ttf'));
   for (const name of fs.readdirSync(__dirname).filter(file => file.endsWith('.gd'))) {
@@ -140,7 +166,10 @@ function configure(project, template, font, profile) {
   const config = path.join(project, 'project.godot');
   const text = fs.readFileSync(config, 'utf8')
     .replace('"Forward Plus"', '"Mobile"')
-    .replace('[rendering]', '[rendering]\ntextures/vram_compression/import_etc2_astc=true')
+    .replace('[rendering]', [
+      '[input_devices]', 'sensors/enable_gravity=true', 'sensors/enable_gyroscope=true',
+      'sensors/enable_accelerometer=true', '', '[rendering]', 'textures/vram_compression/import_etc2_astc=true',
+    ].join('\n'))
     .replace('rendering_method="forward_plus"', 'rendering_method="mobile"\nrenderer/rendering_method.mobile="mobile"')
     .replace('[application]', '[application]\nconfig/quit_on_go_back=false')
     .replace('[display]', '[display]\nwindow/handheld/orientation=6\nwindow/handheld/keep_screen_on=true')

@@ -9,7 +9,7 @@ const Brand=preload("res://scripts/branding.gd")
 const Grades=preload("res://scripts/grades.gd")
 const Motion=preload("res://scripts/motion.gd")
 const Music=preload("res://scripts/music_manager.gd")
-const Quality=preload("res://scripts/quality.gd")
+const Quality=preload("res://scripts/touch_quality.gd")
 const Documents=preload("res://scripts/touch_files.gd")
 const Scanner=preload("res://scripts/touch_scanner.gd")
 const Receiver=preload("res://scripts/touch_receiver.gd")
@@ -35,6 +35,7 @@ var draft_scroll:=0
 var logo_view:TextureRect
 
 func _ready():
+	orient(AppOrientation.USER)
 	library=Library.new(store.folder())
 	if not quality:
 		quality=Quality.new()
@@ -63,7 +64,27 @@ func _notification(what):
 		if choosing:
 			RenderingServer.set_render_loop_enabled(true)
 		if show:
+			show.reset_tilt()
 			show.process_mode=Node.PROCESS_MODE_INHERIT
+
+# Android ActivityInfo values. LOCKED preserves the display's actual rotation,
+# including reverse landscape. USER respects the system auto-rotate switch.
+enum AppOrientation { LANDSCAPE=0, PORTRAIT=1, USER=2, LOCKED=14 }
+
+func orient(mode:AppOrientation):
+	if OS.get_name()!="Android":
+		return
+	var runtime=Engine.get_singleton("AndroidRuntime")
+	if runtime:
+		var activity=runtime.getActivity()
+		var request:=func():activity.setRequestedOrientation(mode)
+		activity.runOnUiThread(runtime.createRunnableFromGodotCallable(request))
+	else:
+		if mode==AppOrientation.USER:
+			DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR)
+		else:
+			var wide:=get_window().size.x>get_window().size.y if mode==AppOrientation.LOCKED else mode==AppOrientation.LANDSCAPE
+			DisplayServer.screen_set_orientation(DisplayServer.SCREEN_LANDSCAPE if wide else DisplayServer.SCREEN_PORTRAIT)
 
 func _unhandled_key_input(event):
 	if event.is_pressed() and not event.is_echo() and event.keycode==KEY_ESCAPE:
@@ -531,6 +552,7 @@ func begin(practice:bool):
 
 func play():
 	close_sheet()
+	orient(AppOrientation.LOCKED)
 	clear(safe)
 	route="stage"
 	show=Show.new()
@@ -539,6 +561,7 @@ func play():
 
 func finish(issue:String):
 	music.set_cue(Music.Cue.OFF)
+	orient(AppOrientation.USER)
 	show.queue_free()
 	show=null
 	if session.rehearsal:

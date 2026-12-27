@@ -70,8 +70,9 @@ test('Android staging keeps native storage and touch input without loading the b
   const { work } = releaseFixture(t);
   const at = name => path.join(work, name);
   const source = name => path.resolve(__dirname, '..', name);
-  for (const dir of ['scripts', 'art']) fs.mkdirSync(at(dir));
-  for (const name of ['project.godot', 'art/nova.svg', 'scripts/galaxy.gd', 'scripts/relic.gd', 'scripts/event_store.gd']) {
+  for (const dir of ['scripts', 'art', 'shaders']) fs.mkdirSync(at(dir));
+  for (const name of ['project.godot', 'art/nova.svg', 'scripts/stage.gd', 'scripts/galaxy.gd',
+    'scripts/relic.gd', 'scripts/event_store.gd', 'shaders/gilding.gdshader']) {
     fs.copyFileSync(source(name), at(name));
   }
   const profile = signingProfile({ version: '1.2.0' }, work, {});
@@ -82,6 +83,25 @@ test('Android staging keeps native storage and touch input without loading the b
   const config = read('project.godot');
   assert.match(config, /renderer\/rendering_method\.mobile="mobile"/);
   assert.match(config, /window\/handheld\/orientation=6/);
+  assert.match(config, /run\/max_fps=60/);
+  assert.match(config, /window\/dpi\/allow_hidpi=true/);
+  for (const sensor of ['gravity', 'accelerometer', 'gyroscope']) {
+    assert.ok(config.includes('sensors/enable_' + sensor + '=true'));
+  }
+  assert.match(read('scripts/stage.gd'), /preload\("res:\/\/scripts\/touch_collection\.gd"\)/);
+  assert.match(read('scripts/galaxy.gd'), /badge_cell\(Badges.CELL,grid\)/);
+  assert.match(read('scripts/galaxy.gd'), /Vector2i\(3072,1152\)/);
+  assert.match(read('scripts/relic.gd'), /caption.size = Vector2i\(900,326\)/);
+  assert.match(read('scripts/relic.gd'), /mini\(66,870\//);
+  assert.match(read('shaders/gilding.gdshader'), /read_engraving\(uv\)/);
+  assert.match(read('shaders/touch_caption.gdshaderinc'), /textureLod\(caption/);
+  for (const asset of bundledAssets.filter(name => name.endsWith('.png'))) {
+    const settings = read(asset + '.import');
+    assert.match(settings, /compress\/mode=0/);
+    assert.match(settings, /process\/size_limit=0/);
+    assert.match(settings, /mipmaps\/generate=true/);
+    assert.match(settings, /detect_3d\/compress_to=0/);
+  }
   assert.doesNotMatch(config, /emulate_mouse_from_touch=false/);
   assert.equal(read('scripts/event_store.gd'), fs.readFileSync(source('scripts/event_store.gd'), 'utf8'));
   assert.doesNotMatch(read('scripts/app.gd'), /JavaScriptBridge/);
