@@ -83,7 +83,7 @@ function finish(site, target, font, work) {
 }
 
 function verify(site, target) {
-  const extra = target === 'mobile' ? ['mobile.js', 'mobile.css', 'storage.js', 'NOVA-Mobile.cmd'] :
+  const extra = target === 'mobile' ? ['mobile.js', 'mobile.css', 'storage.js', 'jsQR.js', 'jsQR-LICENSE.txt', 'NOVA-Mobile.cmd'] :
     ['nova-browser.js', 'roster-page.html', 'NOVA-Web.cmd'];
   const required = ['index.js', 'index.html', 'index.pck', 'index.wasm', 'index.icon.png',
     'index.audio.worklet.js', 'index.audio.position.worklet.js', 'serve.cjs', 'README.md',

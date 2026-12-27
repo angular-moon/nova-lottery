@@ -41,11 +41,14 @@ nav button:last-child,.sectionHead button:last-child{padding-right:2px}
 .entry input,.entry select{border:0;background:transparent;flex:1;padding:8px 4px;text-align:right;font-weight:550}
 .entry select{text-align-last:right}
 .roster,.archive{padding:7px 12px;gap:6px}
+.roster+.library{border-top:1px solid var(--line)}
 .grow{flex:1;display:block;text-align:left;overflow:hidden;padding:6px 1px}
 .grow strong,.grow small,.item strong,.item small,#identity{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 .grow b{color:#8af2df}
 .grow small{font-size:12px}
-.uploadIcon{display:grid;place-items:center;float:left;width:40px;height:42px;border-radius:11px;background:#293e66;margin:1px 11px 0 0;color:#c3d8ff;font-size:24px}
+.library{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:12px 14px;white-space:normal;color:var(--gold);border-radius:0}
+.library svg{width:38px;height:38px;flex:none;padding:7px;background:#293e66;border-radius:11px;fill:none;stroke:#c3d8ff;stroke-width:1.7;stroke-linejoin:round}
+.library i{margin-left:auto}
 .row{width:100%;text-align:left;padding:11px 14px;min-height:64px;border-radius:0}
 .row+.row,.line+.line,.result+.result{border-top:1px solid var(--line)}
 .item{flex:1;min-width:0;text-align:left}
@@ -68,7 +71,13 @@ footer .sub{width:36%}
 #page>h1{overflow-wrap:anywhere}
 #page>.hint+.box{margin-top:16px}
 .line,.result{padding:13px;overflow-wrap:anywhere}
-.line>span{font-size:13px;color:var(--muted)}
+.line{white-space:normal}
+.line>.link,.line>button,.line>small{flex:none}
+.savedRoster{padding:12px 0;gap:5px}
+.savedRoster>span{flex:1;min-width:0}
+.savedRoster>button{font-size:14px;padding:6px 8px}
+.transferActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.transferActions button{font-size:14px;padding:7px 4px}
 dialog{padding:0;border-radius:23px 23px 0 0;border:1px solid #415274;background:#111c34;color:var(--ink);width:min(100%,600px);max-width:100%;position:fixed;margin:auto auto 0;max-height:94vh;max-height:94dvh;overflow:hidden}
 dialog::backdrop{background:#020619b8}
 #editor{display:flex;flex-direction:column;max-height:92vh;max-height:92dvh;padding:0 max(20px,env(safe-area-inset-right)) 0 max(20px,env(safe-area-inset-left))}

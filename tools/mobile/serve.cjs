@@ -9,7 +9,7 @@ const site = fs.existsSync(path.join(__dirname,'index.pck')) ? __dirname :
   path.join(__dirname, '..', '..', 'build', 'NOVA-Mobile');
 const files = new Set(['index.html','index.js','index.wasm','index.pck','index.icon.png','index.png',
   'index.audio.worklet.js','index.audio.position.worklet.js','index.apple-touch-icon.png','mobile.js','mobile.css','storage.js',
-  'NotoSansSC-OFL.txt','GODOT_NOTICES.txt','LICENSE','THIRD_PARTY_NOTICES.md','ASSET_LICENSES.md']);
+  'jsQR.js','jsQR-LICENSE.txt','NotoSansSC-OFL.txt','GODOT_NOTICES.txt','LICENSE','THIRD_PARTY_NOTICES.md','ASSET_LICENSES.md']);
 const types = {html:'text/html; charset=utf-8', js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',
   wasm:'application/wasm', pck:'application/octet-stream', png:'image/png'};
 const addresses = () => Object.values(os.networkInterfaces()).flat().filter(item =>

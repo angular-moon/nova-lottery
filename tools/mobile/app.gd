@@ -2,6 +2,7 @@ extends Node
 
 const Session=preload("res://scripts/event_session.gd")
 const Store=preload("res://scripts/event_store.gd")
+const RosterLibrary=preload("res://scripts/roster_library.gd")
 const Files=preload("res://scripts/event_files.gd")
 const Stage=preload("res://scripts/stage.gd")
 const Brand=preload("res://scripts/branding.gd")
@@ -26,7 +27,8 @@ func _ready():
 	for player in music.players:
 		player.playback_type=AudioServer.PLAYBACK_TYPE_STREAM
 	music.toggle_mute()
-	bridge.connectGame(handler,JSON.stringify(Session.defaults()))
+	bridge.connectGame(handler,JSON.stringify(Session.defaults()),RosterLibrary.TRANSFER_LIMIT,
+		RosterLibrary.TRANSFER_MAX_ROSTERS,RosterLibrary.TRANSFER_MAX_PEOPLE)
 
 func _exit_tree():
 	assets.library.finish_request()
@@ -42,9 +44,73 @@ func _error(reason:String) -> Dictionary:
 func _logo(profile:Dictionary) -> String:
 	return Marshalls.raw_to_base64(profile.logo) if profile.logo else ""
 
+func _roster() -> Dictionary:
+	return {"people":people,"defaults":Session.defaults(people.size()) if people else Session.defaults()}
+
+func _pack_roster(title:String,participants:Array) -> Dictionary:
+	var issue:=RosterLibrary.validate_title(title)
+	if not issue:
+		issue=RosterLibrary.validate_people(participants)
+	if issue:
+		return {"error":issue}
+	# A new id also invalidates a stale confirmation after deleting and
+	# recreating the same named roster with identical participants.
+	var bytes:=var_to_bytes({"title":title,"id":store._id(),"people":participants})
+	if bytes.is_empty() or bytes.size()>Store.MAX_BYTES:
+		return {"error":"名单数据超出大小限制"}
+	return {"key":title,"count":participants.size(),"revision":store._digest(bytes),"payload":Marshalls.raw_to_base64(bytes)}
+
+func _unpack_roster(record:Dictionary) -> Dictionary:
+	var invalid:={"issue":"名单损坏，无法载入"}
+	var payload:Variant=record.get("payload")
+	if not payload is String or payload.length()>Store.MAX_BYTES*2:
+		return invalid
+	var bytes:=Marshalls.base64_to_raw(payload)
+	if bytes.is_empty() or bytes.size()>Store.MAX_BYTES or store._digest(bytes)!=record.get("revision"):
+		return invalid
+	var data:Variant=bytes_to_var(bytes)
+	if not data is Dictionary or not data.get("title") is String or data.title!=record.get("key"):
+		return invalid
+	if RosterLibrary.validate_title(data.title) or RosterLibrary.validate_people(data.get("people")):
+		return invalid
+	if data.people.size()!=record.get("count"):
+		return invalid
+	return {"issue":"","people":data.people}
+
+func _export_rosters(records:Array,excel:bool) -> Dictionary:
+	var rosters:=[]
+	for record in records:
+		var result:=_unpack_roster(record)
+		if result.issue:
+			return _error(result.issue)
+		rosters.append({"title":record.key,"people":result.people})
+	var transfer:=RosterLibrary.encode_transfer(rosters,excel)
+	if transfer.issue:
+		return _error(transfer.issue)
+	return {"filename":RosterLibrary.transfer_filename(rosters,excel),
+		"data":Marshalls.raw_to_base64(transfer.bytes) if excel else transfer.bytes.get_string_from_utf8()}
+
+func _preview_rosters(data:PackedByteArray,msg:Dictionary) -> Dictionary:
+	var transfer:=RosterLibrary.decode_json_transfer(data) if msg.scan else RosterLibrary.decode_transfer(data,msg.filename)
+	if transfer.issue:
+		if msg.scan and transfer.issue==RosterLibrary.TRANSFER_INVALID:
+			return _error("无法识别扫码内容，请重新复制完整的 NOVA 名单")
+		return _error(transfer.issue)
+	var names:=RosterLibrary.import_titles(transfer.rosters,msg.existing)
+	var records:=[]
+	var titles:=[]
+	for i in transfer.rosters.size():
+		var item:Dictionary=transfer.rosters[i]
+		var record:=_pack_roster(names[i],item.people)
+		if record.has("error"):
+			return record
+		titles.append(item.title)
+		records.append(record)
+	return {"titles":titles,"records":records}
+
 func _file(msg:Dictionary,args:Array) -> Dictionary:
 	var path_:="/tmp/picked."+String(msg.ext).to_lower()
-	if msg.ext not in ["csv","xlsx","png","jpg","jpeg","webp","ogg","wav","mp3"] or args.size()<2:
+	if msg.ext not in ["png","jpg","jpeg","webp","ogg","wav","mp3"] or args.size()<2:
 		return _error("不支持的文件格式")
 	var data:=JavaScriptBridge.js_buffer_to_packed_byte_array(args[1])
 	var out:=FileAccess.open(path_,FileAccess.WRITE)
@@ -52,12 +118,7 @@ func _file(msg:Dictionary,args:Array) -> Dictionary:
 		return _error("无法读取所选文件")
 	out.close()
 	var issue:=""
-	if msg.action=="import":
-		var result:=Files.read_roster(path_)
-		issue=result.issue
-		if not issue:
-			people=result.people
-	elif msg.action=="logo":
+	if msg.action=="logo":
 		issue=Brand.import_logo(path_,brand)
 	else:
 		issue=music.check_file(path_)
@@ -68,8 +129,6 @@ func _file(msg:Dictionary,args:Array) -> Dictionary:
 	DirAccess.remove_absolute(path_)
 	if issue:
 		return _error(issue)
-	if msg.action=="import":
-		return {"people":people,"defaults":Session.defaults(people.size())}
 	return {"logo":_logo(brand)}
 
 func _csv(template:bool) -> Dictionary:
@@ -98,7 +157,28 @@ func _dispatch(msg:Dictionary,args:Array) -> Dictionary:
 		return _after(next)
 	match action:
 		"template": return _csv(true)
-		"import","logo","track": return _file(msg,args)
+		"logo","track": return _file(msg,args)
+		"save_roster": return _pack_roster(msg.title,people)
+		"export_rosters": return _export_rosters(msg.records,msg.excel)
+		"preview_rosters": return _preview_rosters(JavaScriptBridge.js_buffer_to_packed_byte_array(args[1]),msg)
+		"load_roster","paste","edit_person":
+			var result:Dictionary
+			if action=="load_roster":
+				result=_unpack_roster(msg.record)
+			elif action=="paste":
+				result=Files.paste_roster(msg.text,[] if msg.replace else people)
+			else:
+				result=Files.edit_person(people,int(msg.index),msg.person)
+			if result.issue:
+				return _error(result.issue)
+			people=result.people
+			return _roster()
+		"remove_person":
+			var index:=int(msg.index)
+			if index<0 or index>=people.size():
+				return _error("请选择名单中的人员")
+			people.remove_at(index)
+			return _roster()
 		"clear_logo":
 			brand.logo=PackedByteArray()
 		"sound":

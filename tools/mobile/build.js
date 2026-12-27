@@ -56,6 +56,9 @@ function finish(site) {
   for (const name of ['mobile.js', 'mobile.css', 'storage.js']) {
     fs.copyFileSync(path.join(__dirname, name), path.join(site, name));
   }
+  for (const name of ['jsQR.js', 'jsQR-LICENSE.txt']) {
+    fs.copyFileSync(path.join(__dirname, 'vendor', name), path.join(site, name));
+  }
 }
 
 module.exports = { prepare, prepareGraphics, finish };

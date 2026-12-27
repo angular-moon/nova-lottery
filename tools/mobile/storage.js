@@ -2,12 +2,12 @@
 
 // IDB serializes read/write transactions across tabs, including non-HTTPS LAN
 // previews where Web Locks cannot be used. Resolve only after commit.
-const mobileDB = (() => {
+function mobileArchive(database, collection, label) {
   let opening;
   function open() {
     if (!opening) opening = new Promise((resolve, reject) => {
-      const req = indexedDB.open('nova-phone-v1', 1);
-      req.onupgradeneeded = () => req.result.createObjectStore('events', {keyPath:'key'});
+      const req = indexedDB.open(database, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(collection, {keyPath:'key'});
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(new Error('无法打开手机存档，请允许网站存储'));
     });
@@ -17,25 +17,25 @@ const mobileDB = (() => {
   async function transact(mode, work) {
     const db = await open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction('events', mode);
+      const tx = db.transaction(collection, mode);
       let output, issue;
       tx.oncomplete = () => resolve(output);
       tx.onabort = () => reject(new Error(issue || '存档未写入，请检查手机可用空间和网站存储权限'));
-      work(tx.objectStore('events'), v => { output = v; }, message => { issue = message; tx.abort(); });
+      work(tx.objectStore(collection), v => { output = v; }, message => { issue = message; tx.abort(); });
     });
   }
 
-  const get = key => transact('readonly', (store, done, fail) => {
+  const get = (key, optional=false) => transact('readonly', (store, done, fail) => {
     const req = store.get(key);
-    req.onsuccess = () => req.result ? done(req.result) : fail('此活动已删除，请刷新历史活动');
+    req.onsuccess = () => req.result || optional ? done(req.result) : fail(label+'已删除，请刷新后重试');
   });
-  function change(record, remove = false) {
+  function change(record, remove=false, expected=remove ? record.revision : record.revision-1) {
     return transact('readwrite', (store, done, fail) => {
       const req = store.get(record.key);
       req.onsuccess = () => {
         const current = req.result?.revision || 0;
-        if (current !== record.revision - (remove ? 0 : 1)) {
-          fail('活动已在另一页面更新，操作已停止。请从历史活动重新载入。');
+        if (current !== expected) {
+          fail(label+'已在另一页面更新，请重新载入。');
           return;
         }
         if (remove) store.delete(record.key);
@@ -43,6 +43,19 @@ const mobileDB = (() => {
       };
     });
   }
+  // Imported names were previewed earlier. Never replace a name that another
+  // tab claimed in the meantime, even if it conflicts only with the last row.
+  const insertAll = records => transact('readwrite', (store, done, fail) => {
+    const stamp = Date.now();
+    try {
+      for (const record of records) {
+        const req = store.add({...record,stamp});
+        req.onerror = () => {
+          if (req.error.name==='ConstraintError') fail(label+'名称已被占用，请重新导入。');
+        };
+      }
+    } catch { fail(label+'未写入，请检查可用空间和网站存储权限'); }
+  });
   const list = () => transact('readonly', (store, done) => {
     const entries = [];
     const cursor = store.openCursor();
@@ -54,5 +67,8 @@ const mobileDB = (() => {
       c.continue();
     };
   });
-  return {get, list, change};
-})();
+  return {get, list, change, insertAll};
+}
+
+const mobileDB = mobileArchive('nova-phone-v1', 'events', '活动');
+const rosterDB = mobileArchive('nova-phone-rosters-v1', 'rosters', '名单');

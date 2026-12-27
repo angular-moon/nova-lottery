@@ -4,11 +4,12 @@ const $ = id => document.getElementById(id);
 const esc = val => String(val ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const grades = ['SP','UR','SSR','SR'];
+const excelMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const motions = ['星轨汇聚','双星螺旋','流星飞雨','新星迸发'];
 const draft = {title:'星耀盛典', brand:'NOVA', message:'', logo:'', motion:0, people:[], prizes:[]};
-let defaults, summary, archives = [], stage, info, page, edited = false, busy = false;
+let defaults, summary, archives = [], savedRosters = [], stage, info, page, edited = false, busy = false;
 let enabled = false, music = 35, sfx = 80, timer, submitAction;
-let channel, response;
+let channel, response, transferLimits;
 const button = (a, label, cls = '', attrs = '') =>
   '<button type="button" class="'+cls+'" data-action="'+a+'" '+attrs+'>'+label+'</button>';
 const options = (items, selected, offset=0) => items.map((v,i) =>
@@ -60,8 +61,9 @@ async function run(fn) {
   finally { busy = false; }
 }
 window.NovaPhone = {
-  connectGame(fn, initial) {
+  connectGame(fn, initial, bytes, rosters, people) {
     channel = fn;
+    transferLimits = {bytes,rosters,people};
     defaults = JSON.parse(initial);
     draft.prizes = defaults.map(p=>({...p}));
     $('loading').hidden = true;
@@ -97,7 +99,7 @@ $('editor').onsubmit = e => {
   if (!submitAction) return;
   run(async()=>{
     const fn = submitAction;
-    await fn(new FormData(e.target));
+    await fn(new FormData(e.target),e.submitter?.value);
     if (fn===submitAction) closeSheet();
   });
 };
@@ -126,11 +128,11 @@ function draftPage() {
   route('draft',
     '<div class="sectionHead"><h1>新建活动</h1>'+button('brand','品牌设置','link')+'</div>'+
     '<label class="entry"><span>活动名称</span><input id="title" maxlength="32" value="'+esc(draft.title)+'"></label>'+
-    '<div class="sectionHead"><h2>参与名单</h2><div>'+(count?button('paste','粘贴名单','link'):'')+button('template','下载模板','link')+'</div></div>'+
-    '<div class="box roster">'+(count ?
-      button('people','<b>'+count+' 人</b><small>'+esc(draft.source||'参与名单')+' · 点此核对</small>','grow')+
-      button('choose','重新导入','link') : button('choose','<span class="uploadIcon">↑</span><span><strong>导入名单</strong><small>Excel / CSV · 最多 1,024 人</small></span>','grow')+button('paste','粘贴名单','sub'))+
-      '</div><input type="file" id="roster" accept=".csv,.xlsx" hidden>'+
+    '<div class="sectionHead"><h2>参与名单</h2><div>'+button('paste','粘贴名单','link')+button('addPerson','＋ 添加人员','link',count>=1024?'disabled':'')+'</div></div>'+
+    '<div class="box">'+(count?'<div class="roster">'+button('people','<b>'+count+' 人 · 编辑名单</b><small>'+esc(draft.source)+'</small>','grow')+
+      button('saveRoster','保存名单','sub')+'</div>':'')+
+    button('library','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></svg>'+
+      '<span><strong>名单库</strong><small>导入 Excel / CSV 或选用已有名单</small></span><i>›</i>','library')+'</div>'+
     '<div class="sectionHead"><h2>奖项设置 <small id="total"></small></h2>'+button('add','＋ 添加','link')+'</div>'+
     '<div class="box" id="prizes"></div><label class="entry bottom"><span>默认动画</span><select id="motion">'+
     options(motions,draft.motion)+'</select></label><p class="hint">'+
@@ -138,33 +140,220 @@ function draftPage() {
     button('practice','进入彩排','sub')+button('create','创建正式活动','gold',count?'':'disabled'));
   $('title').oninput = e=>draft.title=e.target.value;
   $('motion').onchange = e=>draft.motion=+e.target.value;
-  $('roster').onchange = e=>run(async()=>{
-    const file=e.target.files[0]; e.target.value='';
-    if (file) await importRoster(file);
-  });
   prizesHTML();
 }
-async function importRoster(file) {
-  if (file.size>8388608) throw Error('名单超过 8 MB');
-  const result = await send('import',{ext:file.name.split('.').pop().toLowerCase()},await file.arrayBuffer());
+function applyRoster(result,source='已编辑名单') {
   draft.people = result.people;
-  draft.source = file.name;
+  draft.source = source;
   if (!edited) draft.prizes = result.defaults;
   draftPage();
-  notify('已导入 '+draft.people.length+' 人，请核对名单');
+  notify('名单已更新，共 '+draft.people.length+' 人，请核对名单和名额');
+}
+function saveRoster() {
+  sheet('保存名单','<label>名单名称<input required name="rosterTitle" maxlength="32" autocomplete="off" placeholder="例如 研发中心"></label>'+
+    '<p>保存当前 '+draft.people.length+' 人的副本，仅在本机浏览器可用。之后编辑草稿不会改动副本。</p>','保存到本机',async f=>{
+      const record=await send('save_roster',{title:f.get('rosterTitle').trim()});
+      const previous=await rosterDB.get(record.key,true);
+      const save=async()=>{
+        await rosterDB.change(record,false,previous?.revision??0);
+        closeSheet();
+        notify('已将「'+record.key+'」保存到名单库');
+      };
+      if (previous) sheet('覆盖同名名单','<p>确认用当前 '+record.count+' 人的名单覆盖「'+esc(record.key)+'」（'+esc(previous.count)+' 人）？</p>',
+        '确认覆盖',save,true);
+      else await save();
+    });
+}
+async function rosterLibrary() {
+  savedRosters=await rosterDB.list();
+  const rows=savedRosters.map((item,i)=>
+    '<div class="line savedRoster"><span><b>'+esc(item.key)+'</b><small>'+esc(item.count)+' 人 · '+new Date(item.stamp).toLocaleString('zh-CN')+'</small></span>'+
+    button('useRoster','选用','sub','data-i="'+i+'"')+button('exportRoster','导出','link','data-i="'+i+'"')+
+    button('deleteRoster','删除','textRed','data-i="'+i+'"')+'</div>'
+  ).join('');
+  sheet('名单库','<div class="transferActions">'+button('importRosters','导入名单','gold')+button('scanRoster','扫码接收','sub')+
+    button('template','下载模板','sub')+button('exportRosters','导出全部','sub',rows?'':'disabled')+'</div>'+
+    '<p class="hint">支持 Excel（.xlsx）、UTF-8 CSV 和 NOVA JSON。每份最多 1,024 人。文件含明文个人信息，请妥善保管。</p>'+
+    (rows||'<p>还没有保存的名单。可从其他设备导入，也可在草稿中点「保存名单」。</p>'));
+  const input=document.createElement('input');
+  input.id='transferFile';
+  input.type='file';
+  input.accept='.xlsx,.csv,.json,text/csv,application/json,'+excelMime;
+  input.hidden=true;
+  $('fields').append(input);
+  input.onchange=e=>run(async()=>{
+    const file=e.target.files[0]; e.target.value='';
+    if (file) await previewRosters(file);
+  });
+}
+function scanSheet() {
+  sheet('扫码接收','<p>请拍摄提供本网页的电脑上显示的名单二维码。识别后自动领取一次，照片仅在本机处理。</p>'+
+    '<div class="split">'+button('scanCamera','拍摄二维码','gold')+button('scanAlbum','从相册选择','sub')+'</div>'+
+    '<input id="scanCamera" type="file" accept="image/*" capture="environment" hidden>'+
+    '<input id="scanAlbum" type="file" accept="image/*" hidden>'+
+    '<p class="hint" role="status" id="scanStatus">仅在可信局域网使用。请勿转发二维码。</p>'+
+    '<p>也可用系统相机扫码，依次点「接收名单」「复制名单」，再返回此处长按粘贴。</p>'+
+    '<textarea required rows="2" name="scan" placeholder="粘贴以 NOVA1: 开头的名单" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>'+
+    button('backToLibrary','已下载文件？返回名单库导入','link'),
+    '预览粘贴内容',f=>receiveScan(f.get('scan')));
+  for (const id of ['scanCamera','scanAlbum']) {
+    $(id).onchange=e=>run(async()=>{
+      const file=e.target.files[0]; e.target.value='';
+      if (!file) return;
+      const status=$('scanStatus');
+      status.textContent='正在识别二维码…';
+      try {
+        const qr=await readQR(file);
+        status.textContent='正在从电脑接收名单…';
+        const json=await fetchRoster(qr);
+        await receiveScan('NOVA1:'+json);
+      } finally { status.textContent='请确保照片清晰，完整拍入二维码和周围白边。'; }
+    });
+  }
+}
+async function readQR(file) {
+  if (!file.size || file.size>12*1024*1024 || !/^image\/(jpeg|png|webp|heic|heif|avif)$/i.test(file.type)) {
+    throw Error('请选择 12 MB 以内的照片或截图');
+  }
+  let image;
+  try { image=await createImageBitmap(file); }
+  catch { throw Error('无法读取照片，请换用 JPG 或 PNG 截图'); }
+  try {
+    if (image.width*image.height>50000000) throw Error('照片分辨率过高，请裁剪二维码区域后再试');
+    const scale=Math.min(1,1280/Math.max(image.width,image.height));
+    const canvas=document.createElement('canvas');
+    const w=canvas.width=Math.ceil(image.width*scale);
+    const h=canvas.height=Math.ceil(image.height*scale);
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='white';
+    ctx.fillRect(0,0,w,h);
+    ctx.drawImage(image,0,0,w,h);
+    const qr=jsQR(ctx.getImageData(0,0,w,h).data,w,h);
+    if (!qr) throw Error('未识别到二维码，请靠近并对焦后重拍');
+    return qr.data;
+  } finally { image.close(); }
+}
+async function fetchRoster(qr) {
+  // Treat a photo as untrusted input. Never navigate to the scanned URL or
+  // send its one-time key anywhere except the same PC's dedicated endpoint.
+  const parts=/^http:\/\/(\d{1,3}(?:\.\d{1,3}){3}):([1-9]\d{0,4})\/#([a-zA-Z0-9_-]{12})$/.exec(qr);
+  if (!parts || +parts[2]>65535 || !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.0\.0\.1$)/.test(parts[1])) {
+    throw Error('请选择电脑名单库的分享二维码');
+  }
+  if (location.protocol!=='http:' || parts[1]!==location.hostname) {
+    throw Error('二维码和手机网页来自不同电脑，请改用系统相机扫码');
+  }
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),15000);
+  try {
+    const origin='http://'+parts[1]+':'+parts[2];
+    const res=await fetch(origin+'/roster',{method:'POST',headers:{'X-Nova-Key':parts[3]},credentials:'omit',
+      redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
+    if (!res.ok || !/^application\/json(?:;|$)/i.test(res.headers.get('Content-Type'))) throw Error();
+    const reader=res.body.getReader();
+    const decoder=new TextDecoder('utf-8',{fatal:true});
+    let bytes=0, text='';
+    for (;;) {
+      const {done,value}=await reader.read();
+      if (done) break;
+      bytes+=value.length;
+      if (bytes>2*1024*1024) throw Error();
+      text+=decoder.decode(value,{stream:true});
+    }
+    text+=decoder.decode();
+    const packet=JSON.parse(text);
+    if (packet.format!=='nova-rosters' || packet.version!==1 || packet.rosters?.length!==1) throw Error();
+    return text;
+  } catch {
+    throw Error('未能接收名单，请检查局域网连接并让电脑重新分享二维码');
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+async function receiveScan(text) {
+  const value=String(text??'').trim();
+  if (!value.startsWith('NOVA1:')) throw Error('请从扫码打开的网页复制以 NOVA1: 开头的完整名单');
+  return previewRosters(new File([value.slice(6)],'NOVA.json',{type:'application/json'}),true);
+}
+async function previewRosters(file,scan=false) {
+  if (file.size>transferLimits.bytes) throw Error('名单文件超过 8 MB，请逐份导出后再导入');
+  const existing=(await rosterDB.list()).map(item=>item.key);
+  const {titles,records}=await send('preview_rosters',{existing,filename:file.name,scan},await file.arrayBuffer());
+  const total=records.reduce((n,r)=>n+r.count,0);
+  const renamed=records.filter((r,i)=>r.key!==titles[i]).length;
+  const canUse=records.length===1 && !draft.people.length;
+  sheet('导入名单','<p>将新增 '+records.length+' 份名单，共 '+total+' 人次。'+
+    (canUse?'可只存入名单库，也可同时用于本场。':'当前草稿和历史活动不受影响。')+'</p>'+
+    (renamed?'<p>'+renamed+' 份同名名单将自动另存，原名单保留。</p>':'')+
+    records.map((r,i)=>'<div class="line"><span>'+(r.key===titles[i]?'':esc(titles[i])+' → ')+
+      '<b>'+esc(r.key)+'</b></span><small>'+r.count+' 人</small></div>').join(''),'确认导入',async(_,choice)=>{
+      await rosterDB.insertAll(records);
+      if (choice==='use' && canUse && !draft.people.length) return useRoster(records[0]);
+      await rosterLibrary();
+      notify('已导入 '+records.length+' 份名单，点「选用」添加到草稿');
+    });
+  if (canUse) {
+    $('submitBar').firstElementChild.className='sub';
+    $('submitBar').insertAdjacentHTML('beforeend','<button type="submit" class="gold" value="use">导入并选用</button>');
+  }
+}
+async function readRoster(item) {
+  const record=await rosterDB.get(item.key);
+  if (record.key!==item.key || record.revision!==item.revision) throw Error('名单已在另一页面更新，请重新打开名单库。');
+  return record;
+}
+async function exportRosters(items) {
+  const total=items.reduce((n,item)=>n+item.count,0);
+  if (items.length>transferLimits.rosters || total>transferLimits.people) throw Error('名单数量或总人数超出单个文件上限，请逐份导出');
+  const records=await Promise.all(items.map(readRoster));
+  sheet('导出名单','<p>将导出 '+(items.length===1?'「'+esc(items[0].key)+'」':items.length+' 份名单')+'，共 '+total+' 人次。</p>'+
+    '<label>文件格式<select name="transferFormat"><option value="xlsx">Excel 工作簿（.xlsx）</option>'+
+    '<option value="json">NOVA 名单文件（.json）</option></select></label>'+
+    '<p>Excel 中每份名单对应一张工作表。</p><p class="hint">文件含明文个人信息，请妥善保管，仅通过可信渠道传输。</p>',
+    '确认导出',async f=>{
+      const excel=f.get('transferFormat')==='xlsx';
+      const file=await send('export_rosters',{records,excel});
+      downloadFile(excel?decodeBase64(file.data):file.data,excel?excelMime:'application/json;charset=utf-8',file.filename);
+    });
+}
+async function useRoster(item) {
+  const load=async()=>{
+    applyRoster(await send('load_roster',{record:await readRoster(item)}),item.key);
+  };
+  if (!draft.people.length) return load();
+  sheet('替换当前名单','<p>选用「'+esc(item.key)+'」（'+esc(item.count)+' 人）将替换草稿中的 '+draft.people.length+' 人。尚未保存的名单修改将丢失。</p>',
+    '确认替换',load);
 }
 function rosterList(people) {
   const render = query => {
-    $('peopleList').innerHTML = people.filter(p=>[p.title,p.code,p.team].join(' ').toLowerCase().includes(query))
-      .map(p=>'<div class="line"><b>'+esc(p.title)+'</b><span>'+esc(p.code)+' · '+esc(p.team||'未填部门')+'</span></div>').join('') || '<p>未找到匹配人员</p>';
+    $('peopleList').innerHTML = people.map((p,i)=>{
+      if (![p.title,p.code,p.team].join(' ').toLowerCase().includes(query)) return '';
+      const row = '<span><b>'+esc(p.title)+'</b><small>'+esc(p.code)+' · '+esc(p.team||'未填部门')+'</small></span>';
+      return page==='draft' ? button('editPerson',row+'<span class="link">编辑</span>','line row','data-i="'+i+'"') :
+        '<div class="line">'+row+'</div>';
+    }).join('') || '<p>未找到匹配人员</p>';
   };
   sheet('参与名单 · '+people.length+' 人','<input type="search" id="query" placeholder="搜索姓名、工号、部门"><div id="peopleList"></div>');
   $('query').oninput=e=>render(e.target.value.trim().toLowerCase());
   render('');
 }
+function editPerson(i) {
+  const p = draft.people[i];
+  sheet(p?'编辑人员':'添加人员',
+    '<label>姓名<input required maxlength="64" name="title" value="'+esc(p?.title)+'" placeholder="必填"></label>'+
+    '<label>工号<input maxlength="64" name="code" value="'+esc(p?.code)+'" '+(p?'required':'placeholder="留空自动编号"')+'></label>'+
+    '<label>部门<input maxlength="128" name="team" value="'+esc(p?.team)+'" placeholder="选填"></label>'+
+    '<div class="split"><label>性别<select name="sex"><option value="">不填</option>'+
+    ['男','女'].map(s=>'<option '+(s===p?.sex?'selected':'')+'>'+s+'</option>').join('')+'</select></label>'+
+    '<label>角色编号 1–48<input type="number" inputmode="numeric" name="role" min="1" max="48" placeholder="自动分配" value="'+(p?p.actor+1:'')+'"></label></div>'+
+    (p?button('removePerson','删除此人','danger','data-i="'+i+'"'):''),
+    p?'保存修改':'添加人员',async f=>applyRoster(await send('edit_person',{index:i,person:Object.fromEntries(f)})));
+}
 function editPrize(i) {
   const p = draft.prizes[i] || {name:'',quota:1,batch:1,gift:'',motion:-1,teams:[],tier:3,allow_repeat:false};
-  const teams = [...new Set(draft.people.map(x=>x.team))];
+  const active = new Set(draft.people.map(x=>x.team));
+  const teams = [...(p.teams||[]).filter(t=>!active.has(t)), ...active];
   sheet(draft.prizes[i]?'编辑奖项':'添加奖项',
     '<label>奖项名称<input required maxlength="8" name="name" value="'+esc(p.name)+'" placeholder="如 幸运奖"></label>'+
     '<label>奖品<input maxlength="24" name="gift" value="'+esc(p.gift)+'" placeholder="选填"></label>'+
@@ -174,13 +363,16 @@ function editPrize(i) {
     '<label>抽奖动画<select name="motion">'+options(['跟随默认',...motions],p.motion??-1,-1)+'</select></label></div>'+
     '<label class="check"><input type="checkbox" name="repeat" '+(p.allow_repeat?'checked':'')+'>允许已中过其他奖项的人员参与</label>'+
     (teams.length ? '<p>候选部门 · 不勾选即所有人</p>'+teams.map((t,j)=>
-      '<label class="check"><input type="checkbox" name="team" value="'+j+'" '+(p.teams?.includes(t)?'checked':'')+'>'+esc(t||'未填部门')+'</label>').join(''):'')+
+      '<label class="check"><input type="checkbox" name="team" value="'+j+'" '+(p.teams?.includes(t)?'checked':'')+'>'+
+      (active.has(t)?'':'已失效，请取消 · ')+esc(t||'未填部门')+'</label>').join(''):'')+
     (draft.prizes.length>1 && draft.prizes[i]?button('remove','删除此奖项','danger','data-i="'+i+'"'):''),
     '保存奖项', f=>{
       const name=f.get('name').trim();
       if (!name || draft.prizes.some((x,j)=>j!==i && x.name===name)) throw Error('请填写不重复的奖项名称');
+      const selected=f.getAll('team').map(j=>teams[j]);
+      if (selected.some(t=>!active.has(t))) throw Error('请取消已失效的部门并核对候选范围');
       draft.prizes[i]={name,gift:f.get('gift').trim(),quota:+f.get('quota'),batch:+f.get('batch'),
-        tier:+f.get('tier'),motion:+f.get('motion'),allow_repeat:f.has('repeat'),teams:f.getAll('team').map(j=>teams[j])};
+        tier:+f.get('tier'),motion:+f.get('motion'),allow_repeat:f.has('repeat'),teams:selected};
       edited=true; prizesHTML();
     });
 }
@@ -216,7 +408,7 @@ function audioSheet() {
     });
 }
 async function begin(practice) {
-  if (!practice && !draft.people.length) throw Error('请先导入名单');
+  if (!practice && !draft.people.length) throw Error('请先添加人员或导入名单');
   if (!practice) await mobileDB.list();
   await send('create',{practice,title:draft.title.trim(),brand:draft.brand,message:draft.message,
     prizes:draft.prizes,motion:draft.motion});
@@ -250,10 +442,18 @@ function summaryPage(data) {
 }
 async function download(template) {
   const data=await send(template?'template':'export');
-  const bytes=Uint8Array.from(atob(data.csv), c=>c.charCodeAt(0));
-  const url=URL.createObjectURL(new Blob([bytes],{type:'text/csv;charset=utf-8'}));
+  downloadFile(decodeBase64(data.csv),'text/csv;charset=utf-8',template?'NOVA-名单模板.csv':'NOVA-中奖明细-'+summary.key.slice(0,8)+'.csv');
+}
+function decodeBase64(data) {
+  const binary=atob(data);
+  const bytes=new Uint8Array(binary.length);
+  for (let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
+  return bytes;
+}
+function downloadFile(data,type,filename) {
+  const url=URL.createObjectURL(new Blob([data],{type}));
   const a=document.createElement('a');
-  a.href=url; a.download=template?'NOVA-名单模板.csv':'NOVA-中奖明细-'+summary.key.slice(0,8)+'.csv';
+  a.href=url; a.download=filename;
   document.body.append(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
@@ -304,19 +504,35 @@ function drawStage() {
 async function action(name,i) {
   switch(name) {
     case 'close': closeSheet(); break;
-    case 'choose': $('roster').click(); break;
     case 'template': await download(true); break;
+    case 'saveRoster': saveRoster(); break;
+    case 'library': case 'backToLibrary': await rosterLibrary(); break;
+    case 'scanRoster': scanSheet(); break;
+    case 'scanCamera': case 'scanAlbum': $(name).click(); break;
+    case 'importRosters': $('transferFile').click(); break;
+    case 'exportRosters': await exportRosters(savedRosters); break;
+    case 'exportRoster': await exportRosters([savedRosters[i]]); break;
+    case 'useRoster': await useRoster(savedRosters[i]); break;
+    case 'deleteRoster': {
+      const item=savedRosters[i];
+      sheet('删除名单','<p>删除名单库中的「'+esc(item.key)+'」（'+esc(item.count)+' 人）？当前草稿和历史活动不受影响。</p>',
+        '确认删除',async()=>{await rosterDB.change(item,true);await rosterLibrary();},true);
+      break;
+    }
     case 'paste':
       sheet('粘贴名单','<p>每行一人，填写姓名即可。也可以直接粘贴含工号、姓名表头的 Excel 表格。</p>'+
-        '<textarea name="names" rows="7" required placeholder="林雨桐\n何沐阳\n叶星辰"></textarea>','导入名单',async f=>{
-        const lines=f.get('names').trim().split(/\r?\n/).filter(v=>v.trim());
-        if(!lines.length) throw Error('请填写姓名');
-        const quote=s=>'"'+s.replaceAll('"','""')+'"';
-        const csv=lines[0].includes('\t')?lines.map(l=>l.split('\t').map(quote).join(',')).join('\n'):
-          '工号,姓名\n'+lines.map((s,j)=>String(j+1).padStart(4,'0')+','+quote(s.trim())).join('\n');
-        await importRoster(new File([csv],'粘贴名单.csv',{type:'text/csv'}));
-      });
+        (draft.people.length?'<label class="check"><input type="checkbox" name="replace">替换现有名单（默认追加）</label>':'')+
+        '<textarea name="names" rows="7" required placeholder="林雨桐\n何沐阳\n叶星辰"></textarea>','导入名单',
+        async f=>applyRoster(await send('paste',{text:f.get('names'),replace:f.has('replace')}),'粘贴名单'));
       break;
+    case 'addPerson': editPerson(draft.people.length); break;
+    case 'editPerson': editPerson(i); break;
+    case 'removePerson': {
+      const p=draft.people[i];
+      sheet('删除人员','<p>确认从本场名单中删除「'+esc(p.title)+' · '+esc(p.code)+'」？</p>',
+        '确认删除',async()=>applyRoster(await send('remove_person',{index:i})),true);
+      break;
+    }
     case 'prize': editPrize(i); break;
     case 'add': editPrize(draft.prizes.length); break;
     case 'remove': draft.prizes.splice(i,1); edited=true; prizesHTML(); closeSheet(); break;

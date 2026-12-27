@@ -360,7 +360,8 @@ test('browser archive checks require the matching shell, notices, WASM and PCK',
   const { work } = releaseFixture(t);
   for (const name of ['index.js', 'index.icon.png', 'index.audio.worklet.js', 'index.audio.position.worklet.js',
     'serve.cjs', 'README.md', 'GODOT_NOTICES.txt', 'LICENSE', 'ASSET_LICENSES.md', 'THIRD_PARTY_NOTICES.md',
-    'nova-browser.js', 'roster-page.html', 'NOVA-Web.cmd', 'mobile.js', 'mobile.css', 'storage.js', 'NOVA-Mobile.cmd']) {
+    'nova-browser.js', 'roster-page.html', 'NOVA-Web.cmd', 'mobile.js', 'mobile.css', 'storage.js',
+    'jsQR.js', 'jsQR-LICENSE.txt', 'NOVA-Mobile.cmd']) {
     fs.writeFileSync(path.join(work, name), 'data');
   }
   const html = path.join(work, 'index.html');
@@ -371,7 +372,7 @@ test('browser archive checks require the matching shell, notices, WASM and PCK',
   fs.writeFileSync(path.join(work, 'NotoSansSC-OFL.txt'), 'license');
   verify(work, 'web');
   assert.throws(() => verify(work, 'mobile'), /mobile.js/);
-  fs.writeFileSync(html, 'index.js mobile.js mobile.css storage.js');
+  fs.writeFileSync(html, 'index.js mobile.js mobile.css storage.js jsQR.js');
   verify(work, 'mobile');
   fs.writeFileSync(path.join(work, 'index.wasm'), 'oops');
   assert.throws(() => verify(work, 'mobile'), /Invalid mobile file/);

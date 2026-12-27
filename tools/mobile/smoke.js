@@ -63,7 +63,7 @@ async function main() {
       await page.waitForFunction(({width,height})=>innerWidth===width && innerHeight===height,viewport);
     };
     const tap = (a,i)=>btn(a,i).tap();
-    const submit = ()=>page.locator('#submitBar button').tap();
+    const submit = ()=>page.locator('#submitBar button:first-child').tap();
     const phase = async name=>{
       await page.locator('#show[data-phase="'+name+'"]').waitFor({timeout:software ? 120000 : 45000});
       console.log(name,await page.locator('#rank').innerText());
@@ -116,6 +116,15 @@ async function main() {
       await page.locator('textarea').fill('夏星\n赵月\n李云\n陈鹏');
       await submit();
       await btn('people').filter({hasText:'4 人'}).waitFor();
+      await tap('paste');
+      await page.locator('textarea').fill('陈林');
+      await submit();
+      await btn('people').filter({hasText:'5 人'}).waitFor();
+      await tap('paste');
+      await page.locator('[name=replace]').check();
+      await page.locator('textarea').fill('夏星\n赵月\n李云\n陈鹏');
+      await submit();
+      await btn('people').filter({hasText:'4 人'}).waitFor();
       await tap('prize',3);
       await page.locator('input[name=gift]').fill('演示奖品');
       await submit();
@@ -131,13 +140,102 @@ async function main() {
       return;
     }
     await page.locator('#title').fill('星耀盛典 · 测试场');
+    const personName=page.locator('#fields [name=title]');
+    const total=page.locator('#total');
+    const initialTotal=await total.innerText();
+    const closed=()=>page.locator('#sheet').waitFor({state:'hidden'});
+    const previewFile=async file=>{
+      await page.locator('#transferFile').setInputFiles(file);
+      await page.locator('#caption').filter({hasText:'导入名单'}).waitFor();
+    };
+    const importAndUse=page.locator('#submitBar button[value=use]');
+    const savedRow=text=>page.locator('.savedRoster').filter({hasText:text});
+    const removeFromLibrary=async text=>{
+      await savedRow(text).locator('[data-action=deleteRoster]').tap();
+      await submit();
+      await page.locator('#caption').filter({hasText:'名单库'}).waitFor();
+    };
+    const saveRoster=async title=>{
+      await tap('saveRoster');
+      await page.locator('[name=rosterTitle]').fill(title);
+      await submit();
+    };
+    await tap('addPerson');
+    await personName.fill('林夏');
+    await submit();
+    await btn('people').filter({hasText:'1 人'}).waitFor();
+    assert.equal(await total.innerText(),'1 个名额');
+    await saveRoster('  现场测试  ');
+    await closed();
+    const original=await page.evaluate(async()=>(await rosterDB.list())[0]);
+    assert.equal(original.key,'现场测试');
+    assert.equal(await page.evaluate(async()=>(await mobileDB.list()).length),0);
+    await tap('addPerson');
+    await personName.fill('晓雨');
+    await page.locator('[name=code]').fill('0001');
+    await submit();
+    await page.locator('#notice').filter({hasText:'重复'}).waitFor();
+    assert.equal(await personName.inputValue(),'晓雨');
+    await tap('close');
+    await tap('people');
+    await tap('editPerson',0);
+    await tap('removePerson',0);
+    await submit();
+    await btn('people').waitFor({state:'detached'});
+    assert.ok(await btn('create').isDisabled());
+    assert.equal(await total.innerText(),initialTotal);
+    assert.equal(await page.locator('#roster,[data-action=template],[data-action=importRosters]').count(),0);
+    assert.match(await btn('library').innerText(),/Excel \/ CSV/);
+    await tap('library');
+    await btn('template').waitFor();
+    assert.deepEqual(await page.locator('.transferActions button').allTextContents(),['导入名单','扫码接收','下载模板','导出全部']);
+    assert.match(await page.locator('#transferFile').getAttribute('accept'),/\.csv/);
+    const downloading=page.waitForEvent('download');
+    await tap('template');
+    const template=await downloading;
+    assert.match(template.suggestedFilename(),/\.csv$/);
+    const buffer=fs.readFileSync(await template.path());
+    assert.match(buffer.toString('utf8'),/工号,姓名,部门/);
+    await previewFile({name:'临时名单.csv',mimeType:'text/csv',buffer});
+    assert.match(await page.locator('#fields').innerText(),/临时名单/);
+    assert.deepEqual(await page.locator('#submitBar button').allTextContents(),['确认导入','导入并选用']);
+    await importAndUse.tap();
+    await btn('people').filter({hasText:'4 人'}).waitFor();
+    assert.match(await btn('people').innerText(),/临时名单/);
+    await tap('library');
+    await removeFromLibrary('临时名单');
     const roster=Array.from({length:24},(_,i)=>String(1+i).padStart(4,'0')+',星辰'+(i+1)+','+(i%2?'产品部':'设计部'));
-    await page.locator('#roster').setInputFiles(process.env.NOVA_TEST_XLSX ||
+    await previewFile(process.env.NOVA_TEST_XLSX ||
       {name:'测试名单.csv',mimeType:'text/csv',buffer:Buffer.from(['工号,姓名,部门',...roster].join('\n'))});
-    await btn('people').waitFor();
+    assert.equal(await importAndUse.count(),0);
+    await submit();
+    await savedRow('24 人').waitFor();
+    assert.match(await btn('people').innerText(),/临时名单/);
+    await savedRow('24 人').locator('[data-action=useRoster]').tap();
+    await page.locator('#caption').filter({hasText:'替换当前名单'}).waitFor();
+    await submit();
+    await btn('people').filter({hasText:'24 人'}).waitFor();
+    await tap('library');
+    await removeFromLibrary('24 人');
+    await tap('close');
     await tap('people');
     assert.equal(await page.locator('#peopleList .line').count(),24);
-    await tap('close');
+    await page.locator('#query').fill(await btn('editPerson',23).locator('b').textContent());
+    await tap('editPerson',23);
+    const role=await page.locator('[name=role]').inputValue();
+    assert.ok(+role>=1 && +role<=48);
+    await personName.fill('星辰 · 校对');
+    await submit();
+    await closed();
+    assert.equal(await page.evaluate(async()=>(await rosterDB.list())[0].count),1);
+    await saveRoster('现场测试');
+    await page.locator('#caption').filter({hasText:'覆盖同名名单'}).waitFor();
+    await submit();
+    await closed();
+    assert.ok(await page.evaluate(async item=>{
+      try { await rosterDB.change(item,true); return false; }
+      catch(e) { return e.message.includes('另一页面更新'); }
+    },original),'An old confirmation cannot delete a newer roster');
     await tap('create');
     await submit();
     await phase('idle');
@@ -165,6 +263,14 @@ async function main() {
     assert.ok(winners.length);
     console.log('winners',winners);
     await page.reload();
+    await tap('library');
+    await tap('useRoster',0);
+    await btn('people').filter({hasText:'24 人'}).waitFor();
+    await tap('people');
+    await tap('editPerson',23);
+    assert.equal(await personName.inputValue(),'星辰 · 校对');
+    assert.equal(await page.locator('[name=role]').inputValue(),role);
+    await tap('close');
     await tap('history');
     await tap('load',0);
     await page.locator('#page .pending').waitFor();
@@ -186,6 +292,10 @@ async function main() {
     await rotate(profile.viewport);
     await btn('resume').waitFor();
     await snap('summary');
+    await tap('people');
+    await page.locator('#peopleList .line').nth(23).filter({hasText:'星辰 · 校对'}).waitFor();
+    assert.equal(await btn('editPerson').count(),0);
+    await tap('close');
     const confirmed=await csv(false);
     assert.equal(locked,confirmed);
     for (const name of winners) assert.ok(locked.includes(name) && confirmed.includes(name));
@@ -212,6 +322,121 @@ async function main() {
     await phase('idle');
     await tap('exit');
     await tap('copy');
+    await tap('people');
+    await tap('editPerson',23);
+    assert.equal(await page.locator('[name=role]').inputValue(),role);
+    await tap('close');
+    await tap('library');
+    await tap('useRoster',0);
+    await page.locator('#caption').filter({hasText:'替换当前名单'}).waitFor();
+    await submit();
+    await closed();
+    await tap('library');
+    const exportFile=async (action,index,format='json')=>{
+      await tap(action,index);
+      await page.locator('#caption').filter({hasText:'导出名单'}).waitFor();
+      await page.locator('[name=transferFormat]').selectOption(format);
+      const download=page.waitForEvent('download');
+      await submit();
+      const file=await download;
+      assert.ok(file.suggestedFilename().endsWith('.'+format));
+      await closed();
+      const mimeType=format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/json';
+      return {name:file.suggestedFilename(),mimeType,buffer:fs.readFileSync(await file.path())};
+    };
+    const backup=await exportFile('exportRoster',0);
+    const saved=JSON.parse(backup.buffer);
+    assert.equal(saved.format,'nova-rosters');
+    assert.equal(saved.rosters.length,1);
+    assert.equal(saved.rosters[0].people[23].title,'星辰 · 校对');
+    assert.equal(saved.rosters[0].people[23].actor,+role-1);
+    await tap('library');
+    await tap('deleteRoster',0);
+    await submit();
+    await page.locator('#fields').filter({hasText:'还没有保存的名单'}).waitFor();
+    await previewFile(backup);
+    assert.equal(await page.evaluate(async()=>(await rosterDB.list()).length),0);
+    await submit();
+    await btn('useRoster',0).waitFor();
+    const single=await exportFile('exportRoster',0,'xlsx');
+    assert.equal(single.buffer.toString('ascii',0,2),'PK');
+    await tap('library');
+    await previewFile(single);
+    await page.locator('#fields').filter({hasText:'同名名单'}).waitFor();
+    await submit();
+    await btn('useRoster',1).waitFor();
+    const all=await exportFile('exportRosters');
+    const entries=JSON.parse(all.buffer).rosters;
+    assert.deepEqual(entries.map(r=>r.title).sort(),['现场测试','现场测试（2）']);
+    for (const r of entries) assert.deepEqual(r.people,saved.rosters[0].people);
+    await tap('library');
+    const workbook=await exportFile('exportRosters',null,'xlsx');
+    await tap('library');
+    await previewFile(workbook);
+    await page.locator('#fields').filter({hasText:'新增 2 份名单'}).waitFor();
+    assert.equal(await importAndUse.count(),0);
+    await submit();
+    await btn('useRoster',3).waitFor();
+    await tap('scanRoster');
+    const scan=page.locator('textarea[name=scan]');
+    await scan.fill('无效内容');
+    await submit();
+    await page.locator('#notice').filter({hasText:'NOVA1:'}).waitFor();
+    await scan.fill('NOVA1:工号,姓名\n0001,林夏');
+    await submit();
+    await page.locator('#notice').filter({hasText:'无法识别扫码内容'}).waitFor();
+    assert.equal(await page.locator('#caption').innerText(),'扫码接收');
+    await scan.fill('NOVA1:'+all.buffer.toString('utf8'));
+    await submit();
+    await page.locator('#caption').filter({hasText:'导入名单'}).waitFor();
+    assert.equal(await page.evaluate(async()=>(await rosterDB.list()).length),4);
+    await submit();
+    await btn('useRoster',5).waitFor();
+    if (new URL(url).hostname==='127.0.0.1') {
+      // Exercise the real image decoder without contacting a sharing server.
+      const fixture=path.join(root,'tests','roster-qr.png');
+      const blocked='http://127.0.0.1:21943/**';
+      await page.route(blocked,route=>route.abort());
+      const rejected=await page.evaluate(async json=>{
+        const probe=window.scanTest={original:window.fetch,calls:0,valid:true};
+        window.fetch=async (url,options)=>{
+          probe.calls++;
+          probe.valid &&= url==='http://127.0.0.1:21943/roster' && options.method==='POST' &&
+            options.headers['X-Nova-Key']==='QmFzZTY0dGVz' && options.credentials==='omit' &&
+            options.redirect==='error' && options.referrerPolicy==='no-referrer' && !!options.signal;
+          return new Response(json,{headers:{'Content-Type':'application/json; charset=utf-8'}});
+        };
+        for (const invalid of ['http://127.0.0.1:21943/?extra=1#QmFzZTY0dGVz','http://192.168.1.8:21943/#QmFzZTY0dGVz',
+          'http://127.0.0.1:21943/#short','http://example.org:21943/#QmFzZTY0dGVz']) {
+          try { await fetchRoster(invalid); return false; } catch {}
+        }
+        return probe.calls===0;
+      },backup.buffer.toString('utf8'));
+      assert.ok(rejected,'Reject unexpected QR destinations before fetching');
+      await tap('scanRoster');
+      assert.equal(await page.locator('#scanCamera').getAttribute('capture'),'environment');
+      await page.locator('#scanCamera').setInputFiles(fixture);
+      await page.locator('#caption').filter({hasText:'导入名单'}).waitFor();
+      assert.ok(await page.evaluate(()=>{
+        const probe=window.scanTest;
+        window.fetch=probe.original;
+        delete window.scanTest;
+        return probe.calls===1 && probe.valid;
+      }));
+      await page.unroute(blocked);
+      assert.equal(await page.evaluate(async()=>(await rosterDB.list()).length),6);
+      await submit();
+      await btn('useRoster',6).waitFor();
+    }
+    assert.ok(await page.evaluate(async()=>{
+      const [current]=await rosterDB.list();
+      const extra=await request('save_roster',{title:'事务测试'});
+      try { await rosterDB.insertAll([extra,await rosterDB.get(current.key)]); return false; }
+      catch(e) { return e.message.includes('名称已被占用') && !(await rosterDB.get(extra.key,true)); }
+    }),'A late name collision rolls back the whole import');
+    await tap('close');
+    assert.match(await btn('people').innerText(),/24 人/);
+    assert.equal(await page.evaluate(async()=>(await mobileDB.list()).length),1);
     await tap('history');
     await tap('delete',0);
     await submit();
