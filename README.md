@@ -11,11 +11,11 @@
 
 ## 桌面版实机演示
 
-**2 分钟** · 1080p 60fps · [原片](preview/NOVA-Guide.mp4) · [跳到主题短片](#角色主题对比)
+**90 秒** · 1080p 60fps · [原片](preview/NOVA-Guide.mp4) · [跳到主题短片](#角色主题对比)
 
 「星光派对」来了 36 位嘉宾，谁能带走首轮的 4 副无线耳机？跟着主持人导入名单、设置奖项、彩排、开奖，最后导出中奖明细。两段视频都有中文字幕，打开声音可听普通话讲解。
 
-https://github.com/user-attachments/assets/9a3d1038-203d-4d66-9a3a-bf716c2cdfc4
+https://github.com/user-attachments/assets/b012c5cf-c423-40b9-9479-ee9e11251b30
 
 ## 角色主题对比
 
