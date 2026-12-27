@@ -192,9 +192,7 @@ func draft():
 		refresh_count()
 		identity_changed.emit(value,brand))
 	action("品牌与待场",1041,160,210,66,customize,"ghost",23,"brand").tooltip_text="设置品牌名称、图标和观众屏待场文案"
-	var selector:=action("角色主题  ·  "+Portraits.THEME_NAMES[role_theme],1271,160,345,66,choose_theme,"gold" if role_theme==Portraits.FANREN else "ghost",23)
-	button_icon(selector,"down",GOLD if role_theme==Portraits.FANREN else SUB,21,true)
-	selector.tooltip_text="选择本场的角色、卡框与舞台效果。草稿仅在本次运行中保留。"
+	theme_selector()
 	reset_button=action("重置草稿",1642,165,187,56,ask_reset,"text",21,"cycle")
 	slab(94,258,562,562)
 	slab(682,258,1147,562)
@@ -963,6 +961,28 @@ func select_teams(i:int):
 		close_modal()
 		render_prizes(),"primary")
 	host=content
+
+func theme_selector():
+	var selector:=action("角色主题 · "+Portraits.THEME_NAMES[role_theme],1271,160,355,66,choose_theme,"gold",20)
+	selector.accessibility_name="切换角色主题，当前为"+Portraits.THEME_NAMES[role_theme]
+	selector.tooltip_text="切换本场的角色、卡框与舞台效果。草稿仅在本次运行中保留。"
+	for state in ["normal","hover","pressed","focus"]:
+		var box:=selector.get_theme_stylebox(state)
+		box.content_margin_right=96
+		box.border_color=GOLD if state=="normal" else Color("fff1ce")
+		box.set_border_width_all(2 if state=="focus" else 1)
+	var normal:=selector.get_theme_stylebox("normal")
+	normal.bg_color=Color("332a3a")
+	normal.shadow_color=Color(GOLD,.12)
+	normal.shadow_size=9
+	# Keep the label and chevron part of the same click target.
+	var x:=selector.position.x+selector.size.x-90
+	var y:=selector.position.y+16
+	slab(x,y,72,34,GOLD,Color.TRANSPARENT,7)
+	var hint:=caption("切换",x+10,y,44,34,18,INK)
+	hint.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	ornament(x+57,y+17,func(c):
+		c.draw_texture_rect(Art.texture("down"),Rect2(-8,-8,16,16),false,INK))
 
 func choose_theme():
 	open_modal()

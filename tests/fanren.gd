@@ -315,8 +315,16 @@ func run():
 	assert(desk.people.size()==4)
 	assert(desk.library.list_rosters().entries.size()==1)
 	await snap("roster")
-	desk.set_role_theme(Art.NOVA)
-	desk.set_role_theme(Art.FANREN)
+	# Both the switch label and its chevron open the same theme picker.
+	click_at(Vector2(1564,193))
+	assert(desk.modal)
+	click_at(Vector2(670,563))
+	assert(not desk.modal and desk.role_theme==Art.NOVA)
+	await process_frame
+	click_at(Vector2(1593,193))
+	assert(desk.modal)
+	click_at(Vector2(1230,563))
+	assert(not desk.modal and desk.role_theme==Art.FANREN)
 	var prizes:=Session.defaults(4)
 	for i in 4:
 		assert(desk.people[i].actor==Art.TOTAL+i)
