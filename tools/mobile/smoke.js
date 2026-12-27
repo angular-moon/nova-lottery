@@ -15,6 +15,7 @@ const iphone = engine==='webkit';
 const profile = pw.devices[iphone ? 'iPhone 15' : 'Pixel 7'];
 const practice = process.argv.includes('--practice');
 const record = practice && process.argv.includes('--record');
+const software = process.env.GITHUB_ACTIONS === 'true' && !record;
 const dir = path.join(scratch,engine);
 fs.mkdirSync(dir,{recursive:true});
 
@@ -25,16 +26,25 @@ async function main() {
   const url = process.env.NOVA_TEST_URL || 'http://127.0.0.1:'+server.address().port+'/';
   let browser, page;
   const errors = [];
-  const snap = name=>page.screenshot({path:path.join(dir,name+'.jpg'),scale:'css',type:'jpeg',quality:93,timeout:30000});
+  const snap = name=>page.screenshot({path:path.join(dir,name+'.jpg'),scale:'css',type:'jpeg',quality:93});
   try {
     browser = await (iphone ? pw.webkit.launch() : pw.chromium.launch({channel:'chrome',args:['--enable-gpu']}));
     const recordVideo=record ? {dir:path.join(scratch,'recordings'), size:{
       width:profile.viewport.width + profile.viewport.width % 2, height:profile.viewport.height + profile.viewport.height % 2
     }} : undefined;
-    const context = await browser.newContext({...profile,deviceScaleFactor:process.env.GITHUB_ACTIONS ? 1 : profile.deviceScaleFactor,acceptDownloads:true,recordVideo});
+    const context = await browser.newContext({...profile,deviceScaleFactor:software ? 1 : profile.deviceScaleFactor,acceptDownloads:true,recordVideo});
     page = await context.newPage();
     const startTime=Date.now();
-    page.setDefaultTimeout(25000);
+    page.setDefaultTimeout(software ? 90000 : 25000);
+    if (software) {
+      // Only reduce the WebGL backing buffer on CPU-only runners. Keep the
+      // device viewport, touch targets, CSS layout and exported files intact.
+      await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+        const canvas = document.querySelector('#canvas');
+        canvas.width = 384;
+        canvas.height = 216;
+      }, { once: true }));
+    }
     let msgs = 0;
     page.on('console',msg=>{
       const text=msg.text().slice(0,300);
@@ -47,7 +57,7 @@ async function main() {
     const tap = (a,i)=>btn(a,i).tap();
     const submit = ()=>page.locator('#submitBar button').tap();
     const phase = async name=>{
-      await page.locator('#show[data-phase="'+name+'"]').waitFor({timeout:45000});
+      await page.locator('#show[data-phase="'+name+'"]').waitFor({timeout:software ? 120000 : 45000});
       console.log(name,await page.locator('#rank').innerText());
     };
     const csv = async pending=>{
@@ -61,7 +71,7 @@ async function main() {
     };
     console.log(engine,browser.version(),profile.viewport);
     await page.goto(url);
-    await page.locator('#desk').waitFor({timeout:35000});
+    await page.locator('#desk').waitFor({timeout:software ? 90000 : 35000});
     await snap('home');
     console.log('boot',await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio,canvas.width,canvas.height]));
     if(practice) {
