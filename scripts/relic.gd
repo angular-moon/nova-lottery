@@ -47,7 +47,7 @@ func setup(font_: Font, library: Portraits):
 	if library.fanren:
 		brush=library.calligraphy
 		layer(preload("res://shaders/fanren_frame.gdshader"),0.,4).set_shader_parameter("panel",load("res://art/fanren_jade.png"))
-		layer(preload("res://shaders/fanren_portrait.gdshader"),.032,5)
+		layer(preload("res://shaders/fanren_portrait.gdshader"),.032,5).set_shader_parameter("green_cutout",load("res://art/fanren_mupeiling_green.png"))
 		layer(preload("res://shaders/fanren_caption.gdshader"),.023,6)
 	else:
 		layer(ENGRAVING,0.,4)

@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, depth_draw_never, fog_disabled, cull_back;
 #include "res://shaders/foil.gdshaderinc"
 uniform sampler2D heroes : source_color,filter_linear_mipmap,repeat_disable;
+uniform sampler2D green_cutout : source_color,filter_linear_mipmap,repeat_disable;
 uniform vec4 cell_rect;
 // Public roster number, independent of page and prize.
 uniform int role_number;
@@ -9,9 +10,19 @@ uniform int role_number;
 // The model sheets have a white matte. Remove it in display space at the
 // silhouette only. Keep the face, silver hair and light embroidery opaque.
 vec4 portrait(vec2 uv, vec2 src){
+    if(role_number==73){
+        // Center the original, unwarped close-up on the midpoint of the eyes.
+        // Use design coordinates so a mobile import can downsize the cutout.
+        vec4 bust=texture(green_cutout,uv);
+        vec2 face=(uv*vec2(1122.,1402.)-vec2(433.,621.))/2.144+vec2(199.,250.);
+        vec2 oval=face-vec2(225.,259.);
+        oval.x-=.18*oval.y;
+        float weight=1.-smoothstep(.78,1.,length(oval/vec2(115.,163.)));
+        vec3 original=texture(heroes,face/vec2(513.,605.)).rgb;
+        return vec4(mix(bust.rgb,original,weight)*bust.a,bust.a);
+    }
     vec4 sample_rgba=texture(heroes,uv);
-    // Both Mu Peiling portraits have a true alpha channel, including loose strands.
-    if(role_number==73 || role_number==107) return vec4(sample_rgba.rgb*sample_rgba.a,sample_rgba.a);
+    if(role_number==107) return vec4(sample_rgba.rgb*sample_rgba.a,sample_rgba.a);
     vec3 color=sample_rgba.rgb;
     vec3 rgb=OUTPUT_IS_SRGB?color:sqrt(color);
     float gray=min(rgb.r,min(rgb.g,rgb.b));
@@ -63,14 +74,12 @@ void fragment(){
     float height=role_number==49?.79:.835;
     if(role_number==74) height=.74;
     if(role_number==68) height=.894;
+    if(role_number==73){
+        height=.858;
+        q.x-=.055;
+    }
     if(role_number==107) q.x-=.032;
     vec2 src=(q+vec2(0.,height))/vec2(1.034,1.2925)+vec2(.5,0.);
-    if(role_number==73){
-        // Give her leftward gaze room. Keep the narrow face framing used by the
-        // circular avatar and ease back to full width at the shoulders.
-        float head=1.-smoothstep(.66,.86,src.y);
-        src.x=mix(src.x,.5+(src.x-.60)*1.08,head);
-    }
     // Yinyue's ear tips sit in the outer corners of the bust. Scale those
     // corners around the roots, keeping the fringe, eyes and cheek line fixed.
     if(role_number==52 || role_number==91){

@@ -274,7 +274,9 @@ func run():
 	desk.request_start(true)
 	await wait_ready()
 	var green:=app.stage.library.texture(72) as Texture2D
-	assert(green.resource_path=="res://art/fanren_mupeiling_green.png")
+	assert(green.resource_path=="res://art/fanren_mupeiling_green_ref.png")
+	var crop_size:=Art.face(72).size*green.get_size()
+	assert(is_equal_approx(crop_size.x,crop_size.y))
 	assert(green!=app.stage.library.texture(106))
 	assert(Art.bounds(72).encloses(Art.face(72)) and Art.face(72).has_area())
 	await draw("green-red")
@@ -283,6 +285,9 @@ func run():
 	for card in app.stage.collection.active_cards:
 		assert(card.tier==0 and card.surfaces[1].get_shader_parameter("role_number")==card.actor+1)
 		assert(card.surfaces[1].get_shader_parameter("heroes")==app.stage.library.texture(card.actor))
+		if card.actor==72:
+			var cutout:Texture2D=card.surfaces[1].get_shader_parameter("green_cutout")
+			assert(cutout.resource_path=="res://art/fanren_mupeiling_green.png")
 		costumes[card.actor+1]=card.title
 	assert(costumes=={73:"唐忆南",107:"金书瑶"})
 	await stop()

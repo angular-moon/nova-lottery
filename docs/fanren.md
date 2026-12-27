@@ -36,7 +36,7 @@
 - 65 号白衣人物与 101 号红袍人物分别对应云露老魔和合欢老魔，见[第 204 集师兄弟同场画面](https://rmji.fyi/zh/news/ep-204-old-debts/)。65 号保留原始文件名。
 - 97 至 100 号配合[第 201 集人物](https://rmji.wiki/zh/recaps/201/#cast)、[覃温人物图鉴](https://map.selfmate.cn/people/qinwen/)和[第 206 集](https://rmji.wiki/zh/recaps/206/)核对。房宗主使用动画名「房坤」。
 - 101 至 106 号对应[第 199 集魔道六宗会盟](https://rmji.wiki/zh/recaps/199/#cast)。怜门主和杜宗主使用[动画中的称谓](https://rmji.wiki/zh/sects/devil-dao/)。
-- 第 7 页首张是 73 号[慕沛灵·绿衣](../art/fanren_mupeiling_green.png)，第 15 页末张是 107 号[慕沛灵·红衣](../art/fanren_mupeiling_red.png)。两套造型使用各自的立绘和抽奖头像，旧活动沿用原编号。指定 73 号的记录会显示新的绿衣造型。
+- 第 7 页首张是 73 号[慕沛灵·绿衣](../preview/fanren-73-card.png)，第 15 页末张是 107 号[慕沛灵·红衣](../art/fanren_mupeiling_red.png)。两套造型使用各自的立绘和抽奖头像，旧活动沿用原编号。指定 73 号的记录会显示新的绿衣造型。
 
 [查看绿衣四档卡面](../preview/fanren-green-compare.png) · [查看绿衣与红衣同轮中奖](../preview/fanren-green-red.png)
 
@@ -68,7 +68,7 @@
 | 70 | 风希 | 男 | `贵人鸟风息.png` |
 | 71 | 温夫人 | 女 | `温夫人.png` |
 | 72 | 王蝉 | 男 | `王婵.jpg` |
-| 73 | 慕沛灵·绿衣 | 女 | `art/fanren_mupeiling_green.png` |
+| 73 | 慕沛灵·绿衣 | 女 | `art/fanren_mupeiling_green_ref.png`、`art/fanren_mupeiling_green.png` |
 | 74 | 钟吾 | 男 | `肿吴.png` |
 | 75 | 陈巧倩 | 女 | `青绿汉服女子角色设定图.png` |
 | 76 | 青易 | 男 | `青易.png` |
@@ -113,7 +113,7 @@ godot --headless --path . --script res://tools/pack_fanren.gd -- 'D:\GitHub\fan-
 godot --headless --path . --import
 ```
 
-[人物着色器](../shaders/fanren_portrait.gdshader)在显示时去除白底，为宋玉的白色发冠和耳饰单独保留高光。73 号和 107 号直接使用透明通道。银月的两套造型在耳根附近局部缩小耳尖，保留脸部比例。背景、飞剑和卡底使用 imagegen 生成，提示词见 [主题美术记录](../art/fanren-prompts.txt)。转载或再分发相关素材前，请查看[第三方使用说明](../ASSET_LICENSES.md#第三方使用说明)。
+[人物着色器](../shaders/fanren_portrait.gdshader)在显示时去除白底，为宋玉的白色发冠和耳饰单独保留高光。73 号以双眼中点为基准，等比对齐[用户提供的近照](../art/fanren_mupeiling_green_ref.png)和[透明立绘](../art/fanren_mupeiling_green.png)。卡面五官和抽奖圆头像直接取自近照，发顶、衣肩及轮廓使用透明立绘。107 号沿用红衣立绘的透明通道。银月的两套造型在耳根附近局部缩小耳尖，保留脸部比例。背景、飞剑和卡底使用 imagegen 生成，提示词见 [主题美术记录](../art/fanren-prompts.txt)。转载或再分发相关素材前，请查看[第三方使用说明](../ASSET_LICENSES.md#第三方使用说明)。
 
 运行 `node nova.js test --with-display` 检查图鉴翻页、236 种造型和档位组合、中奖名单及原版切换。用下面两条命令依次生成实机截图和编号图。截图存放于 `.tmp/review/`。
 
