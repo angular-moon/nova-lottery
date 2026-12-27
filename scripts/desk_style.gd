@@ -10,6 +10,7 @@ const RED:=Color("ff948c")
 const EDGE:=Color("313f60")
 const PANEL:=Color("111b35f5")
 const FIELD:=Color("0a1228")
+const Tags=preload("res://scripts/tags.gd")
 const Grades=preload("res://scripts/grades.gd")
 const Brand=preload("res://scripts/branding.gd")
 const Art=preload("res://scripts/hud_art.gd")
@@ -353,7 +354,7 @@ func style_picker(picker:FileDialog,roster_dir:String,package_dir:String,picture
 	paths["桌面"]=OS.get_system_dir(OS.SYSTEM_DIR_DESKTOP)
 	paths["文档"]=OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
 	paths["下载"]=OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
-	if FileAccess.file_exists(package_dir.path_join("employees.example.csv")):
+	if FileAccess.file_exists(package_dir.path_join("participants.example.csv")):
 		paths["模板目录"]=package_dir
 	if roster_dir:
 		paths["名单目录"]=roster_dir

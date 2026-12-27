@@ -48,7 +48,7 @@ el('receive').onclick=async()=>{
     key='';
     if(!res.ok) return expire();
     const text=await res.text(), packet=JSON.parse(text);
-    if(packet.format!=='nova-rosters'||packet.version!==1||packet.rosters.length!==1) return expire();
+    if(packet.format!=='nova-rosters'||packet.version!==2||packet.rosters.length!==1) return expire();
     const roster=packet.rosters[0];
     el('name').textContent=roster.title;
     el('status').textContent='已接收 '+roster.people.length+' 人 · 二维码已失效';

@@ -256,7 +256,7 @@ function exportApk(pkg, run, work, font, profile) {
     fs.copyFileSync(source, path.join(legal, path.parse(name).name + '.txt'));
   }
   fs.copyFileSync(path.join(__dirname, 'README.md'), path.join(pkg, 'README.md'));
-  fs.copyFileSync(path.join(work, 'employees.example.csv'), path.join(pkg, 'employees.example.csv'));
+  fs.copyFileSync(path.join(work, 'participants.example.csv'), path.join(pkg, 'participants.example.csv'));
   const raw = path.join(work, 'unsigned.apk');
   const aligned = path.join(work, 'aligned.apk');
   const apk = path.join(pkg, apkName);

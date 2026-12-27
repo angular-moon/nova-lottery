@@ -68,8 +68,8 @@ func _initialize():
 func _rosters(path:String) -> bool:
 	var library := Library.new(path)
 	var events := Store.new(path)
-	var original:Array = Library.Files.read_roster("res://employees.example.csv").people
-	var name := "运营 / 年会"
+	var original:Array = Library.Files.read_roster("res://participants.example.csv").people
+	var name := "星河 / 派对"
 	var event := {"title":name, "people":original, "records":[{"id":1}]}
 	assert(not events.save(event))
 	assert(library.list_rosters().entries.is_empty())
@@ -99,7 +99,7 @@ func _rosters(path:String) -> bool:
 	assert(events.load_event(event.key).event == event)
 	assert(not events.delete_event(event.key, event.revision))
 	assert(events.list_events().is_empty() and library.list_rosters().entries.size() == 1)
-	var full:Array = Library.Files.paste_roster("员工\n".repeat(1024)).people
+	var full:Array = Library.Files.paste_roster("参与者\n".repeat(1024)).people
 	assert(not library.save_roster("全员", full).issue)
 	var large:Dictionary = reopened.list_rosters().entries.filter(func(row):return row.title=="全员")[0]
 	assert(reopened.load_roster("全员", large.version).people == full)
@@ -120,9 +120,9 @@ func _roster_transfer(path:String) -> bool:
 	var events := Store.new(path)
 	var target_path := path.path_join("other")
 	var target := Library.new(target_path)
-	var name := "年会".repeat(16)
-	var people := [{"code":"0007","title":"林,夏","team":"研发","sex":"男","actor":0},
-		{"code":"A-09","title":"林,夏","team":"","sex":"","actor":47}]
+	var name := "派对".repeat(16)
+	var people := [{"code":"0007","title":"林,夏","tags":["星河组","志愿者"],"sex":"男","actor":0},
+		{"code":"A-09","title":"林,夏","tags":[],"sex":"","actor":47}]
 	var local := [people[1]]
 	var event := {"title":name, "people":people, "records":[{"id":1}], "prizes":[{"name":"抽奖专用"}]}
 	assert(not events.save(event) and not source.save_roster(name, people).issue)
@@ -131,7 +131,7 @@ func _roster_transfer(path:String) -> bool:
 	var single := source.export_transfer([first])
 	assert(not single.issue and single.filename and single.bytes.slice(0,3) != PackedByteArray([239,187,191]))
 	var packet:Dictionary = JSON.parse_string(single.bytes.get_string_from_utf8())
-	assert(packet.size() == 3 and packet.format == "nova-rosters" and packet.version == 1)
+	assert(packet.size() == 3 and packet.format == "nova-rosters" and packet.version == Library.ROSTER_FORMAT)
 	assert(packet.rosters.size() == 1 and packet.rosters[0].size() == 2 and packet.rosters[0].title == name)
 	var decoded := Library.decode_transfer(single.bytes)
 	assert(not decoded.issue and decoded.rosters[0].people == people and decoded.rosters[0].people[1].actor is int)
@@ -159,7 +159,11 @@ func _roster_transfer(path:String) -> bool:
 		var changed := packet.duplicate(true)
 		changed.rosters[0].people[0].actor = actor
 		assert(target.prepare_import(JSON.stringify(changed).to_utf8_buffer()).issue)
-	for patch in [{"version":2}, {"format":"activity"}]:
+	for tags in [null, "单个", [1], [""], ["重复","重复"], ["空格 "], ["甲,乙"], ["甲、乙"], ["甲".repeat(126),"乙丙"]]:
+		var changed := packet.duplicate(true)
+		changed.rosters[0].people[0].tags = tags
+		assert(target.prepare_import(JSON.stringify(changed).to_utf8_buffer()).issue)
+	for patch in [{"version":1}, {"format":"activity"}]:
 		assert(target.prepare_import(JSON.stringify(packet.merged(patch,true)).to_utf8_buffer()).issue)
 	var large := PackedByteArray()
 	large.resize(Library.TRANSFER_LIMIT + 1 - single.bytes.size())
@@ -203,7 +207,7 @@ func _roster_transfer(path:String) -> bool:
 func _themed_transfer(path:String) -> bool:
 	const Art = Library.Files.Portraits
 	var library := Library.new(path)
-	var csv := "工号,姓名,性别,角色编号,备用角色编号\n01,甲,男,49,01\n02,乙,女,05,107\n03,丙,女,73,".to_utf8_buffer()
+	var csv := "编号,姓名,性别,角色编号,备用角色编号\n01,甲,男,49,01\n02,乙,女,05,107\n03,丙,女,73,".to_utf8_buffer()
 	var result := Library.decode_transfer(csv, "两种主题.csv")
 	assert(not result.issue and result.rosters.size() == 1)
 	var people:Array = result.rosters[0].people
@@ -229,18 +233,18 @@ func _themed_transfer(path:String) -> bool:
 		var bad:Array = result.rosters.duplicate(true)
 		bad[0].people[0].other_actor = invalid
 		assert(Library.encode_transfer(bad).issue)
-		var packet := {"format":"nova-rosters", "version":1, "rosters":bad}
+		var packet := {"format":"nova-rosters", "version":Library.ROSTER_FORMAT, "rosters":bad}
 		assert(Library.decode_json_transfer(JSON.stringify(packet).to_utf8_buffer()).issue)
 	print("PASS themed library entries, CSV, Excel and JSON transfers, alternate role validation")
 	return true
 
 func _csv_transfer(path:String) -> bool:
 	var library := Library.new(path)
-	var csv := '\ufeff姓名,工号,性别,角色编号,部门\r\n"林,夏",0007,女,05,运营'.to_utf8_buffer()
-	var people := [{"title":"林,夏","code":"0007","sex":"女","actor":4,"team":"运营"}]
+	var csv := '\ufeff姓名,编号,性别,角色编号,标签\r\n"林,夏",0007,女,05,星河组、志愿者'.to_utf8_buffer()
+	var people := [{"title":"林,夏","code":"0007","sex":"女","actor":4,"tags":["星河组","志愿者"]}]
 	assert(Library.decode_transfer(csv).issue and Library.decode_json_transfer(csv).issue)
 	var names := {
-		"C:\\部门\\年会.一组.CSV":"年会.一组", "123.csv":"123", "166":"导入名单",
+		"C:\\标签\\派对.一组.CSV":"派对.一组", "123.csv":"123", "166":"导入名单",
 		"content://provider/document/8821":"导入名单",
 		"content://provider/document/primary%3ADownload%2F%E8%BF%90%E8%90%A5.csv?x=1":"运营",
 		"运\n营.csv":"运营", "长".repeat(40)+".csv":"长".repeat(32)
@@ -248,13 +252,13 @@ func _csv_transfer(path:String) -> bool:
 	for filename in names:
 		var result := Library.decode_transfer(csv, filename)
 		assert(not result.issue and result.rosters == [{"title":names[filename],"people":people}])
-	var bad := library.prepare_import(csv + "\n小何,0007".to_utf8_buffer(), "年会.csv")
+	var bad := library.prepare_import(csv + "\n小何,0007".to_utf8_buffer(), "派对.csv")
 	assert(bad.issue.contains("重复") and not bad.rosters)
-	var plan := library.prepare_import(csv, "年会.csv")
+	var plan := library.prepare_import(csv, "派对.csv")
 	assert(not plan.issue and plan.preview.contains("只保存到名单库") and not library.list_rosters().entries)
 	assert(library.import_rosters(plan.rosters).count == 1)
-	var again := library.prepare_import(csv, "年会.csv")
-	assert(again.preview.contains("同名名单") and again.rosters[0].title != "年会")
+	var again := library.prepare_import(csv, "派对.csv")
+	assert(again.preview.contains("同名名单") and again.rosters[0].title != "派对")
 	assert(library.import_rosters(again.rosters).count == 1 and library.list_rosters().entries.size() == 2)
 	var json := Library.encode_transfer(plan.rosters)
 	var excel := Library.encode_transfer(plan.rosters + again.rosters, true)
@@ -315,8 +319,8 @@ func _test(path: String, token: String) -> bool:
 	assert(store.save({"title":"测试", "revision":1}))
 	var people := []
 	for n in 1024:
-		people.append({"code": "%05d" % n, "title": "测试员工 %d" % n, "actor": n % 48})
-	var event := {"title": "测试年会", "people": people, "records": [], "enabled": true, "large": 9007199254740993}
+		people.append({"code": "%05d" % n, "title": "测试参与者 %d" % n, "actor": n % 48})
+	var event := {"title": "测试派对", "people": people, "records": [], "enabled": true, "large": 9007199254740993}
 	assert(store.save(event).is_empty())
 	assert(event.revision == 1 and event.updated and event.key)
 	var stale: Dictionary = Store.new(path).load_event(event.key).event

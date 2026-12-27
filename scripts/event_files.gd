@@ -1,7 +1,8 @@
 extends RefCounted
 
 const Portraits = preload("res://scripts/portraits.gd")
-const COLUMNS := ["工号", "姓名", "部门", "性别", "角色编号"]
+const Tags = preload("res://scripts/tags.gd")
+const COLUMNS := ["编号", "姓名", "标签", "性别", "角色编号"]
 const OTHER_ROLE := "备用角色编号"
 # Shared lists retain their original IDs until the user chooses an event theme.
 const LIBRARY := "library"
@@ -17,7 +18,7 @@ static func read_roster(path:String, role_theme:=Portraits.NOVA) -> Dictionary:
 	elif file.get_length() == 0:
 		roster.issue = "名单文件为空"
 	elif file.get_length() > MAX_BYTES:
-		roster.issue = "名单文件超过 8 MB，请只保留员工表，或另存为 UTF-8 CSV"
+		roster.issue = "名单文件超过 8 MB，请只保留参与名单，或另存为 UTF-8 CSV"
 	elif ext == "csv":
 		return read_csv_bytes(file.get_buffer(file.get_length()), role_theme)
 	elif ext == "xlsx":
@@ -42,7 +43,7 @@ static func edit_person(people:Array, index:int, values:Dictionary, role_theme:=
 	if index < 0 or index > people.size():
 		return {"issue":"未找到要编辑的人员", "people":[]}
 	var roster := Roster.new(role_theme, people, index)
-	roster.columns = {"工号":"code", "姓名":"title", "部门":"team", "性别":"sex", "角色编号":"role"}
+	roster.columns = {"编号":"code", "姓名":"title", "标签":"tags", "性别":"sex", "角色编号":"role"}
 	var row := values.duplicate()
 	for key in roster.columns.values():
 		if not row.get(key, "") is String:
@@ -51,7 +52,7 @@ static func edit_person(people:Array, index:int, values:Dictionary, role_theme:=
 		return {"issue":"请填写姓名", "people":[]}
 	if not row.get("code", "").strip_edges():
 		if index < people.size():
-			return {"issue":"请填写工号", "people":[]}
+			return {"issue":"请填写编号", "people":[]}
 		row.code = roster.next_code()
 	roster.add_row(row, 1)
 	if roster.issue:
@@ -61,7 +62,7 @@ static func edit_person(people:Array, index:int, values:Dictionary, role_theme:=
 		updated.append(roster.people[0])
 	else:
 		var person:Dictionary = roster.people[0]
-		# Editing a name or department must not reset the other theme's role.
+		# Editing a name or tags must not reset the other theme's role.
 		if not person.has("other_actor") and people[index].has("other_actor"):
 			var other:int = people[index].other_actor
 			if not person.sex or person.sex == Portraits.gender(other):
@@ -71,7 +72,7 @@ static func edit_person(people:Array, index:int, values:Dictionary, role_theme:=
 
 static func paste_roster(text:String, existing:=[], role_theme:=Portraits.NOVA) -> Dictionary:
 	if text.length() > MAX_BYTES or text.to_utf8_buffer().size() > MAX_BYTES:
-		return {"issue":"名单超过 8 MB，请只粘贴员工名单"}
+		return {"issue":"名单超过 8 MB，请只粘贴名单内容"}
 	var roster := Roster.new(role_theme, existing)
 	var index := 0
 	var width := 0
@@ -82,7 +83,7 @@ static func paste_roster(text:String, existing:=[], role_theme:=Portraits.NOVA) 
 		if not width:
 			width = line.count("\t") + 1
 			if width == 1:
-				roster.add_row({0:"工号", 1:"姓名"}, 0)
+				roster.add_row({0:"编号", 1:"姓名"}, 0)
 		var values := {}
 		if width > 1:
 			if width > 16384 or line.count("\t") >= width:
@@ -92,34 +93,34 @@ static func paste_roster(text:String, existing:=[], role_theme:=Portraits.NOVA) 
 				values[i] = cells[i]
 		else:
 			if line.contains("\t"):
-				return {"issue":"多列名单需要在首行填写工号和姓名表头"}
+				return {"issue":"多列名单需要在首行填写编号和姓名表头"}
 			values = {0:roster.next_code(), 1:line}
 		roster.add_row(values, index)
 		if roster.issue:
 			return {"issue":roster.issue}
 	if roster.people.is_empty():
-		return {"issue":"请每行填写一位参与人的姓名"}
+		return {"issue":"请每行填写一位参与者的姓名"}
 	return {"issue":"", "people":existing + roster.people}
 
 static func write_template(path:String, role_theme:=Portraits.NOVA) -> String:
 	if role_theme==Portraits.FANREN:
 		return _save(path, [
 			COLUMNS,
-			["0012", "苏知远", "研发中心", "男", "49"],
-			["0013", "林雨桐", "设计中心", "女", "50"],
-			["0014", "何云舒", "运营中心", "女", "51"],
-			["0015", "叶星辰", "产品部", "", "52"],
+			["0012", "苏知远", "星河组、志愿者", "男", "49"],
+			["0013", "林雨桐", "晨曦组", "女", "50"],
+			["0014", "何云舒", "星河组", "女", "51"],
+			["0015", "叶星辰", "晨曦组、志愿者", "", "52"],
 		], 0)
 	return _save(path, [
 		COLUMNS,
-		["0012", "苏知远", "研发中心", "男", "01"],
-		["0013", "林雨桐", "设计中心", "女", "05"],
-		["0014", "何沐阳", "运营中心", "男", ""],
-		["0015", "叶星辰", "产品部", "", ""],
+		["0012", "苏知远", "星河组、志愿者", "男", "01"],
+		["0013", "林雨桐", "晨曦组", "女", "05"],
+		["0014", "何沐阳", "星河组", "男", ""],
+		["0015", "叶星辰", "晨曦组、志愿者", "", ""],
 	], 0)
 
 static func write_results(path:String, event:Dictionary) -> String:
-	var rows := [["活动", "开奖时间", "轮次", "奖项", "奖品", "工号", "姓名", "部门", "角色编号", "状态", "作废时间", "作废原因"]]
+	var rows := [["活动", "开奖时间", "轮次", "奖项", "奖品", "编号", "姓名", "标签", "角色编号", "状态", "作废时间", "作废原因"]]
 	for rec in event.records:
 		var person:Dictionary = event.people[int(rec.id)]
 		var prize:Dictionary = event.prizes[int(rec.rank)]
@@ -127,7 +128,7 @@ static func write_results(path:String, event:Dictionary) -> String:
 		var void_at:String = rec.get("void_at", "")
 		var valid := reason.is_empty() and void_at.is_empty()
 		rows.append([event.title, rec.at, int(rec.round), prize.name, prize.gift,
-			person.code, person.title, person.team, int(person.actor) + 1,
+			person.code, person.title, "、".join(person.tags), int(person.actor) + 1,
 			"有效" if valid else "作废", void_at, reason])
 	return _save(path, rows, 5)
 
@@ -189,7 +190,7 @@ class Roster:
 
 	func result() -> Dictionary:
 		if not issue and people.is_empty():
-			issue = "请在首行写工号和姓名，在下方填写 1 至 1024 人"
+			issue = "请在首行写编号和姓名，在下方填写 1 至 1024 人"
 		# Never return the valid prefix of an invalid roster.
 		return {"people":[] if issue else people, "issue":issue}
 
@@ -226,7 +227,7 @@ class Roster:
 			add_row(row, index)
 
 	# Fields shown on badges must be single-line. Reject malformed quoting
-	# instead of letting the parser consume the next employee's row.
+	# instead of letting the parser consume the next participant's row.
 	func _csv_row(line:String, index:int) -> PackedStringArray:
 		var cells := PackedStringArray()
 		var pos := 0
@@ -268,8 +269,8 @@ class Roster:
 						issue = "第 %d 行表头重复，发现多个「%s」列" % [index, name]
 						return
 					columns[name] = i
-			if not columns.has("工号") or not columns.has("姓名"):
-				issue = "第 %d 行缺少工号或姓名列，请使用名单模板" % index
+			if not columns.has("编号") or not columns.has("姓名"):
+				issue = "第 %d 行缺少编号或姓名列，请使用名单模板" % index
 			return
 		if used.size() >= MAX_PEOPLE:
 			issue = "第 %d 行超出上限，名单最多支持 1024 人" % index
@@ -281,19 +282,19 @@ class Roster:
 				issue = "第 %d 行「%s」含有换行或控制字符" % [index, name]
 				return
 			fields[name] = value.strip_edges()
-		var code:String = fields["工号"]
+		var code:String = fields["编号"]
 		var title:String = fields["姓名"]
-		var team:String = fields["部门"]
+		var tag_text:String = fields["标签"]
 		var sex:String = fields["性别"]
 		var selected:String = fields["角色编号"]
 		if not code or not title:
-			issue = "第 %d 行缺少姓名或工号" % index
+			issue = "第 %d 行缺少姓名或编号" % index
 			return
-		if code.length() > 64 or title.length() > 64 or team.length() > 128:
-			issue = "第 %d 行内容过长，工号和姓名各限 64 字，部门限 128 字" % index
+		if code.length() > 64 or title.length() > 64 or tag_text.length() > Tags.MAX_LENGTH:
+			issue = "第 %d 行内容过长，编号和姓名各限 64 字，标签限 128 字" % index
 			return
 		if used.has(code):
-			issue = "第 %d 行工号与第 %d 行重复" % [index, used[code]] if used[code] else "第 %d 行工号与现有名单重复" % index
+			issue = "第 %d 行编号与第 %d 行重复" % [index, used[code]] if used[code] else "第 %d 行编号与现有名单重复" % index
 			return
 		if sex not in ["男", "女", ""]:
 			issue = "第 %d 行性别请填写男、女或留空" % index
@@ -309,7 +310,7 @@ class Roster:
 			if sex and Portraits.gender(actor) != sex:
 				issue = "第 %d 行角色与性别不匹配" % index
 				return
-		var person := {"code":code, "title":title, "team":team, "sex":sex, "actor":actor}
+		var person := {"code":code, "title":title, "tags":Tags.parse(tag_text), "sex":sex, "actor":actor}
 		var backup:String = row.get(columns.get(OTHER_ROLE, -1), "").strip_edges()
 		if backup:
 			if not selected or not backup.is_valid_int() or backup.length() > 8 or backup.to_int() < 1 or backup.to_int() > limit:
@@ -510,9 +511,9 @@ class Workbook:
 				value = strings[value.to_int()]
 			elif cell_type in ["", "n"] and value:
 				value = value.trim_suffix(".0")
-				if roster.columns.get("工号", -1) == column:
+				if roster.columns.get("编号", -1) == column:
 					if not value.is_valid_int() or value.length() > 15:
-						roster.issue = "第 %d 行工号可能存在精度损失，请把原始工号按文本填写" % line
+						roster.issue = "第 %d 行编号可能存在精度损失，请把原始编号按文本填写" % line
 						return
 					value = value.lpad(widths.get(cell_style, 0), "0")
 			if value.strip_edges():

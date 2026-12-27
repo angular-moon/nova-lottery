@@ -46,9 +46,66 @@ func _mouse_drag(start:Vector2):
 	release.position=move.position
 	window.push_input(release,true)
 
-func _settle():
-	for i in 5:
+func _settle(frames:=5):
+	for i in frames:
 		await window.get_tree().process_frame
+
+# A popup can dismiss on the emulated mouse press, before the scroller
+# forwards the touch on release. A same-frame tap misses that sequence.
+func _tap(point:Vector2):
+	for pressed in [true,false]:
+		var touch:=InputEventScreenTouch.new()
+		touch.pressed=pressed
+		touch.position=point
+		_send(touch)
+		await _settle(2)
+
+func _check_pickers(content:VBoxContainer,count:int):
+	await _settle()
+	var page:ScrollContainer=content.get_parent()
+	var pickers:=content.find_children("*","OptionButton",true,false)
+	assert(pickers.size()==count)
+	for picker:OptionButton in pickers:
+		# At mid-screen in landscape a long menu fits neither above nor below.
+		page.scroll_vertical+=roundi(picker.get_global_rect().get_center().y-page.get_global_rect().get_center().y)
+		await _settle()
+		var rect:=picker.get_global_rect()
+		var popup:=picker.get_popup()
+		var margin:=picker.get_theme_constant("arrow_margin")
+		assert(margin>=10 and page.get_global_rect().encloses(rect))
+		var arrow:=Vector2(rect.end.x-margin-picker.get_theme_icon("arrow").get_width()*.5,rect.get_center().y)
+		await _tap(arrow)
+		assert(popup.visible)
+		var menu:=Rect2(popup.position,popup.size)
+		assert(not menu.intersects(rect) and window.get_visible_rect().encloses(menu),picker.text)
+		# Pick the last row first so a tap leaking into the first row can't go unnoticed.
+		await _tap(menu.position+menu.size*Vector2(.5,1.-.5/picker.item_count))
+		assert(not popup.visible and picker.selected==picker.item_count-1)
+		var changes:=[]
+		var track:=func():changes.append(popup.visible)
+		popup.visibility_changed.connect(track)
+		await _tap(rect.get_center())
+		assert(popup.visible)
+		await _tap(rect.get_center())
+		popup.visibility_changed.disconnect(track)
+		assert(changes==[true,false] and not picker.button_pressed and picker.selected==picker.item_count-1)
+
+func _dropdowns(app,viewport:Vector2i):
+	window.size=viewport
+	app.import_result(app.docs.paste("编号\t姓名\t标签\n1\t甲\t星河组、志愿者"))
+	await _check_pickers(app.body,2)
+	assert(app.role_theme==app.Portraits.FANREN and app.motion==app.Motion.NAMES.size()-1)
+	var picker:OptionButton=app.body.find_child("RoleTheme",true,false)
+	for state in ["normal","hover","pressed","hover_pressed"]:
+		var panel:StyleBoxFlat=picker.get_theme_stylebox(state)
+		assert(panel.border_color==app.GOLD and panel.border_width_right>0)
+	app.edit_prize(0)
+	await _check_pickers(app.fields,4)
+	app.close_sheet()
+	app.edit_person(0)
+	await _check_pickers(app.fields,1)
+	app.close_sheet()
+	app.new_draft()
 
 func _fling(scroller:ScrollContainer,point:Vector2):
 	var press:=InputEventScreenTouch.new()
@@ -74,7 +131,8 @@ func run(app):
 	var original:=window.size
 	var emulation:=Input.emulate_mouse_from_touch
 	Input.emulate_mouse_from_touch=true
-	window.size=Vector2i(872,412)
+	await _dropdowns(app,Vector2i(412,824))
+	await _dropdowns(app,Vector2i(872,412))
 	await _settle()
 	var page:ScrollContainer=app.body.get_parent()
 	var area:=page.get_global_rect()

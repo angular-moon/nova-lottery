@@ -447,7 +447,7 @@ func refresh():
 				ui.grow(item)
 				var block:Container=ui.row(item,4) if small else ui.column(item,1)
 				ui.centered(block,person.title,17,ui.GOLD)
-				var detail:String=person.code if small else person.code+"  ·  "+(person.team if person.team else "未填部门")
+				var detail:String=person.code if small else person.code+"  ·  "+Session.Tags.text(person.tags)
 				ui.centered(block,detail,12,ui.MUTED)
 	# Break between names, never in the middle of a winner's name.
 	var line:String="  ·  ".join(names) if won else session.data.brand.message

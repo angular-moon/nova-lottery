@@ -74,7 +74,7 @@ func inscribe():
 		return
 	var fg := Color(METALS[tier]).lightened(.27)
 	# Only gallery cards carry a role name. During a draw and in history the
-	# same surface shows the employee, their department and their ID.
+	# same surface shows the participant, their tags and their ID.
 	if brush and subtitle.is_empty():
 		var point:=mini(183,862/maxi(1,title.length()))
 		letters.draw_string(brush,Vector2(0,146+point*.39),title,HORIZONTAL_ALIGNMENT_CENTER,900,point,Color("fff0ce"))

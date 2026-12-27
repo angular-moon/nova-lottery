@@ -74,15 +74,19 @@ APK 声明 `android.permission.CAMERA` 和 `android.permission.INTERNET`。首�
 
 - `node nova.js test android` 在临时项目测试名单库的 CSV、Excel 和 NOVA JSON 导入、预览和选用，以及粘贴表格、奖项配置、存档重载、作废和导出。需要前面构建缓存中的中文字体与许可，可由任一网页版的构建准备。该步骤无需 SDK 或连接手机。
 - `node nova.js test android --with-display` 追加电脑端窗口测试，检查舞台取消、锁定重播、画质和横竖屏切换。
-- 将 APK 传到目标手机安装。离线打开「名单库」，点「下载模板」保存 CSV，再用「导入名单」选取文件。用虚构名单检查「确认导入」仅入库、空草稿单份名单可「导入并选用」、已有人员时选用需确认替换。再测试键盘、彩排和正式开奖。锁定并看到结果后，先不确认，关闭应用再从历史活动重播。核对人选与顺序，确认后导出 CSV 并检查工号。覆盖安装前后再核对历史活动。
+- 将 APK 传到目标手机安装。离线打开「名单库」，点「下载模板」保存 CSV，再用「导入名单」选取文件。用虚构名单检查「确认导入」仅入库、空草稿单份名单可「导入并选用」、已有参与者时选用需确认替换。再测试键盘、彩排和正式开奖。锁定并看到结果后，先不确认，关闭应用再从历史活动重播。核对人选与顺序，确认后导出 CSV 并检查参与者编号和标签。覆盖安装前后再核对历史活动。
 - 在可信局域网内用电脑分享一份虚构名单。手机打开「名单库」→「扫码接收」，先拒绝相机权限并确认仍可从文件导入，再允许权限并扫码。核对预览和同名另存结果，确认退出扫码后相机关闭、已领取的二维码无法重用。
 
 ## 启动网页版
 
-在仓库根目录执行 `node nova.js serve web` 或 `node nova.js serve mobile`，也可使用 `start web` 或 `start mobile`。这些命令读取已构建的目录，不需要 Godot。默认仅监听本机回环地址。供同一可信网络的手机访问时，先执行 `node nova.js serve mobile --addresses`，再用列出的实际网卡地址替换下方示例。
+在仓库根目录执行 `node nova.js start web` 或 `node nova.js start mobile`，也可用 `run` 代替 `start`。启动时会检查对应的发行目录，并将当前源码、素材和构建脚本等文件的内容摘要与 `BUILD.json` 中的 `sourceHash` 比对。包缺失、不完整、没有摘要或摘要不一致时，只重新构建所选版本。构建成功后才启动服务，失败时保留旧包。
+
+只有需要构建时才会调用 Godot，可用 `--console` 指定路径。默认离线构建，首次缺少模板或字体时加上 `--fetch-template`，例如 `node nova.js start web --fetch-template`。若要直接使用已有包，执行 `node nova.js serve web` 或 `node nova.js serve mobile`，跳过构建检查，无需 Godot。
+
+默认仅监听本机回环地址。供同一可信网络的手机访问时，先执行 `node nova.js start mobile --addresses`，再用列出的实际网卡地址替换下方示例。`--addresses` 只列出地址，不会构建或启动服务。`serve mobile` 也支持 `--addresses` 和 `--host`。
 
 ```sh
-node nova.js serve mobile --host 192.168.1.20
+node nova.js start mobile --host 192.168.1.20
 ```
 
 请在手机上打开输出的完整地址。电脑仅提供静态文件，名单与抽奖记录保存在发起活动的浏览器中。按 Ctrl+C 关闭服务。独立脚本 `node tools/web/build.js` 和 `node tools/mobile/build.js` 仍可使用，等价于相应的 CLI 构建命令。参阅 [PC 网页版](../tools/web/README.md) 和 [手机网页版](../tools/mobile/README.md)。
@@ -91,10 +95,10 @@ node nova.js serve mobile --host 192.168.1.20
 
 - 每个平台在 `build/` 下生成 ZIP 和同名目录。请交付 ZIP，尤其从 Windows 导出 Linux 或 macOS 时，压缩包内记录了 Unix 执行权限。若 Linux 解压工具丢失权限，可在解压目录执行 `chmod +x NOVA.x86_64`。
 - Windows 和 Linux 将 PCK 嵌入主程序。Windows 版未使用发行者证书签名，重建时会清理旧版的 `NOVA.pck`。macOS 的资源保留在应用包内，请勿拆分。通用版支持 Intel 和 Apple 芯片，使用 [Godot 内置临时签名](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_macos.html)，没有 Developer ID 签名和 Apple 公证，系统可能限制首次打开。
-- 桌面 ZIP 附[主持人操作单](NOVA.txt)和程序生成的虚构示例名单 `employees.example.csv`，网页版 ZIP 附 `README.md`、静态服务器、Windows 启动脚本和字体许可。Android ZIP 附已签名的 APK、示例名单、说明、哈希和字体许可。六个版本均包含[源码 MIT 许可证](../LICENSE)、[素材清单](../ASSET_LICENSES.md)、[第三方声明](../THIRD_PARTY_NOTICES.md)和 `GODOT_NOTICES.txt`。请保留这些声明。内置音乐和音效由 Codex 生成，随 NOVA 免费发行，使用范围见素材清单。
+- 桌面 ZIP 附[主持人操作单](NOVA.txt)和程序生成的虚构示例名单 `participants.example.csv`，网页版 ZIP 附 `README.md`、静态服务器、Windows 启动脚本和字体许可。Android ZIP 附已签名的 APK、示例名单、说明、哈希和字体许可。六个版本均包含[源码 MIT 许可证](../LICENSE)、[素材清单](../ASSET_LICENSES.md)、[第三方声明](../THIRD_PARTY_NOTICES.md)和 `GODOT_NOTICES.txt`。请保留这些声明。内置音乐和音效由 Codex 生成，随 NOVA 免费发行，使用范围见素材清单。
 - `BUILD.json` 记录目标平台、标签、完整提交号、工作区修改状态、引擎版本和存档格式。在桌面控制台的全屏按钮上悬停可查看构建标识。无 Git 信息时标记 `dev · source`，本地有改动时附加 `modified`。如 `v1.2.3` 或 `v1.2.3-rc1` 的标签会把 `1.2.3` 写入应用版本字段，其他格式使用 `0.0.0`，完整标签保留在构建标识中。
 - 脚本在 `.tmp/` 下创建独立项目，只复制项目配置、入口场景、脚本、着色器、窗口图标、12 张角色图集、音频总线、三首内置音乐和舞台音效。启动器和打包脚本共用 [资源清单](../tools/assets.js)，新增内置图集或音频时请同步更新。ZIP 从全新目录生成，排除真实名单、存档、自选曲目、自定义图片、测试文件和旧包内的其他文件。
-- 三个桌面目标共用一次资源导入。两个网页版分别在隔离的临时工程中导入资源和检查脚本，手机版单独缩小贴图。每个 ZIP 生成后，脚本将其解压到临时目录，逐项比对文件摘要与构建信息。网页版还检查启动资源、许可、HTML 引用和 WASM、PCK 文件头。桌面版在系统和架构匹配时运行解压出的程序，否则由本机 Godot 加载解压出的 PCK。首次启动用示例名单在独立目录创建活动并锁定一名中奖者，第二次启动从历史活动恢复、确认并导出。脚本核对两次的活动编号、工号、版本、待揭晓状态和 CSV。交叉导出的程序仍需在目标机实测。日志位于 `.tmp/logs/`。
+- 三个桌面目标共用一次资源导入。两个网页版分别在隔离的临时工程中导入资源和检查脚本，手机版单独缩小贴图。每个 ZIP 生成后，脚本将其解压到临时目录，逐项比对文件摘要与构建信息。网页版还检查启动资源、许可、HTML 引用和 WASM、PCK 文件头。桌面版在系统和架构匹配时运行解压出的程序，否则由本机 Godot 加载解压出的 PCK。首次启动用示例名单在独立目录创建活动并锁定一名中奖者，第二次启动从历史活动恢复、确认并导出。脚本核对两次的活动编号、参与者编号、版本、待揭晓状态和 CSV。交叉导出的程序仍需在目标机实测。日志位于 `.tmp/logs/`。
 
 执行 `node tools/check-project.js` 可检查文件格式、文档本地路径和素材清单。执行 `node --test tests/build.test.js tests/dev.test.js` 可离线检查目标选择、参数校验、测试完成判定、构建标识、产物清理、缓存保留、模板下载逻辑和开发模式。
 

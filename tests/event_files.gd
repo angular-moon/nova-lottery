@@ -24,24 +24,24 @@ func write_csv(text:String) -> Dictionary:
 	return Files.read_roster(csv)
 
 func check_edits() -> bool:
-	var original := write_csv("工号,姓名,部门,性别,角色编号\n0001,叶清,设计,女,05\n0003,张辰,,,").people as Array
+	var original := write_csv("编号,姓名,标签,性别,角色编号\n0001,叶清,设计,女,05\n0003,张辰,,,").people as Array
 	var added := Files.edit_person(original, 2, {"title":"  叶清 "})
 	assert(not added.issue and added.people[2].code == "0002" and added.people[2].title == "叶清")
-	var entry := {"title":"叶星", "code":"0001", "team":" 运营 ", "sex":"女", "role":"05"}
+	var entry := {"title":"叶星", "code":"0001", "tags":" 星河组， 志愿者;甲；乙、星河组,  ,甲 ", "sex":"女", "role":"05"}
 	var edited := Files.edit_person(original, 0, entry)
-	assert(not edited.issue and edited.people[0].actor == 4 and edited.people[0].team == "运营")
+	assert(not edited.issue and edited.people[0].actor == 4 and edited.people[0].tags == ["星河组", "志愿者", "甲", "乙"])
 	assert(edited.people[1] == original[1] and original.size() == 2 and original[0].title == "叶清")
 	assert(Files.edit_person(original, 1, entry).issue.contains("重复"))
-	for change in [{"title":" "}, {"code":""}, {"role":"01"}, {"role":"49"}, {"team":"多\n行"}, {"sex":"x"}, {"code":"a".repeat(65)}]:
+	for change in [{"title":" "}, {"code":""}, {"role":"01"}, {"role":"49"}, {"tags":"多\n行"}, {"tags":"长".repeat(129)}, {"tags":[1]}, {"sex":"x"}, {"code":"a".repeat(65)}]:
 		var invalid := Files.edit_person(original, 0, entry.merged(change, true))
 		assert(invalid.issue and invalid.people.is_empty())
 	var names := Files.paste_roster("叶清\r\n\n张辰", original)
 	assert(names.people[2].code == "0002" and names.people[3].code == "0004")
-	var header := "工号\t姓名\t部门\n"
-	assert(Files.paste_roster(header + "009\t宋清\t产品", original).people[2].team == "产品")
+	var header := "编号\t姓名\t标签\n"
+	assert(Files.paste_roster(header + "009\t宋清\t晨曦组、志愿者", original).people[2].tags == ["晨曦组", "志愿者"])
 	assert(Files.paste_roster(header + "009\t宋清\n0001\t小星", original).issue.contains("重复"))
 	assert(original.size() == 2 and Files.paste_roster(" \n", original).issue)
-	var full:Array = Files.paste_roster("员工\n".repeat(Files.MAX_PEOPLE)).people
+	var full:Array = Files.paste_roster("参与者\n".repeat(Files.MAX_PEOPLE)).people
 	assert(Files.edit_person(full, full.size(), {"title":"超员"}).issue.contains("1024"))
 	assert(Files.paste_roster("超员", full).issue.contains("1024"))
 	assert(not Files.edit_person(full, 0, entry).issue)
@@ -53,6 +53,7 @@ func check_cast() -> bool:
 	assert(Files.read_roster(csv).issue)
 	var themed:=Files.read_roster(csv,Art.FANREN)
 	assert(themed.issue=="" and themed.people.size()==4)
+	assert(themed.people[0].tags==["星河组","志愿者"])
 	for i in 4:
 		assert(themed.people[i].actor==Art.TOTAL+i)
 	var rows:=[]
@@ -65,11 +66,11 @@ func check_cast() -> bool:
 		assert(file.get_csv_line()[8]==str(49+i))
 	file.close()
 	# Import every explicit Fanren ID, including all three slots on the last page.
-	var csv_text:="工号,姓名,性别,角色编号\n"
+	var csv_text:="编号,姓名,性别,角色编号\n"
 	for id in range(49,108):
 		var sex:=Art.gender(id-1)
 		assert(sex in ["男","女"])
-		csv_text+="EMP%d,测试%d,%s,%d\n"%[id,id,sex,id]
+		csv_text+="P%d,测试%d,%s,%d\n"%[id,id,sex,id]
 	assert(write_csv(csv_text).issue)
 	var cast:=Files.read_roster(csv,Art.FANREN)
 	assert(cast.issue=="" and cast.people.size()==59)
@@ -85,7 +86,7 @@ func check_cast() -> bool:
 		assert(file.get_csv_line()[8]==str(id))
 	file.close()
 	for row in ["1,甲,,108","2,乙,男,50","3,丙,女,49","4,丁,,0"]:
-		write_csv("工号,姓名,性别,角色编号\n"+row)
+		write_csv("编号,姓名,性别,角色编号\n"+row)
 		assert(Files.read_roster(csv,Art.FANREN).issue)
 	assert(Files.write_template(csv)=="")
 	var converted:=Files.read_roster(csv,Art.FANREN)
@@ -103,11 +104,11 @@ func check_cast() -> bool:
 	edit.role = "107"
 	changed = Files.edit_person(changed.people, 0, edit, Art.FANREN)
 	assert(not changed.issue and changed.people[0].actor == 106 and not changed.people[0].has("other_actor"))
-	var mixed := Files.paste_roster("工号\t姓名\t角色编号\n1\t甲\t01\n2\t乙\t107", [], Art.FANREN)
+	var mixed := Files.paste_roster("编号\t姓名\t角色编号\n1\t甲\t01\n2\t乙\t107", [], Art.FANREN)
 	assert(not mixed.issue and Art.matches(mixed.people[0].actor, Art.FANREN) and mixed.people[0].other_actor == 0)
 	assert(mixed.people[1].actor == 106)
 	assert(Art.matches(Files.paste_roster("丙", mixed.people, Art.FANREN).people[2].actor, Art.FANREN))
-	assert(Files.paste_roster("工号\t姓名\t角色编号\n1\t甲\t108", [], Art.FANREN).issue)
+	assert(Files.paste_roster("编号\t姓名\t角色编号\n1\t甲\t108", [], Art.FANREN).issue)
 	return true
 
 func check_csv() -> bool:
@@ -118,31 +119,31 @@ func check_csv() -> bool:
 	assert(roster.people[0].code == "0012" and roster.people[1].actor == 4)
 	assert(roster.people[3].sex == "")
 	assert(Files.write_template(csv) == "")
-	var two := write_csv('\ufeff"姓名",工号\n"叶,清",123\n\n陈星,abc')
+	var two := write_csv('\ufeff"姓名",编号\n"叶,清",123\n\n陈星,abc')
 	assert(two.people.size() == 2 and two.people[0].title == "叶,清")
-	assert(two.people[1].team == "" and two.people[1].code == "abc")
-	assert(write_csv('工号,姓名\n01,"叶""清"').people[0].title == '叶"清')
-	assert(write_csv('工号,姓名\n01,"叶清').issue.contains("引号"))
-	assert(write_csv("工号,姓名\n01,测试,多余内容").issue.contains("列数"))
+	assert(two.people[1].tags == [] and two.people[1].code == "abc")
+	assert(write_csv('编号,姓名\n01,"叶""清"').people[0].title == '叶"清')
+	assert(write_csv('编号,姓名\n01,"叶清').issue.contains("引号"))
+	assert(write_csv("编号,姓名\n01,测试,多余内容").issue.contains("列数"))
 	for row in ["001,王五,,男,1", "002,,测试,,", "003,周三,,,49", "004,孙七,,女,01",
-			"005,陆谨,,其他,", "006,林清,,,s", "007,测试,,,0", "008,姓名,部门,女,-1",
+			"005,陆谨,,其他,", "006,林清,,,s", "007,测试,,,0", "008,姓名,标签,女,-1",
 			"009,\"两行\n姓名\",,,", "010,"+"超".repeat(65)+",,,"]:
-		var invalid := write_csv("工号,姓名,部门,性别,角色编号\n001,苏知远,销售部,男,01\n" + row + "\n")
+		var invalid := write_csv("编号,姓名,标签,性别,角色编号\n001,苏知远,星河组,男,01\n" + row + "\n")
 		assert(invalid.issue.contains("第 3 行") and invalid.people.is_empty(), invalid.issue)
-	assert(write_csv("姓名,工号,工号\na,1,2").issue.contains("重复"))
+	assert(write_csv("姓名,编号,编号\na,1,2").issue.contains("重复"))
 	assert(write_csv("姓名\n张三").issue.contains("缺少"))
-	assert(not write_csv("工号,姓名\r\n").issue.is_empty())
-	var sample := '\ufeff工号,姓名,部门,性别,角色编号\r\n\r\n0007,"林,夏","产品""部",女,05'
+	assert(not write_csv("编号,姓名\r\n").issue.is_empty())
+	var sample := '\ufeff编号,姓名,标签,性别,角色编号\r\n\r\n0007,"林,夏","星""光,晨曦组",女,05'
 	var memory := Files.read_csv_bytes(sample.to_utf8_buffer())
 	assert(not memory.issue and memory == write_csv(sample))
-	assert(memory.people[0] == {"code":"0007","title":"林,夏","team":'产品"部',"sex":"女","actor":4})
+	assert(memory.people[0] == {"code":"0007","title":"林,夏","tags":['星"光', "晨曦组"],"sex":"女","actor":4})
 	var invalid_csv := Files.read_csv_bytes((sample + "\r\n0007,重复").to_utf8_buffer())
 	assert(invalid_csv.issue.contains("第 4 行") and not invalid_csv.people)
 	assert(Files.read_csv_bytes(PackedByteArray()).issue)
 	assert(Files.read_csv_bytes(PackedByteArray([65, 0, 66])).issue.contains("UTF-8"))
-	var names := "工号,姓名\n"
+	var names := "编号,姓名\n"
 	for i in 1024:
-		names += "%04d,员工%d\n" % [i, i]
+		names += "%04d,参与者%d\n" % [i, i]
 	assert(write_csv(names).people.size() == 1024)
 	assert(write_csv(names + "1024,超员\n").issue.contains("1024"))
 	assert(Files.read_roster(base + "no.xlsx").people.is_empty())
@@ -159,7 +160,7 @@ func workbook(sheet_data:String, with_sst := true, other := "") -> Dictionary:
 		"xl/styles.xml": '<styleSheet><numFmts><numFmt numFmtId="167" formatCode="00000"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="167"/></cellXfs></styleSheet>',
 	}
 	if with_sst:
-		parts["xl/sharedStrings.xml"] = '<sst><si><t>工号</t></si><si><t>姓名</t></si><si><r><t>宋</t></r><r><t>清</t></r></si></sst>'
+		parts["xl/sharedStrings.xml"] = '<sst><si><t>编号</t></si><si><t>姓名</t></si><si><r><t>宋</t></r><r><t>清</t></r></si></sst>'
 	for name in parts:
 		assert(package.start_file(name) == OK)
 		assert(package.write_file(parts[name].to_utf8_buffer()) == OK)
@@ -185,11 +186,11 @@ func check_workbook() -> bool:
 	assert(not workbook(header + second, true, header + first.replace("<v>73", "<f>11+62</f><v>73")).issue)
 	var failed := Xlsx.decode(FileAccess.get_file_as_bytes(xlsx))
 	assert(failed.issue.contains("另表") and failed.issue.contains("公式") and not failed.rosters)
-	var inline_header := '<row><c r="A1" t="inlineStr"><is><t>&#24037;&#21495;</t></is></c><c r="D1" t="inlineStr"><is><t>姓名</t></is></c></row>'
+	var inline_header := '<row><c r="A1" t="inlineStr"><is><t>&#32534;&#21495;</t></is></c><c r="D1" t="inlineStr"><is><t>姓名</t></is></c></row>'
 	assert(workbook(inline_header + second, false).people.size() == 1)
 	assert(workbook(header + first + second.replace("0045", "00073")).issue.contains("第 6 行"))
 	assert(workbook(header + first.replace("<v>73", "<f>11+62</f><v>73")).issue.contains("公式"))
-	assert(workbook(header + first.replace(">73<", ">1.23E+19<")).issue.contains("工号"))
+	assert(workbook(header + first.replace(">73<", ">1.23E+19<")).issue.contains("编号"))
 	assert(workbook(header + first.replace(">2<", ">10<")).issue.contains("索引"))
 	var file := FileAccess.open(xlsx, FileAccess.WRITE)
 	file.store_string("invalid")
@@ -198,9 +199,9 @@ func check_workbook() -> bool:
 	return true
 
 func check_roster_xlsx() -> bool:
-	var people := [{"code":"0007","title":"林<夏>","team":"运营 & 设计","sex":"男","actor":0},
-		{"code":"=1+2","title":"@叶清","team":"","sex":"","actor":47},
-		{"code":"00012345678901234567890","title":"=A1","team":"市场","sex":"女","actor":4}]
+	var people := [{"code":"0007","title":"林<夏>","tags":["嘉宾 & 主持", "星河组"],"sex":"男","actor":0},
+		{"code":"=1+2","title":"@叶清","tags":[],"sex":"","actor":47},
+		{"code":"00012345678901234567890","title":"=A1","tags":["晨曦组"],"sex":"女","actor":4}]
 	var rosters := [{"title":"产品组","people":people}]
 	var single := Xlsx.encode(rosters)
 	assert(not single.issue, single.issue)
@@ -230,7 +231,7 @@ func check_roster_xlsx() -> bool:
 	many.append(rosters[0])
 	assert(Xlsx.encode(many).issue)
 	many.resize(33)
-	many.fill({"title":"全员","people":Files.paste_roster("员工\n".repeat(1024)).people})
+	many.fill({"title":"全员","people":Files.paste_roster("参与者\n".repeat(1024)).people})
 	assert(Xlsx.encode(many).issue)
 	print("PASS Excel roster transfers, tab order, original names, literal text, roles and limits")
 	return true
@@ -238,7 +239,7 @@ func check_roster_xlsx() -> bool:
 func check_results() -> bool:
 	var data := {
 		"title": "星耀盛典",
-		"people": [{"code":"0007","title":"=1+1","team":"设计,研发","actor":0}, {"code":"0008","title":"叶初","team":"市场","actor":5}],
+		"people": [{"code":"0007","title":"=1+1","tags":["星河组","志愿者"],"actor":0}, {"code":"0008","title":"叶初","tags":["晨曦组"],"actor":5}],
 		"prizes": [{"name":"奖项","gift":"奖品"}],
 		"records": [
 			{"id":0,"rank":0,"at":"12:30","round":1,"void_reason":"  +无效","void_at":"12:32"},
@@ -252,8 +253,9 @@ func check_results() -> bool:
 	var header := file.get_csv_line()
 	var first := file.get_csv_line()
 	var second := file.get_csv_line()
+	assert(header[5] == "编号" and header[7] == "标签")
 	assert(header.size() == 12 and first.size() == 12 and second.size() == 12)
-	assert(first[5].strip_edges() == "0007" and first[6] == "'=1+1" and first[7] == "设计,研发")
+	assert(first[5].strip_edges() == "0007" and first[6] == "'=1+1" and first[7] == "星河组、志愿者")
 	assert(first[9] == "作废" and first[10] == "12:32" and first[11] == "'+无效")
 	assert(second[9] == "有效" and second[8] == "6" and second[2] == "2")
 	return true
@@ -261,14 +263,14 @@ func check_results() -> bool:
 func check_exported_ids() -> bool:
 	var codes := ["+001", "'+001", "''+001", "=", "-7", "@abc", "＝x", "＋8", "－9", "＠a",
 		"001", "12345678901234567890", "1/2", "2026-01", "ABC", "'ABC", "'"]
-	var input := "工号,姓名\n"
+	var input := "编号,姓名\n"
 	var records := []
 	for i in codes.size():
 		input += codes[i] + ",测试\n"
 		records.append({"id":i, "rank":0, "at":"12:30", "round":i+1})
 	var roster := write_csv(input)
 	assert(not roster.issue and roster.people.size() == codes.size())
-	var data := {"title":"工号核对", "people":roster.people, "records":records, "prizes":[{"name":"奖项","gift":""}]}
+	var data := {"title":"编号核对", "people":roster.people, "records":records, "prizes":[{"name":"奖项","gift":""}]}
 	assert(not Files.write_results(results, data))
 	var file := FileAccess.open(results, FileAccess.READ)
 	file.get_csv_line()

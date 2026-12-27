@@ -115,12 +115,19 @@ function route(next, html, bar) {
   window.scrollTo(0,0);
 }
 const badge = tier => '<span class="badge t'+tier+'">'+grades[tier]+'</span>';
+const tagName = tag => tag==='无标签'?'标签『无标签』':tag||'无标签';
+const tagText = p => p.tags.map(tagName).join('、') || '无标签';
+function scopeText(prize) {
+  if (!prize.tags?.length) return '所有人';
+  const prefix=prize.tags.length===1?'':(prize.match_all?'满足全部标签 · ':'满足任一标签 · ');
+  return prefix+tagText(prize);
+}
 function prizesHTML() {
   const total = draft.prizes.reduce((n,p)=>n+p.quota,0);
   $('total').textContent = total+' 个名额';
   $('prizes').innerHTML = draft.prizes.map((p,i) =>
     button('prize',badge(p.tier)+'<span class="item"><strong>'+esc(p.name)+'</strong><small>'+
-      esc([p.gift,p.teams?.length ? p.teams.map(t=>t||'未填部门').join('、') : '所有人',p.allow_repeat?'可复中':''].filter(Boolean).join(' · '))+
+      esc([p.gift,scopeText(p),p.allow_repeat?'可复中':''].filter(Boolean).join(' · '))+
       '</small></span><span class="quota">'+(p.quota?p.quota+' 人':'已停用')+'<small>每轮 '+p.batch+' 人</small></span><i>›</i>',
       'row','data-i="'+i+'"')).join('');
 }
@@ -129,7 +136,7 @@ function draftPage() {
   route('draft',
     '<div class="sectionHead"><h1>新建活动</h1>'+button('brand','品牌设置','link')+'</div>'+
     '<label class="entry"><span>活动名称</span><input id="title" maxlength="32" value="'+esc(draft.title)+'"></label>'+
-    '<label class="entry"><span>角色主题</span><select id="roleTheme"><option value="nova">NOVA 原版</option><option value="fanren">凡人修仙传 · 人界篇</option></select></label>'+
+    '<label class="entry roleTheme"><span>角色主题</span><select id="roleTheme"><option value="nova">NOVA 原版</option><option value="fanren">凡人修仙传 · 人界篇</option></select></label>'+
     '<div class="sectionHead"><h2>参与名单</h2><div>'+button('paste','粘贴名单','link')+button('addPerson','＋ 添加人员','link',count>=1024?'disabled':'')+'</div></div>'+
     '<div class="box">'+(count?'<div class="roster">'+button('people','<b>'+count+' 人 · 编辑名单</b><small>'+esc(draft.source)+'</small>','grow')+
       button('saveRoster','保存名单','sub')+'</div>':'')+
@@ -138,7 +145,7 @@ function draftPage() {
     '<div class="sectionHead"><h2>奖项设置 <small id="total"></small></h2>'+button('add','＋ 添加','link')+'</div>'+
     '<div class="box" id="prizes"></div><label class="entry bottom"><span>默认动画</span><select id="motion">'+
     options(motions,draft.motion)+'</select></label><p class="hint">'+
-    (count?'正式活动仅保存在当前手机浏览器，请及时导出结果。':'无需导入即可使用 1,000 位虚拟员工彩排。')+'</p>',
+    (count?'正式活动仅保存在当前手机浏览器，请及时导出结果。':'无需导入即可使用 1,000 位虚拟参与者彩排。')+'</p>',
     button('practice','进入彩排','sub')+button('create','创建正式活动','gold',count?'':'disabled'));
   $('title').oninput = e=>draft.title=e.target.value;
   $('roleTheme').value = draft.roleTheme;
@@ -163,7 +170,7 @@ function applyRoster(result,source='已编辑名单') {
   notify('名单已更新，共 '+draft.people.length+' 人，请核对名单和名额');
 }
 function saveRoster() {
-  sheet('保存名单','<label>名单名称<input required name="rosterTitle" maxlength="32" autocomplete="off" placeholder="例如 研发中心"></label>'+
+  sheet('保存名单','<label>名单名称<input required name="rosterTitle" maxlength="32" autocomplete="off" placeholder="例如 星光聚会"></label>'+
     '<p>保存当前 '+draft.people.length+' 人的副本，仅在本机浏览器可用。之后编辑草稿不会改动副本。</p>','保存到本机',async f=>{
       const record=await send('save_roster',{title:f.get('rosterTitle').trim()});
       const previous=await rosterDB.get(record.key,true);
@@ -275,7 +282,7 @@ async function fetchRoster(qr) {
     }
     text+=decoder.decode();
     const packet=JSON.parse(text);
-    if (packet.format!=='nova-rosters' || packet.version!==1 || packet.rosters?.length!==1) throw Error();
+    if (packet.format!=='nova-rosters' || packet.version!==2 || packet.rosters?.length!==1) throw Error();
     return text;
   } catch {
     throw Error('未能接收名单，请检查局域网连接并让电脑重新分享二维码');
@@ -341,13 +348,13 @@ async function useRoster(item) {
 function rosterList(people) {
   const render = query => {
     $('peopleList').innerHTML = people.map((p,i)=>{
-      if (![p.title,p.code,p.team].join(' ').toLowerCase().includes(query)) return '';
-      const row = '<span><b>'+esc(p.title)+'</b><small>'+esc(p.code)+' · '+esc(p.team||'未填部门')+'</small></span>';
+      if (![p.title,p.code,tagText(p)].join(' ').toLowerCase().includes(query)) return '';
+      const row = '<span><b>'+esc(p.title)+'</b><small>'+esc(p.code)+' · '+esc(tagText(p))+'</small></span>';
       return page==='draft' ? button('editPerson',row+'<span class="link">编辑</span>','line row','data-i="'+i+'"') :
         '<div class="line">'+row+'</div>';
     }).join('') || '<p>未找到匹配人员</p>';
   };
-  sheet('参与名单 · '+people.length+' 人','<input type="search" id="query" placeholder="搜索姓名、工号、部门"><div id="peopleList"></div>');
+  sheet('参与名单 · '+people.length+' 人','<input type="search" id="query" placeholder="搜索姓名、编号、标签"><div id="peopleList"></div>');
   $('query').oninput=e=>render(e.target.value.trim().toLowerCase());
   render('');
 }
@@ -355,9 +362,9 @@ function editPerson(i) {
   const p = draft.people[i];
   const [first,last] = roleRanges[draft.roleTheme];
   sheet(p?'编辑人员':'添加人员',
-    '<label>姓名<input required maxlength="64" name="title" value="'+esc(p?.title)+'" placeholder="必填"></label>'+
-    '<label>工号<input maxlength="64" name="code" value="'+esc(p?.code)+'" '+(p?'required':'placeholder="留空自动编号"')+'></label>'+
-    '<label>部门<input maxlength="128" name="team" value="'+esc(p?.team)+'" placeholder="选填"></label>'+
+    '<label>姓名<input required maxlength="64" name="title" value="'+esc(p?.title)+'" placeholder="填写姓名或昵称"></label>'+
+    '<label>编号<input maxlength="64" name="code" value="'+esc(p?.code)+'" '+(p?'required':'placeholder="留空自动生成"')+'></label>'+
+    '<label>标签（选填，多个用逗号分隔）<input maxlength="128" name="tags" value="'+esc(p?.tags.join('、'))+'" placeholder="例如 星河组，志愿者"></label>'+
     '<div class="split"><label>性别<select name="sex"><option value="">不填</option>'+
     ['男','女'].map(s=>'<option '+(s===p?.sex?'selected':'')+'>'+s+'</option>').join('')+'</select></label>'+
     '<label>角色编号 '+first+'–'+last+'<input type="number" inputmode="numeric" name="role" min="'+first+'" max="'+last+'" placeholder="自动分配" value="'+(p?p.actor+1:'')+'"></label></div>'+
@@ -365,9 +372,13 @@ function editPerson(i) {
     p?'保存修改':'添加人员',async f=>applyRoster(await send('edit_person',{index:i,person:Object.fromEntries(f),roleTheme:draft.roleTheme})));
 }
 function editPrize(i) {
-  const p = draft.prizes[i] || {name:'',quota:1,batch:1,gift:'',motion:-1,teams:[],tier:3,allow_repeat:false};
-  const active = new Set(draft.people.map(x=>x.team));
-  const teams = [...(p.teams||[]).filter(t=>!active.has(t)), ...active];
+  const p = draft.prizes[i] || {name:'',quota:1,batch:1,gift:'',motion:-1,tags:[],tier:3,allow_repeat:false};
+  const counts = new Map();
+  for (const {tags} of draft.people) {
+    for (const tag of tags.length ? tags : ['']) counts.set(tag,(counts.get(tag)||0)+1);
+  }
+  const tags = [...(p.tags||[]).filter(t=>!counts.has(t)), ...Array.from(counts.keys()).sort()];
+  const selectedTags = f => f.getAll('tag').map(j=>tags[j]);
   sheet(draft.prizes[i]?'编辑奖项':'添加奖项',
     '<label>奖项名称<input required maxlength="8" name="name" value="'+esc(p.name)+'" placeholder="如 幸运奖"></label>'+
     '<label>奖品<input maxlength="24" name="gift" value="'+esc(p.gift)+'" placeholder="选填"></label>'+
@@ -376,19 +387,45 @@ function editPrize(i) {
     '<div class="split"><label>揭晓特效<select name="tier">'+options(grades,p.tier)+'</select></label>'+
     '<label>抽奖动画<select name="motion">'+options(['跟随默认',...motions],p.motion??-1,-1)+'</select></label></div>'+
     '<label class="check"><input type="checkbox" name="repeat" '+(p.allow_repeat?'checked':'')+'>允许已中过其他奖项的人员参与</label>'+
-    (teams.length ? '<p>候选部门 · 不勾选即所有人</p>'+teams.map((t,j)=>
-      '<label class="check"><input type="checkbox" name="team" value="'+j+'" '+(p.teams?.includes(t)?'checked':'')+'>'+
-      (active.has(t)?'':'已失效，请取消 · ')+esc(t||'未填部门')+'</label>').join(''):'')+
+    (tags.length ? '<div id="tagScope"><div class="sectionHead"><strong>参与范围</strong>'+
+      '<button type="button" class="link" id="clearTags">恢复所有人</button></div>'+
+      '<p class="hint">不选标签时所有人都可参与。每人只计一次。</p>'+
+      '<div class="scopeRule"><select name="match_all" aria-label="匹配方式">'+
+      options(['满足任一标签','满足全部标签'],p.match_all?1:0)+'</select><output id="matchCount" aria-live="polite"></output></div>'+
+      tags.map((t,j)=>
+        '<label class="check"><input type="checkbox" name="tag" value="'+j+'" '+(p.tags?.includes(t)?'checked':'')+'>'+
+        (counts.has(t)?esc(tagName(t))+' · '+counts.get(t)+' 人':'已失效，请取消 · '+esc(tagName(t)))+'</label>'
+      ).join('')+'</div>':'')+
     (draft.prizes.length>1 && draft.prizes[i]?button('remove','删除此奖项','danger','data-i="'+i+'"'):''),
     '保存奖项', f=>{
       const name=f.get('name').trim();
       if (!name || draft.prizes.some((x,j)=>j!==i && x.name===name)) throw Error('请填写不重复的奖项名称');
-      const selected=f.getAll('team').map(j=>teams[j]);
-      if (selected.some(t=>!active.has(t))) throw Error('请取消已失效的部门并核对候选范围');
+      const selected=selectedTags(f);
+      if (selected.some(t=>!counts.has(t))) throw Error('请取消已失效的标签并核对参与范围');
       draft.prizes[i]={name,gift:f.get('gift').trim(),quota:+f.get('quota'),batch:+f.get('batch'),
-        tier:+f.get('tier'),motion:+f.get('motion'),allow_repeat:f.has('repeat'),teams:selected};
+        tier:+f.get('tier'),motion:+f.get('motion'),allow_repeat:f.has('repeat'),tags:selected,match_all:f.get('match_all')==='1'};
       edited=true; prizesHTML();
     });
+  if (!tags.length) return;
+  const refresh=()=>{
+    const form=new FormData($('editor'));
+    const selected=new Set(selectedTags(form));
+    const all=form.get('match_all')==='1';
+    const count=draft.people.filter(person=>{
+      if (!selected.size) return true;
+      const labels=person.tags.length?person.tags:[''];
+      if (!all) return labels.some(t=>selected.has(t));
+      return labels.filter(t=>selected.has(t)).length===selected.size;
+    }).length;
+    $('matchCount').textContent=count+' 人可参与';
+    $('matchCount').classList.toggle('textRed',!count);
+  };
+  $('tagScope').onchange=refresh;
+  $('clearTags').onclick=()=>{
+    for (const box of $('tagScope').querySelectorAll('input:checked')) box.checked=false;
+    refresh();
+  };
+  refresh();
 }
 function brandSettings() {
   sheet('品牌设置','<label>品牌名称<input required maxlength="16" name="name" value="'+esc(draft.brand)+'"></label>'+
@@ -439,7 +476,7 @@ function recordsHTML(data, allowVoid) {
   return data.records.map(r=>{
     const who=data.people[r.id], award=data.prizes[r.rank];
     return '<div class="result"><div class="item"><strong>'+esc(who.title)+' · '+esc(award.name)+'</strong>'+
-      '<small>'+esc(who.code)+'　'+esc(who.team)+'　 第 '+r.round+' 轮</small>'+
+      '<small>'+esc(who.code)+'　'+esc(tagText(who))+'　 第 '+r.round+' 轮</small>'+
       (r.void_reason?'<small class="textRed">已作废 · '+esc(r.void_reason)+'</small>':'')+'</div>'+
       (allowVoid&&!data.pending&&!r.void_reason?button('void','作废','textRed','data-i="'+r.index+'"'):'')+'</div>';
   }).join('') || '<p class="empty">暂无已确认的中奖记录</p>';
@@ -449,7 +486,7 @@ function summaryPage(data) {
   route('summary','<h1>'+esc(data.title)+'</h1><p class="hint">已保存 · '+esc(data.updated)+'</p>'+
     (data.pending?'<p class="pending">已锁定待揭晓轮次，重播将显示原结果。</p>':'')+
     '<div class="box">'+data.prizes.map((p,i)=>'<div class="row">'+badge(p.tier)+'<span class="item">'+esc(p.name)+
-      '<small>'+esc(p.gift)+'</small></span><b>'+data.counts[i]+' / '+p.quota+'</b></div>').join('')+'</div>'+
+      '<small>'+esc([p.gift,scopeText(p)].filter(Boolean).join(' · '))+'</small></span><b>'+data.counts[i]+' / '+p.quota+'</b></div>').join('')+'</div>'+
     '<div class="sectionHead"><h2>中奖明细</h2>'+button('people','参与名单','link')+'</div><div class="box">'+
     recordsHTML(data,true)+'</div><div class="sectionHead">'+button('copy','复用为新场','link')+button('new','新建活动','link')+'</div>',
     button('export','导出明细','sub')+button('resume',data.pending?'重播原结果':'继续抽奖','gold'));
@@ -509,7 +546,7 @@ function drawStage() {
     win?button('next','确认 · 下一轮','gold',s.enabled?'':'disabled'):
     '<div class="pending">'+(s.phase==='reset'?'准备下一轮':'正在揭晓')+'…</div>';
   $('panel').innerHTML='<div class="winlist">'+s.winners.map(w=>'<div><strong>'+esc(w.title)+'</strong><small>'+
-    esc(w.code)+(w.team?' · '+esc(w.team):'')+'</small></div>').join('')+'</div>'+
+    esc(w.code)+(w.tags.length?' · '+esc(tagText(w)):'')+'</small></div>').join('')+'</div>'+
     '<div class="controls"><div class="stats">已抽 '+s.awarded+' / '+s.quota+'　·　本轮 '+s.count+' 人</div>'+primary+
     '<div class="aux">'+(spin?button('cancel','取消本轮','link'):idle?
       button('changeMotion',motions[s.motion]+' ▾','link')+button('wall','中奖名单','link'):
@@ -534,7 +571,7 @@ async function action(name,i) {
       break;
     }
     case 'paste':
-      sheet('粘贴名单','<p>每行一人，填写姓名即可。也可以直接粘贴含工号、姓名表头的 Excel 表格。</p>'+
+      sheet('粘贴名单','<p>每行填写一个姓名或昵称，自动分配编号。也可以粘贴含编号、姓名表头的 Excel 表格。</p>'+
         (draft.people.length?'<label class="check"><input type="checkbox" name="replace">替换现有名单（默认追加）</label>':'')+
         '<textarea name="names" rows="7" required placeholder="林雨桐\n何沐阳\n叶星辰"></textarea>','导入名单',
         async f=>applyRoster(await send('paste',{text:f.get('names'),replace:f.has('replace'),roleTheme:draft.roleTheme}),'粘贴名单'));
@@ -569,7 +606,7 @@ async function action(name,i) {
       sheet('删除历史活动','<p>确认永久删除「'+esc(archives[i].title)+'」的名单与抽奖记录？此操作无法撤销。</p>',
         '确认删除',async()=>{await mobileDB.change(archives[i],true);await historyPage();},true); break;
     case 'void':
-      sheet('作废中奖记录','<p>将退回该档一个名额，保留原记录。该工号本场不再参与。</p>'+
+      sheet('作废中奖记录','<p>将退回该档一个名额，保留原记录。此人本场不再参与抽奖。</p>'+
         '<input name="reason" required maxlength="80" placeholder="填写作废原因">','确认作废',
         f=>send('void',{index:i,reason:f.get('reason')}),true); break;
     case 'export':

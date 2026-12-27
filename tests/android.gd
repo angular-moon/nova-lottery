@@ -28,13 +28,13 @@ func run():
 	var docs=load("res://scripts/touch_files.gd").new(root_path)
 	var names:Dictionary=docs.paste("晓云\r\n芷晴\n\n阿迪")
 	assert(not names.issue and names.people.size()==3 and names.people[0].code=="0001")
-	assert(docs.paste("工号\t姓名\n001\t小方\n001\t小严").issue)
-	assert(docs.paste("工号\t姓名\n001\t小方\t多余列").issue)
+	assert(docs.paste("编号\t姓名\n001\t小方\n001\t小严").issue)
+	assert(docs.paste("编号\t姓名\n001\t小方\t多余列").issue)
 	assert(docs.paste("小方\n002\t小严").issue)
 	assert(docs.paste("人员\n".repeat(1024)).people.size()==1024)
 	assert(docs.paste("人员\n".repeat(1025)).issue)
-	var table:Dictionary=docs.paste("工号\t姓名\t部门\n001\t小方\t研发\n002\t小严\t采购")
-	assert(not table.issue and table.people[1].team=="采购")
+	var table:Dictionary=docs.paste("编号\t姓名\t标签\n001\t小方\t星河组，志愿者\n002\t小严\t晨曦组")
+	assert(not table.issue and table.people[0].tags==["星河组","志愿者"] and table.people[1].tags==["晨曦组"])
 	assert(docs.read_document(root_path.path_join("missing"),"library_import",{},null,-1).issue)
 	app=load("res://scripts/app.gd").new()
 	app.store=disk
@@ -51,13 +51,14 @@ func run():
 	await load(get_script().resource_path.get_base_dir().path_join("android_gestures.gd")).new().run(app)
 	check_documents()
 	check_roster_editor()
+	check_tag_picker()
 	tap(app.body,"粘贴名单")
 	var input_area:TextEdit=app.fields.find_children("*","TextEdit",true,false)[0]
 	input_area.text="小可\n小凡\n小京"
 	app.submit.pressed.emit()
 	assert(app.people.size()==3 and app.sheet==null)
 	tap(app.body,"粘贴名单")
-	app.fields.find_children("*","TextEdit",true,false)[0].text="新同事"
+	app.fields.find_children("*","TextEdit",true,false)[0].text="新朋友"
 	app.submit.pressed.emit()
 	assert(app.people.size()==4 and app.people[-1].code=="0004")
 	tap(app.body,"粘贴名单")
@@ -134,15 +135,15 @@ func run():
 	app.submit.pressed.emit()
 	assert(app.people[0].title=="新场人员" and app.prizes==[prize])
 	assert(app.session.data.people==roster.people and disk.load_event(key).event.people==roster.people)
-	app.prizes[0].teams=["旧部门"]
+	app.prizes[0].tags=["旧标签"]
 	app.edit_prize(0)
 	app.submit.pressed.emit()
-	assert(app.sheet and app.prizes[0].teams==["旧部门"])
+	assert(app.sheet and app.prizes[0].tags==["旧标签"])
 	for box in app.fields.find_children("*","CheckBox",true,false):
 		if box.text.contains("已失效"):
 			box.button_pressed=false
 	app.submit.pressed.emit()
-	assert(not app.sheet and not app.prizes[0].teams)
+	assert(not app.sheet and not app.prizes[0].tags)
 	if DisplayServer.get_name()!="headless":
 		await practice()
 		await other_batches()
@@ -205,7 +206,7 @@ func check_role_theme():
 	tap(app.fields,"导入并选用")
 	assert(app.people.size()==4 and app.people[0].actor==48)
 	tap(app.body,"粘贴名单")
-	app.fields.find_children("*","TextEdit",true,false)[0].text="工号\t姓名\t角色编号\n0099\t小雨\t73"
+	app.fields.find_children("*","TextEdit",true,false)[0].text="编号\t姓名\t角色编号\n0099\t小雨\t73"
 	app.submit.pressed.emit()
 	assert(app.people[-1].actor==72)
 	choose_theme(Portraits.NOVA)
@@ -256,7 +257,7 @@ func check_roster_editor():
 	edits=app.fields.find_children("*","LineEdit",true,false)
 	edits[0].text="小凡"
 	edits[1].text=app.people[0].code
-	edits[2].text="产品部"
+	edits[2].text="星河组，志愿者、星河组"
 	edits[-1].text="05"
 	app.fields.find_children("*","OptionButton",true,false)[0].select(2)
 	app.submit.pressed.emit()
@@ -265,10 +266,11 @@ func check_roster_editor():
 	app.submit.pressed.emit()
 	assert(app.people.size()==2 and app.people[1].actor==4 and app.people[1].sex=="女")
 	tap(app.body,"2 人 · 编辑名单")
-	app.fields.get_child(0).text_changed.emit("产品部")
+	app.fields.get_child(0).text_changed.emit("志愿者")
 	tap(app.fields,"编辑")
 	edits=app.fields.find_children("*","LineEdit",true,false)
 	assert(edits[0].text=="小凡" and edits[1].text=="0021" and edits[-1].text=="5")
+	assert(edits[2].text=="星河组、志愿者")
 	edits[0].text="小帆"
 	app.submit.pressed.emit()
 	assert(app.people[0].title=="小可" and app.people[1].title=="小帆")
@@ -285,6 +287,33 @@ func check_roster_editor():
 		assert(app.people.size()==count-1)
 	assert(app.bar.get_child(1).disabled and app.prizes==Session.defaults())
 
+func check_tag_picker():
+	app.import_result(app.docs.paste("编号\t姓名\t标签\n1\t甲\t星河组、志愿者\n2\t乙\t星河组\n3\t丙\t志愿者\n4\t丁\t"))
+	app.edit_prize(0)
+	var count:Label=app.fields.find_child("MatchCount",true,false)
+	var mode:OptionButton=app.fields.find_child("TagMatch",true,false)
+	assert(count.text=="4 人可参与" and mode.selected==0)
+	for box in app.fields.find_children("*","CheckBox",true,false):
+		if box.text.begins_with("星河组") or box.text.begins_with("志愿者"):
+			box.button_pressed=true
+	assert(count.text=="3 人可参与")
+	mode.select(1)
+	mode.item_selected.emit(1)
+	assert(count.text=="1 人可参与")
+	app.submit.pressed.emit()
+	assert(app.prizes[0].match_all and app.prizes[0].tags==["志愿者","星河组"])
+	app.edit_prize(0)
+	count=app.fields.find_child("MatchCount",true,false)
+	assert(count.text=="1 人可参与" and app.fields.find_child("TagMatch",true,false).selected==1)
+	tap(app.fields,"恢复所有人")
+	assert(count.text=="4 人可参与")
+	for box in app.fields.find_children("*","CheckBox",true,false):
+		box.button_pressed=box.text.begins_with("无标签")
+	assert(count.text=="1 人可参与")
+	app.submit.pressed.emit()
+	assert(app.prizes[0].tags==[""])
+	app.new_draft()
+
 func check_roster_library():
 	var original:Array=app.people.duplicate(true)
 	tap(app.body,"保存名单")
@@ -293,11 +322,11 @@ func check_roster_library():
 		input.text=invalid
 		app.submit.pressed.emit()
 		assert(app.sheet and app.library.list_rosters().entries.is_empty())
-	input.text="  研发中心  "
+	input.text="  星光聚会  "
 	app.submit.pressed.emit()
 	assert(not app.sheet and disk.list_events().is_empty())
 	var saved:Dictionary=app.library.list_rosters().entries[0]
-	assert(saved.title=="研发中心" and saved.count==1 and saved.updated)
+	assert(saved.title=="星光聚会" and saved.count==1 and saved.updated)
 	app.new_draft()
 	tap(app.body,"名单库")
 	tap(app.fields,"选用")
@@ -371,7 +400,7 @@ func check_csv_import() -> Dictionary:
 	tap(app.fields,"导入并选用")
 	assert(not app.sheet and app.people==roster.people and app.prizes==Session.defaults(4))
 	tap(app.body,"名单库")
-	assert(not app.docs.write_document(paths[0],"工号,姓名\n0007,新同事".to_utf8_buffer()))
+	assert(not app.docs.write_document(paths[0],"编号,姓名\n0007,新朋友".to_utf8_buffer()))
 	app._selected(true,paths,0,"library_import",-1,empty)
 	preview=app.fields.find_children("*","Label",true,false)[0]
 	assert("同名" in preview.text)
@@ -406,7 +435,7 @@ func check_roster_transfer():
 	app.back()
 	tap(app.body,"名单库")
 	# Reject duplicate IDs and oversized provider documents before any import.
-	assert(not app.docs.write_document(path,"工号,姓名\n001,小甲\n001,小乙".to_utf8_buffer()))
+	assert(not app.docs.write_document(path,"编号,姓名\n001,小甲\n001,小乙".to_utf8_buffer()))
 	app._selected(true,paths,0,"library_import",-1,empty)
 	assert(not app.submit)
 	var file:=FileAccess.open(path,FileAccess.WRITE)
@@ -423,7 +452,7 @@ func check_roster_transfer():
 		var before:=4 if excel else 2
 		assert(app.submit.text=="确认导入" and app.library.list_rosters().entries.size()==before)
 		var preview:Label=app.fields.find_children("*","Label",true,false)[0]
-		assert("研发中心" in preview.text and "第二份" in preview.text and "同名" in preview.text)
+		assert("星光聚会" in preview.text and "第二份" in preview.text and "同名" in preview.text)
 		app.submit.pressed.emit()
 		assert(not app.submit and app.library.list_rosters().entries.size()==before+2)
 	# The host has no Android camera. Exercise retry, rejection and the

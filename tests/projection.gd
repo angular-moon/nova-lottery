@@ -146,7 +146,7 @@ func run():
 	desk.prizes[3].quota=4
 	desk.prizes[2].allow_repeat=true
 	desk.prizes[2].motion=app.Stage.Motion.METEOR
-	desk.event_title="星耀之夜 · 年度盛典"
+	desk.event_title="星耀之夜 · 星光派对"
 	desk.brand.name="星辉"
 	desk.brand.message="欢迎各位来宾"
 	desk.brand.logo=Projector.Brand.default_icon().save_png_to_buffer()
@@ -345,7 +345,7 @@ func run():
 	app.setup.choose(Projector.CLEAN)
 	assert(not output.screen)
 	app.setup.dismiss()
-	desk.prizes.append({"name":"幸运星","gift":"特别礼","quota":1,"batch":1,"tier":3,"teams":[desk.people[0].team]})
+	desk.prizes.append({"name":"幸运星","gift":"特别礼","quota":1,"batch":1,"tier":3,"tags":desk.people[0].tags,"match_all":true})
 	desk.default_motion=app.Stage.Motion.HELIX
 	desk.prizes[4].motion=app.Stage.Motion.NOVA
 	desk.request_start(true)
@@ -358,7 +358,7 @@ func run():
 	assert(not app.music.muted and not app.stage.sound.muted)
 	assert(app.stage.pool.prize==4 and app.remote_state().grade=="SR")
 	assert(app.remote_state().motion=="新星迸发")
-	assert(app.stage.galaxy.roster.size()==desk.people.filter(func(p):return p.team==desk.people[0].team).size())
+	assert(app.stage.galaxy.roster.size()==desk.people.filter(func(p):return desk.people[0].tags.all(func(tag):return tag in p.tags)).size())
 	await press(KEY_F8)
 	assert(not app.stage.clean)
 	await press(KEY_F8)

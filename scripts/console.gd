@@ -46,7 +46,7 @@ var create_hint:Label
 var readiness:Label
 var locate_button:Button
 var problem:Dictionary={}
-const PRIZE_FIELDS:=["name","gift","quota","batch","allow_repeat","teams","motion"]
+const PRIZE_FIELDS:=["name","gift","quota","batch","allow_repeat","tags","motion"]
 var sample_people:=Pool.new().people
 var history:=[]
 var roster_dir:=""
@@ -92,7 +92,7 @@ func _files_dropped(paths:PackedStringArray):
 	if not is_visible_in_tree() or (modal and modal.name!="RosterLibrary") or filebox or busy:
 		return
 	if page!="draft":
-		notify("请先新建活动，再拖入员工名单")
+		notify("请先新建活动，再拖入参与名单")
 	elif paths.size()!=1:
 		notify("每次请拖入一份名单")
 	else:
@@ -186,7 +186,7 @@ func duplicate_event():
 func draft():
 	base("draft")
 	caption("活动名称",98,160,144,66,27,WHITE,true)
-	title_input=field(event_title,"输入年会或活动名称",245,160,780,66,32)
+	title_input=field(event_title,"输入活动名称",245,160,780,66,32)
 	title_input.text_changed.connect(func(value):
 		event_title=value
 		refresh_count()
@@ -223,7 +223,7 @@ func draft():
 	tally=caption("",127,933,924,42,22,SUB)
 	practice_button=action("进入彩排",1074,870,333,68,request_start.bind(true),"ghost",25)
 	start_icon(practice_button,"play")
-	var sample:="使用当前名单" if people else "1,000 位虚拟员工"
+	var sample:="使用当前名单" if people else "1,000 位虚拟参与者"
 	caption(sample+"  ·  不保存结果",1064,942,353,40,20,SUB,false,HORIZONTAL_ALIGNMENT_CENTER)
 	create_button=action("创建正式活动",1431,870,365,68,request_start.bind(false),"primary",25)
 	create_hint=caption("",1421,942,385,40,20,SUB,false,HORIZONTAL_ALIGNMENT_CENTER)
@@ -260,7 +260,7 @@ func save_roster_dialog():
 	slab(532,314,856,452)
 	caption("保存名单",595,354,728,68,35,GOLD,true)
 	caption("保存当前 %d 人的副本，不包含奖项和抽奖记录。"%people.size(),595,429,728,45,23,SUB)
-	var input:=field(saved_name,"给名单起个名字，例如「年会嘉宾」",595,494,728,66,32)
+	var input:=field(saved_name,"给名单起个名字，例如「星光派对」",595,494,728,66,32)
 	input.text_changed.connect(func(_value):toast.hide())
 	caption("仅保存在当前浏览器和网址，清除网站数据会删除名单。" if OS.has_feature("web") else "保存在这台电脑上。下次新建活动时，可从「名单库」选用。",595,575,728,52,21,SUB)
 	var submit:=func():save_roster(input.text.strip_edges())
@@ -460,7 +460,7 @@ func transfer_picker(output:Dictionary):
 	var package_dir:=OS.get_executable_path().get_base_dir()
 	if roster_dir and DirAccess.dir_exists_absolute(roster_dir):
 		filebox.current_dir=roster_dir
-	elif not saving and FileAccess.file_exists(package_dir.path_join("employees.example.csv")):
+	elif not saving and FileAccess.file_exists(package_dir.path_join("participants.example.csv")):
 		filebox.current_dir=package_dir
 	if saving:
 		filebox.current_file=output.filename
@@ -551,7 +551,7 @@ func apply_roster(title:String,participants:Array):
 	saved_name=title
 	source=title
 	refresh_roster()
-	notify("已选用「%s」 · %d 人，请核对名额和候选部门。"%[title,people.size()],true)
+	notify("已选用「%s」 · %d 人，请核对名额和参与范围。"%[title,people.size()],true)
 
 func ask_delete_roster(item:Dictionary):
 	close_modal()
@@ -577,11 +577,11 @@ func edit_person(index:int):
 	single.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	host=single
 	caption("姓名",565,312,370,42,22,SUB)
-	caption("工号",975,312,370,42,22,SUB)
-	var person_name:=field(person.get("title",""),"填写姓名",565,359,380,60,64)
-	var code:=field(person.get("code",""),"留空自动编号" if adding else "填写唯一工号",975,359,380,60,64)
-	caption("部门",565,433,380,42,22,SUB)
-	var team:=field(person.get("team",""),"选填，可按部门设置候选范围",565,480,790,60,128)
+	caption("编号",975,312,370,42,22,SUB)
+	var person_name:=field(person.get("title",""),"填写姓名或昵称",565,359,380,60,64)
+	var code:=field(person.get("code",""),"留空自动编号" if adding else "填写唯一编号",975,359,380,60,64)
+	caption("标签（选填）",565,433,380,42,22,SUB)
+	var tags:=field("、".join(person.get("tags",[])),"多个标签用逗号或顿号分隔，例如「星河组、志愿者」",565,480,790,60,Tags.MAX_LENGTH)
 	caption("性别",565,554,380,42,22,SUB)
 	var sex:=ButtonGroup.new()
 	var sexes:=["","男","女"]
@@ -611,7 +611,7 @@ func edit_person(index:int):
 		place(names,565,409,790,252)
 		names.text_changed.connect(clear_error)
 		names.text_set.connect(clear_error)
-		var note:=caption("每行填写一个姓名，自动分配工号。也可粘贴含工号、姓名表头的 Excel 表格。\n新人员会追加到当前名单，已有人员保持不变。",565,306,790,91,21,SUB)
+		var note:=caption("每行填写一个姓名或昵称，自动生成编号。也可粘贴含编号、姓名表头的表格。\n新人员会追加到当前名单，已有人员保持不变。",565,306,790,91,21,SUB)
 		note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		names.hide()
 		note.hide()
@@ -634,7 +634,7 @@ func edit_person(index:int):
 		if names and names.visible:
 			result=Files.paste_roster(names.text,people,role_theme)
 		else:
-			result=Files.edit_person(people,index,{"title":person_name.text,"code":code.text,"team":team.text,
+			result=Files.edit_person(people,index,{"title":person_name.text,"code":code.text,"tags":tags.text,
 				"sex":sex.get_pressed_button().get_meta("sex"),"role":role.text},role_theme)
 		if result.issue:
 			error.text=result.issue
@@ -645,7 +645,7 @@ func edit_person(index:int):
 	stroke(565,738,790)
 	action("取消",887,765,189,62,close_modal)
 	action("添加到名单" if adding else "保存修改",1094,765,261,62,save,"primary")
-	for edit in [person_name,code,team,role]:
+	for edit in [person_name,code,tags,role]:
 		edit.text_changed.connect(clear_error.unbind(1))
 		edit.text_submitted.connect(func(_text):save.call())
 	person_name.grab_focus()
@@ -696,7 +696,7 @@ func render_prizes():
 		defaults.tooltip_text="设置本场默认动画，已指定动画的奖项保持不变"
 		action("添加奖项",1626,284,171,54,add_prize,"ghost",22,"plus")
 		stroke(714,359,1083)
-		for col in [["奖项名称",714,157],["奖品（选填）",881,155],["总名额",1046,78],["每轮人数",1134,128],["特效",1272,90],["抽奖动画",1372,128],["允许复中",1510,92],["候选范围",1612,122]]:
+		for col in [["奖项名称",714,157],["奖品（选填）",881,155],["总名额",1046,78],["每轮人数",1134,128],["特效",1272,90],["抽奖动画",1372,128],["允许复中",1510,92],["参与范围",1612,122]]:
 			caption(col[0],col[1],371,col[2],48,20,SUB,false,HORIZONTAL_ALIGNMENT_CENTER)
 		caption("名额填 0 可停用奖项。开启「允许复中」后，已中过其他奖项的人也能参与。",714,757,1083,42,20,SUB)
 	if pages>1:
@@ -737,16 +737,19 @@ func edit_row(i:int,y:int):
 	effect.add_theme_stylebox_override("normal",style(Color(tone,.09),Color(tone,.36),11))
 	effect.tooltip_text=Grades.effect_name(tier,role_theme==Portraits.FANREN)+" · 选择开奖特效"
 	inputs.append(repeat_switch(i,y,spec.get("allow_repeat",false)))
-	var teams:Array=spec.get("teams",[])
-	var scope_name:="%d 个部门"%teams.size() if teams else "所有人"
-	if teams.size()==1 and scope_text(teams).length()<=4:
-		scope_name=scope_text(teams)
-	var scope:=action(scope_name,1612,y+2,122,58,select_teams.bind(i),"gold" if teams else "ghost",19)
-	button_icon(scope,"next",GOLD if teams else SUB,17,true)
+	var tags:Array=spec.get("tags",[])
+	var description:=Tags.scope_text(spec)
+	var scope_name:=description
+	if tags.size()>1:
+		scope_name=("全部" if spec.get("match_all",false) else "任一")+" %d 项"%tags.size()
+	elif tags.size()==1 and description.length()>4:
+		scope_name="1 个标签"
+	var scope:=action(scope_name,1612,y+2,122,58,select_tags.bind(i),"gold" if tags else "ghost",19)
+	button_icon(scope,"next",GOLD if tags else SUB,17,true)
 	scope.add_theme_constant_override("h_separation",4)
 	scope.clip_text=true
-	scope.disabled=people.is_empty() and teams.is_empty()
-	scope.tooltip_text="添加人员后可按部门选择候选人" if scope.disabled else "按部门设置候选范围 · "+scope_text(teams)
+	scope.disabled=people.is_empty() and tags.is_empty()
+	scope.tooltip_text="添加人员后可按标签筛选" if scope.disabled else "参与范围 · "+description
 	inputs.append(scope)
 	var mode:int=spec.get("motion",Motion.INHERIT)
 	var follows:=mode==Motion.INHERIT
@@ -874,7 +877,7 @@ func add_prize():
 	var names:=prizes.map(func(spec):return spec.name)
 	while ("奖项%d"%n) in names:
 		n+=1
-	prizes.append({"name":"奖项%d"%n,"gift":"","quota":1,"batch":1,"tier":3,"allow_repeat":false,"teams":[]})
+	prizes.append({"name":"奖项%d"%n,"gift":"","quota":1,"batch":1,"tier":3,"allow_repeat":false,"tags":[],"match_all":false})
 	prize_page=(prizes.size()-1)/PER_PAGE
 	changed_prizes=true
 	changed_amounts=true
@@ -893,38 +896,44 @@ func remove_prize(i:int):
 	changed_amounts=true
 	render_prizes()
 
-func scope_text(teams:Array) -> String:
-	return "、".join(teams.map(func(t):return t if t else "未填写部门")) if teams else "所有人"
-
-func select_teams(i:int):
-	if not people and not prizes[i].get("teams",[]):
-		notify("请先添加人员，再按部门选择候选人")
+func select_tags(i:int):
+	if not people and not prizes[i].get("tags",[]):
+		notify("请先添加人员，再按标签筛选")
 		return
 	open_modal()
-	var sizes:=Session.departments(people)
-	var selected:Array=prizes[i].get("teams",[]).duplicate()
+	var sizes:=Session.tag_counts(people)
+	var selected:Array=prizes[i].get("tags",[]).duplicate()
 	var choices:=sizes.keys()
 	choices.sort()
-	for team in selected:
-		if not sizes.has(team):
-			choices.push_front(team)
-	slab(510,140,900,798)
-	caption("候选范围   ·   "+prizes[i].name,565,181,790,60,32,GOLD,true)
-	caption("可多选部门。未勾选时，所有人都可参与。",565,249,797,44,23,SUB)
-	var count:=caption("",565,309,520,52,23,MINT,true)
+	for tag in selected:
+		if not sizes.has(tag):
+			choices.push_front(tag)
+	slab(510,112,900,856)
+	caption("参与范围   ·   "+prizes[i].name,565,147,790,60,32,GOLD,true)
+	caption("不选标签时所有人都可参与。每人只计一次。",565,211,790,44,22,SUB)
+	var modes:=ButtonGroup.new()
+	for j in 2:
+		var option:=action(["满足任一标签","满足全部标签"][j],565+j*229,273,216,52,Callable(),"ghost",21)
+		option.toggle_mode=true
+		option.button_group=modes
+		option.set_meta("match_all",j==1)
+		option.add_theme_stylebox_override("pressed",style(Color("393142"),GOLD,13))
+		option.add_theme_color_override("font_pressed_color",GOLD)
+		option.button_pressed=prizes[i].get("match_all",false)==(j==1)
+	var count:=caption("",565,336,780,48,22,MINT,true)
 	var update:=func():
-		var total:=people.size() if not selected else 0
-		for team in selected:
-			total+=sizes.get(team,0)
-		count.text=("已选 %d 个部门"%selected.size() if selected else "所有人")+"    ·    %d 人"%total
+		var total:=Session.match_count(people,selected,modes.get_pressed_button().get_meta("match_all"))
+		count.text=("已选 %d 项"%selected.size() if selected else "所有人")+"    ·    %d 人可参与"%total
+		count.add_theme_color_override("font_color",MINT if total else RED)
+	modes.pressed.connect(update.unbind(1))
 	update.call()
 	var scroll:=ScrollContainer.new()
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	place(scroll,564,383,780,390)
+	place(scroll,564,396,780,404)
 	var rows:=VBoxContainer.new()
 	rows.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	scroll.add_child(rows)
-	for team in choices:
+	for tag in choices:
 		var check:=CheckBox.new()
 		check.custom_minimum_size.y=57
 		check.add_theme_constant_override("h_separation",17)
@@ -933,30 +942,33 @@ func select_teams(i:int):
 		check.add_theme_stylebox_override("pressed",style(Color("14393e"),MINT,9))
 		check.add_theme_stylebox_override("hover_pressed",style(Color("1a4349"),MINT,9))
 		check.clip_text=true
-		check.text=("%d 人"%sizes[team] if sizes.has(team) else "已失效，请取消")+"     "+(team if team else "未填写部门")
+		check.text=("%d 人"%sizes[tag] if sizes.has(tag) else "已失效，请取消")+"     "+Tags.display(tag)
 		check.tooltip_text=check.text
-		check.button_pressed=team in selected
+		check.button_pressed=tag in selected
 		check.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-		check.add_theme_color_override("font_color",WHITE if sizes.has(team) else RED)
-		check.add_theme_color_override("font_pressed_color",MINT if sizes.has(team) else RED)
+		check.add_theme_color_override("font_color",WHITE if sizes.has(tag) else RED)
+		check.add_theme_color_override("font_pressed_color",MINT if sizes.has(tag) else RED)
 		check.toggled.connect(func(on):
 			if on:
-				selected.append(team)
+				selected.append(tag)
 			else:
-				selected.erase(team)
+				selected.erase(tag)
 			update.call())
 		rows.add_child(check)
-	action("恢复所有人",1140,309,204,52,func():
+	action("恢复所有人",1140,273,204,52,func():
+		selected.clear()
 		for child in rows.get_children():
-			child.button_pressed=false,"ghost",21)
-	stroke(565,797,780)
-	action("取消",887,832,189,62,close_modal)
-	action("保存范围",1094,832,250,62,func():
-		for team in selected:
-			if not sizes.has(team):
-				notify("请取消已失效的部门")
+			child.set_pressed_no_signal(false)
+		update.call(),"ghost",21)
+	stroke(565,824,780)
+	action("取消",887,854,189,62,close_modal)
+	action("保存范围",1094,854,250,62,func():
+		for tag in selected:
+			if not sizes.has(tag):
+				notify("请取消已失效的标签")
 				return
-		prizes[i].teams=selected
+		prizes[i].tags=selected
+		prizes[i].match_all=modes.get_pressed_button().get_meta("match_all")
 		changed_prizes=true
 		close_modal()
 		render_prizes(),"primary")
@@ -1167,8 +1179,8 @@ func locate_problem():
 	if index/PER_PAGE!=prize_page:
 		prize_page=index/PER_PAGE
 		render_prizes()
-	if problem.field=="teams":
-		select_teams(index)
+	if problem.field=="tags":
+		select_tags(index)
 	elif problem.field=="motion":
 		choose_motion(index)
 	else:
@@ -1254,7 +1266,7 @@ func request_start(practice:bool):
 			total+=spec.quota
 		var msg:="「%s」\n%d 人参与  ·  %d 个中奖名额  ·  结果自动保存在本机\n确认后锁定名单和奖项，进入舞台后再手动开奖。"%[event_title.strip_edges(),roster.size(),total]
 		if source.to_lower().contains("example") or source.contains("模板") or (roster.size()==4 and roster[0].code=="0012" and roster[0].title=="苏知远"):
-			msg+="\n检测到示例模板，请确认已替换为真实员工。"
+			msg+="\n检测到示例模板，请确认已替换为本场参与者。"
 		confirm("确认创建正式活动",msg,"创建并进入舞台",start_event.bind(false,roster))
 
 func start_event(practice:bool,roster:Array):
@@ -1422,7 +1434,7 @@ func summary():
 	search(1275,456,509)
 	slab(94,859,1735,128)
 	var msg:="已抽 %d / %d 个名额     ·     %s候选 %d 人"%[current.pool.records.size(),current.total(),data.prizes[current.pool.prize].name,current.pool.remaining.size()]
-	var tip:="同一奖项每人限中一次。作废会退回名额并保留原记录，该工号不再参与。"
+	var tip:="同一奖项每人限中一次。作废会退回名额并保留原记录，该参与者不再参与。"
 	var button:="继续抽奖"
 	if data.pending:
 		button="重播已锁定轮次"
@@ -1432,7 +1444,7 @@ func summary():
 		tip="所有名额已抽完，可导出中奖明细。"
 	elif finished:
 		button="查看舞台"
-		tip="已没有可抽人员，作废的工号不会回到奖池。"
+		tip="没有可抽人员。作废记录不会让中奖者回到奖池。"
 	caption(msg,135,877,1160,53,27,GOLD,true)
 	caption(tip,135,929,1180,36,20,SUB)
 	action(button,1452,887,338,70,resume_event,"ghost" if finished else "primary",25,"play")
@@ -1458,7 +1470,7 @@ func summary_card(i:int,x:int):
 	var detail:String=spec.gift if spec.gift else "每轮 %d 人"%spec.batch
 	if spec.get("allow_repeat",false):
 		detail+=" · 允许跨奖项中奖"
-	detail+=" · "+scope_text(spec.get("teams",[]))
+	detail+=" · "+Tags.scope_text(spec)
 	caption(detail if spec.quota else "本档停用",x+28,352,366,41,20,SUB)
 	_progress(i,x+26,398)
 
@@ -1482,7 +1494,7 @@ func select_tab(name_:String):
 func ask_void(idx:int):
 	var r:Dictionary=current.data.records[idx]
 	var p:Dictionary=current.data.people[r.id]
-	confirm("作废中奖记录","第 %d 轮   ·   %s   ·   %s   /   %s\n保留原记录并退回名额。该员工不再参与本场抽奖。"%[r.round,current.data.prizes[r.rank].name,p.title,p.code],"确认作废",void_record.bind(idx),true,true)
+	confirm("作废中奖记录","第 %d 轮   ·   %s   ·   %s   /   %s\n保留原记录并退回名额。该参与者不再参与本场抽奖。"%[r.round,current.data.prizes[r.rank].name,p.title,p.code],"确认作废",void_record.bind(idx),true,true)
 
 func void_record(reason:String,idx:int):
 	var issue:=current.cancel_award(idx,reason)
@@ -1501,7 +1513,7 @@ func make_table(x:float,y:float,w:float,h:float):
 	place(table,x,y,w,h)
 
 func search(x:float,y:float,w:float):
-	var box:=field("","搜索姓名、工号、部门",x,y,w,50,128)
+	var box:=field("","搜索姓名、编号、标签",x,y,w,50,128)
 	box.text_changed.connect(table.search)
 
 func turn(step:int):

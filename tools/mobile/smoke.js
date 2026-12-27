@@ -82,6 +82,7 @@ async function main() {
     await page.locator('#desk').waitFor({timeout:software ? 90000 : 35000});
     const fanren = process.env.NOVA_TEST_THEME === 'fanren';
     const theme = page.locator('#roleTheme');
+    assert.equal(await theme.evaluate(el=>getComputedStyle(el.closest('.entry')).borderTop),'1px solid rgb(255, 221, 150)');
     if (fanren) await theme.selectOption('fanren');
     await snap('home');
     console.log('boot',await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio,canvas.width,canvas.height]));
@@ -198,7 +199,7 @@ async function main() {
     const template=await downloading;
     assert.match(template.suggestedFilename(),/\.csv$/);
     const buffer=fs.readFileSync(await template.path());
-    assert.match(buffer.toString('utf8'),/工号,姓名,部门/);
+    assert.match(buffer.toString('utf8'),/编号,姓名,标签/);
     if (fanren) assert.match(buffer.toString('utf8'),/男,49/);
     await previewFile({name:'临时名单.csv',mimeType:'text/csv',buffer});
     assert.match(await page.locator('#fields').innerText(),/临时名单/);
@@ -216,9 +217,9 @@ async function main() {
     }
     await tap('library');
     await removeFromLibrary('临时名单');
-    const roster=Array.from({length:24},(_,i)=>String(1+i).padStart(4,'0')+',星辰'+(i+1)+','+(i%2?'产品部':'设计部'));
+    const roster=Array.from({length:24},(_,i)=>String(1+i).padStart(4,'0')+',星辰'+(i+1)+','+(i%2?'星河组、志愿者':'晨曦组'));
     await previewFile(process.env.NOVA_TEST_XLSX ||
-      {name:'测试名单.csv',mimeType:'text/csv',buffer:Buffer.from(['工号,姓名,部门',...roster].join('\n'))});
+      {name:'测试名单.csv',mimeType:'text/csv',buffer:Buffer.from(['编号,姓名,标签',...roster].join('\n'))});
     assert.equal(await importAndUse.count(),0);
     await submit();
     await savedRow('24 人').waitFor();
@@ -237,8 +238,33 @@ async function main() {
     const role=await page.locator('[name=role]').inputValue();
     assert.ok(fanren ? +role>=49 && +role<=107 : +role>=1 && +role<=48);
     await personName.fill('星辰 · 校对');
+    await page.locator('[name=tags]').fill('星光夜场，特邀嘉宾;星光夜场');
     await submit();
     await closed();
+    await tap('people');
+    await page.locator('#query').fill('特邀嘉宾');
+    assert.equal(await page.locator('#peopleList .line').count(),1);
+    assert.match(await btn('editPerson',23).innerText(),/星光夜场、特邀嘉宾/);
+    await page.locator('#query').fill('');
+    await tap('editPerson',22);
+    await page.locator('[name=tags]').fill('星光夜场');
+    await submit();
+    await closed();
+    await tap('prize',2);
+    const matchCount=page.locator('#matchCount');
+    const matchMode=page.locator('[name=match_all]');
+    const tagOption=name=>page.locator('#tagScope label').filter({hasText:name}).locator('input');
+    assert.equal(await matchCount.innerText(),'24 人可参与');
+    await tagOption('星光夜场').check();
+    await tagOption('特邀嘉宾').check();
+    assert.equal(await matchCount.innerText(),'2 人可参与');
+    await matchMode.selectOption('1');
+    assert.equal(await matchCount.innerText(),'1 人可参与');
+    await page.locator('[name=quota]').fill('1');
+    await page.locator('[name=repeat]').check();
+    await submit();
+    await closed();
+    assert.match(await btn('prize',2).innerText(),/满足全部标签/);
     assert.equal(await page.evaluate(async()=>(await rosterDB.list())[0].count),1);
     await saveRoster('现场测试');
     await page.locator('#caption').filter({hasText:'覆盖同名名单'}).waitFor();
@@ -282,6 +308,7 @@ async function main() {
     await tap('people');
     await tap('editPerson',23);
     assert.equal(await personName.inputValue(),'星辰 · 校对');
+    assert.equal(await page.locator('[name=tags]').inputValue(),'星光夜场、特邀嘉宾');
     assert.equal(await page.locator('[name=role]').inputValue(),role);
     await tap('close');
     await tap('history');
@@ -340,6 +367,12 @@ async function main() {
     await tap('exit');
     await tap('copy');
     assert.equal(await theme.inputValue(),fanren?'fanren':'nova');
+    await tap('prize',2);
+    assert.equal(await matchMode.inputValue(),'1');
+    assert.equal(await matchCount.innerText(),'1 人可参与');
+    await page.locator('#clearTags').tap();
+    assert.equal(await matchCount.innerText(),'24 人可参与');
+    await tap('close');
     await tap('people');
     await tap('editPerson',23);
     assert.equal(await page.locator('[name=role]').inputValue(),role);
@@ -367,6 +400,7 @@ async function main() {
     assert.equal(saved.format,'nova-rosters');
     assert.equal(saved.rosters.length,1);
     assert.equal(saved.rosters[0].people[23].title,'星辰 · 校对');
+    assert.deepEqual(saved.rosters[0].people[23].tags,['星光夜场','特邀嘉宾']);
     assert.equal(saved.rosters[0].people[23].actor,+role-1);
     await tap('library');
     await tap('deleteRoster',0);
@@ -400,7 +434,7 @@ async function main() {
     await scan.fill('无效内容');
     await submit();
     await page.locator('#notice').filter({hasText:'NOVA1:'}).waitFor();
-    await scan.fill('NOVA1:工号,姓名\n0001,林夏');
+    await scan.fill('NOVA1:编号,姓名\n0001,林夏');
     await submit();
     await page.locator('#notice').filter({hasText:'无法识别扫码内容'}).waitFor();
     assert.equal(await page.locator('#caption').innerText(),'扫码接收');

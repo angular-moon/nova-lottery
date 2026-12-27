@@ -2,7 +2,7 @@ extends RefCounted
 
 # Publish a complete directory atomically. Each predecessor keeps a write-once
 # reservation containing the digest of its successor, even after pruning.
-const FORMAT := 1
+const FORMAT := 2
 const MAX_BYTES := 16 * 1024 * 1024
 const CONFLICT := "活动已在其他窗口更新，请重新载入后继续"
 const FILE := "event.bin"

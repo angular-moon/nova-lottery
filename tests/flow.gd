@@ -18,7 +18,7 @@ func check_art(card:Relic, stage:Stage, actor:int):
 	assert(card.surfaces[1].get_shader_parameter("cell_rect").is_equal_approx(uv(Portraits.bounds(actor))))
 
 func check_roster():
-	var example := Pool.new("res://employees.example.csv")
+	var example := Pool.new("res://participants.example.csv")
 	assert(example.issue.is_empty() and example.people.size()==4)
 	assert(example.people[0].code=="0012" and example.people[0].actor==0)
 	assert(example.people[1].actor==4)
@@ -32,7 +32,7 @@ func check_roster():
 	var path := Paths.temp("roster") + ".csv"
 	for row in ["001,张三,女,1","001,张三,男,49","001,张三,男,1\n001,李四,女,2","002,,男,"]:
 		var file := FileAccess.open(path,FileAccess.WRITE)
-		file.store_string("工号,姓名,性别,角色编号\n"+row)
+		file.store_string("编号,姓名,性别,角色编号\n"+row)
 		file.close()
 		var invalid := Pool.new(path)
 		assert(not invalid.issue.is_empty() and invalid.remaining.is_empty())

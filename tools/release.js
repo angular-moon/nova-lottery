@@ -28,7 +28,7 @@ function buildInfo(engine, env = process.env, query = git) {
 
 function verifyPackage(target, pkg, engine, binary, pack, native, info) {
   const folder = fs.mkdtempSync(path.join(path.dirname(pkg), 'smoke-'));
-  fs.copyFileSync(path.join(pkg, 'employees.example.csv'), path.join(folder, 'sample.csv'));
+  fs.copyFileSync(path.join(pkg, 'participants.example.csv'), path.join(folder, 'sample.csv'));
   for (const name of notices) {
     if (!fs.readFileSync(path.join(pkg, name)).equals(fs.readFileSync(path.join(root, name)))) {
       throw new Error('Mismatched license file: ' + name);

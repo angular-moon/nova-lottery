@@ -7,7 +7,7 @@ const { root, findGodot, runGodot } = require('./tools/godot');
 
 const help = `Usage: node nova.js [command] [options]
 
-  start, run   Open the desktop desk (default), or alias serve for web/mobile
+  start, run   Open the desktop desk (default), or rebuild web/mobile if needed and serve
   dev          Watch project files and restart Godot on changes
   demo         Play the sample show
   check        Import assets and check the main script
@@ -19,7 +19,9 @@ const help = `Usage: node nova.js [command] [options]
 
   node nova.js build [windows|linux|macos|desktop|web|mobile|android|all] [--fetch-template]
   node nova.js build --target linux
-  node nova.js start [web|mobile]
+  node nova.js start web [--fetch-template]
+  node nova.js start mobile [--host <private IPv4>] [--fetch-template]
+  node nova.js start mobile --addresses
   node nova.js serve web
   node nova.js serve mobile [--host <private IPv4> | --addresses]
   node nova.js test [desktop|web|mobile|android|all] [--with-display]
@@ -55,9 +57,14 @@ function parseCommand(args) {
   if (command === 'help') return { command, values };
   const building = command === 'build' || command === 'package';
   const edition = positionals[1]?.toLowerCase();
-  const serving = command === 'serve' || (['start', 'run'].includes(command) && edition !== undefined);
+  const browserStart = ['start', 'run'].includes(command) && edition !== undefined;
+  const serving = command === 'serve' || browserStart;
   const browserTest = command === 'test' && ['web', 'mobile'].includes(edition);
   const allowed = new Set(serving || browserTest ? [] : ['console']);
+  if (browserStart && !values.addresses) {
+    allowed.add('console');
+    allowed.add('fetch-template');
+  }
   if (serving && edition === 'mobile') {
     allowed.add('host');
     allowed.add('addresses');
@@ -75,7 +82,7 @@ function parseCommand(args) {
   if (serving) {
     if (positionals.length !== 2 || !['web', 'mobile'].includes(edition)) throw Error('Use serve web or serve mobile.');
     if (values.host && values.addresses) throw Error('Choose --host or --addresses.');
-    return { command: 'serve', values, edition };
+    return { command: 'serve', values, edition, autoBuild: browserStart };
   }
   if (command === 'test') {
     if (positionals.length > 2 || (edition !== undefined && !['desktop', 'web', 'mobile', 'android', 'all'].includes(edition))) {
@@ -117,12 +124,22 @@ function browserTests(edition) {
 }
 
 async function main(args) {
-  const { command, values, targets, edition } = parseCommand(args);
+  const { command, values, targets, edition, autoBuild } = parseCommand(args);
   if (command === 'help') return console.log(help);
 
   if (command === 'serve') {
     const service = edition === 'web' ? require('./tools/web/serve') : require('./tools/mobile/serve.cjs');
     if (values.addresses) return console.log(service.addresses().join('\n'));
+    if (autoBuild) {
+      const { needsBrowserBuild, buildReleases } = require('./tools/build');
+      if (needsBrowserBuild(edition)) {
+        console.log('NOVA: ' + edition + ' build missing or out of date. Rebuilding...');
+        const engine = findGodot(values.console ?? process.env.GODOT_CONSOLE);
+        await buildReleases(engine, [edition], values['fetch-template']);
+      } else {
+        console.log('NOVA: ' + edition + ' build is up to date.');
+      }
+    }
     const server = edition === 'web' ? service.serve() : service.serve(8766, values.host);
     server.on('error', fail);
     return;

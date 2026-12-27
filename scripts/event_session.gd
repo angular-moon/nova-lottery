@@ -7,6 +7,7 @@ const Brand=preload("res://scripts/branding.gd")
 const Grades=preload("res://scripts/grades.gd")
 const Motion=preload("res://scripts/motion.gd")
 const Capacity=preload("res://scripts/prize_capacity.gd")
+const Tags=preload("res://scripts/tags.gd")
 var data:Dictionary={}
 var store:Store
 var rehearsal:=false
@@ -23,9 +24,8 @@ class Eligibility:
 	static func can_repeat(spec:Dictionary,already_won_rank:bool) -> bool:
 		return spec.get("allow_repeat",false) and not already_won_rank
 
-	func allows(id:int,team:String,rank:int,spec:Dictionary,round_number:int) -> bool:
-		var scope:Array=spec.get("teams",[])
-		if scope and team not in scope:
+	func allows(id:int,tags:Array,rank:int,spec:Dictionary,round_number:int) -> bool:
+		if not Tags.matches(tags,spec.get("tags",[]),spec.get("match_all",false)):
 			return false
 		if excluded_after.has(id) and round_number>excluded_after[id]:
 			return false
@@ -48,7 +48,7 @@ static func defaults(population:int=Pool.COUNT) -> Array:
 	var base:=[1,2,5,10]
 	for i in 4:
 		var quota:=mini(base[i],maxi(0,spaces-(3-i))) if population>=4 else int(i<population)
-		result.append({"name":Pool.DEFAULT_NAMES[i],"gift":"","quota":quota,"batch":mini(maxi(quota,1),[1,1,2,4][i]),"allow_repeat":false,"teams":[],"tier":i})
+		result.append({"name":Pool.DEFAULT_NAMES[i],"gift":"","quota":quota,"batch":mini(maxi(quota,1),[1,1,2,4][i]),"allow_repeat":false,"tags":[],"match_all":false,"tier":i})
 		spaces-=quota
 	return result
 
@@ -71,11 +71,13 @@ static func config_error(title:String, people:Array, prizes:Array, default_motio
 	for p in people:
 		if not p is Dictionary or not p.get("actor") is int or not Portraits.matches(p.actor,role_theme):
 			return "名单角色数据异常"
-		for field in ["title","code","team","sex"]:
-			if not p.get(field) is String or p[field].length()>(128 if field=="team" else 64):
+		if not Tags.valid(p.get("tags")):
+			return "参与者标签有误，请检查名单"
+		for field in ["title","code","sex"]:
+			if not p.get(field) is String or p[field].length()>64:
 				return "名单信息不完整，请重新导入"
 		if not p.title or not p.code or used.has(p.code) or (p.sex and p.sex!=Portraits.gender(p.actor)):
-			return "请检查工号、姓名及角色与性别的匹配"
+			return "请检查编号、姓名及角色与性别的匹配"
 		if p.has("other_actor"):
 			var other:=Portraits.NOVA if role_theme==Portraits.FANREN else Portraits.FANREN
 			if not p.other_actor is int or not Portraits.matches(p.other_actor,other) or (p.sex and p.sex!=Portraits.gender(p.other_actor)):
@@ -117,33 +119,45 @@ static func prize_error(people:Array,prizes:Array,location:Dictionary={},check_o
 		names[spec.name]=true
 	return quota_error(people,prizes,location,check_overlap)
 
-static func departments(people:Array) -> Dictionary:
+static func tag_counts(people:Array) -> Dictionary:
 	var sizes:={}
 	for person in people:
-		sizes[person.team]=sizes.get(person.team,0)+1
+		for tag in person.tags if person.tags else [""]:
+			sizes[tag]=sizes.get(tag,0)+1
 	return sizes
+
+static func match_count(people:Array,tags:Array,match_all:bool) -> int:
+	if not tags:
+		return people.size()
+	var count:=0
+	for person in people:
+		if Tags.matches(person.tags,tags,match_all):
+			count+=1
+	return count
 
 static func quota_error(people:Array,prizes:Array,location:Dictionary={},check_overlap:=true) -> String:
 	location.clear()
 	var population:=people.size()
-	var sizes:=departments(people)
+	var sizes:=tag_counts(people)
+	for i in prizes.size():
+		var spec:Dictionary=prizes[i]
+		var scope:Variant=spec.get("tags",[])
+		if not scope is Array or not spec.get("match_all",false) is bool:
+			return _at(location,i,"tags","「%s」参与范围格式有误"%spec.name)
+		var seen:={}
+		for tag in scope:
+			if not tag is String or not sizes.has(tag) or seen.has(tag):
+				return _at(location,i,"tags","「%s」参与范围中的标签已失效或重复，请重新选择"%spec.name)
+			seen[tag]=true
+	var capacity:=Capacity.new(people,prizes)
 	var total:=0
 	var exclusive:=0
 	var exceeded_at:=-1
 	for i in prizes.size():
 		var spec:Dictionary=prizes[i]
-		var scope:Variant=spec.get("teams",[])
-		if not scope is Array:
-			return "部门范围格式有误"
-		var seen:={}
-		var eligible:=0 if scope else population
-		for team in scope:
-			if not team is String or not sizes.has(team) or seen.has(team):
-				return _at(location,i,"teams","「%s」部门范围已失效，请重新选择"%spec.name)
-			seen[team]=true
-			eligible+=sizes[team]
+		var eligible:int=capacity.counts[i]
 		if spec.quota>eligible:
-			return _at(location,i,"quota","「%s」候选范围内有 %d 人，缺 %d 人"%[spec.name,eligible,spec.quota-eligible])
+			return _at(location,i,"quota","「%s」参与范围内有 %d 人，缺 %d 人"%[spec.name,eligible,spec.quota-eligible])
 		total+=spec.quota
 		if not spec.get("allow_repeat",false):
 			exclusive+=spec.quota
@@ -154,25 +168,24 @@ static func quota_error(people:Array,prizes:Array,location:Dictionary={},check_o
 	if exceeded_at>=0:
 		return _at(location,exceeded_at,"quota","仅限未中奖者的名额共 %d 个，名单 %d 人，缺 %d 人"%[exclusive,population,exclusive-population])
 	if check_overlap:
-		var conflict:=Capacity.conflict(prizes,sizes)
+		var conflict:=capacity.conflict()
 		if conflict:
 			var ranks:Array=conflict.ranks
 			var names:="「%s」「%s」"%[prizes[ranks[0]].name,prizes[ranks[1]].name]
 			if ranks.size()>2:
 				names+="等 %d 项"%ranks.size()
-			return _at(location,ranks[0],"teams","候选范围重叠，缺 %d 人，请检查%s"%[conflict.missing,names])
+			return _at(location,ranks[0],"tags","参与范围重叠，缺 %d 人，请检查%s"%[conflict.missing,names])
 	return ""
 
 # Advisory only, after prize_error has established feasibility.
 static func order_hint(people:Array,prizes:Array) -> String:
-	var sizes:=departments(people)
-	var rank:=Capacity.order_risk(prizes,sizes)
+	var capacity:=Capacity.new(people,prizes)
+	var rank:=capacity.order_risk()
 	if rank<0:
 		return ""
 	var target:Dictionary=prizes[rank]
-	var scope:Array=target.get("teams",[])
-	var advice:="先抽范围小的奖项" if scope and scope.size()<sizes.size() else "先抽不复中奖项"
-	return "「%s」候选可能被其他奖项抽走，建议%s"%[target.name,advice]
+	var advice:="先抽范围小的奖项" if capacity.counts[rank]<people.size() else "先抽不复中奖项"
+	return "「%s」可能因其他奖项先抽而人数不足，建议%s"%[target.name,advice]
 
 func create(title:String,people:Array,prizes:Array,practice:bool,brand:Dictionary=Brand.defaults(),default_motion:int=Motion.ORBIT,role_theme:=Portraits.NOVA) -> String:
 	var error:=config_error(title,people,prizes,default_motion,true,role_theme)
@@ -180,7 +193,7 @@ func create(title:String,people:Array,prizes:Array,practice:bool,brand:Dictionar
 		error=Brand.validate(brand)
 	if error:
 		return error
-	var draft:={"schema":1,"title":title,"people":people.duplicate(true),"prizes":prizes.duplicate(true),
+	var draft:={"schema":Store.FORMAT,"title":title,"people":people.duplicate(true),"prizes":prizes.duplicate(true),
 		"brand":brand.duplicate(true),"role_theme":role_theme,"default_motion":default_motion,"records":[],"pending":false,"key":"","revision":0,"updated":""}
 	if not practice:
 		error=store.save(draft)
@@ -195,7 +208,7 @@ func restore(key:String) -> String:
 	if result.issue:
 		return result.issue
 	var event:Dictionary=result.event
-	if not event.get("schema") is int or event.schema!=1 or not event.get("records") is Array or not event.get("pending") is bool or not event.get("prizes") is Array or not event.get("people") is Array:
+	if not event.get("schema") is int or event.schema!=Store.FORMAT or not event.get("records") is Array or not event.get("pending") is bool or not event.get("prizes") is Array or not event.get("people") is Array:
 		return "无法识别该活动版本"
 	if not event.has("default_motion"):
 		event.default_motion=Motion.ORBIT
@@ -223,8 +236,8 @@ func restore(key:String) -> String:
 		if not (r is Dictionary and r.get("id") is int and r.get("rank") is int and r.get("round") is int and r.get("at") is String and r.get("void_reason") is String and r.get("void_at") is String):
 			return "中奖记录格式不完整"
 		if r.id<0 or r.id>=event.people.size() or r.rank<0 or r.rank>=event.prizes.size():
-			return "中奖工号或奖项数据异常"
-		if not eligibility.allows(r.id,event.people[r.id].team,r.rank,event.prizes[r.rank],r.round):
+			return "中奖参与者或奖项数据异常"
+		if not eligibility.allows(r.id,event.people[r.id].tags,r.rank,event.prizes[r.rank],r.round):
 			return "中奖记录不符合奖项参与规则"
 		if r.void_reason:
 			var after=r.get("void_after_round",r.round)
@@ -296,7 +309,7 @@ func _apply(event:Dictionary):
 	for rank in event.prizes.size():
 		var candidates:=[]
 		for id in event.people.size():
-			if eligibility.allows(id,event.people[id].team,rank,event.prizes[rank],next_round):
+			if eligibility.allows(id,event.people[id].tags,rank,event.prizes[rank],next_round):
 				candidates.append(id)
 		pool.candidates_by_rank.append(candidates)
 	if event.pending:
@@ -362,7 +375,7 @@ func prepare_draw() -> Dictionary:
 		return {"issue":"上轮已经保存，请先完成揭晓","candidate":{}}
 	var amount:=next_count()
 	if not amount:
-		return {"issue":"本奖项已抽完或没有可抽人员","candidate":{}}
+		return {"issue":"本奖项已抽完或没有符合条件的参与者","candidate":{}}
 	var available:=pool.remaining.duplicate()
 	var candidate:=data.duplicate()
 	candidate.records=data.records.duplicate()

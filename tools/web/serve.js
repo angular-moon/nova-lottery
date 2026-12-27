@@ -52,7 +52,7 @@ function validRoster(payload) {
   if (typeof payload !== 'string' || Buffer.byteLength(payload) > maxPayload) return false;
   let packet;
   try { packet = JSON.parse(payload); } catch { return false; }
-  if (packet?.format !== 'nova-rosters' || packet.version !== 1 || Object.keys(packet).length !== 3 ||
+  if (packet?.format !== 'nova-rosters' || packet.version !== 2 || Object.keys(packet).length !== 3 ||
       !Array.isArray(packet.rosters) || packet.rosters.length !== 1) return false;
   const item = packet.rosters[0];
   if (!item?.title || !field(item.title, 32) || Object.keys(item).length !== 2 ||
@@ -63,7 +63,10 @@ function validRoster(payload) {
     const alternate = Object.hasOwn(person, 'other_actor');
     if (Object.keys(person).length !== (alternate ? 6 : 5) ||
         !field(person.code, 64) || codes.has(person.code) || !field(person.title, 64) ||
-        !field(person.team, 128) || !['', '男', '女'].includes(person.sex) ||
+        !Array.isArray(person.tags) || person.tags.length > 64 ||
+        person.tags.some(tag => !tag || !field(tag, 128) || /[,，、;；]/.test(tag)) ||
+        new Set(person.tags).size !== person.tags.length || !field(person.tags.join('、'), 128) ||
+        !['', '男', '女'].includes(person.sex) ||
         !validActor(person.actor)) return false;
     if (alternate && (!validActor(person.other_actor) ||
         (person.actor < firstFanren) === (person.other_actor < firstFanren))) return false;

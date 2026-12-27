@@ -47,7 +47,13 @@ func setup(font:Font, data, art):
 
 func bind_winner(card:Relic,rec:Dictionary):
 	var p:Dictionary = pool.people[rec.id]
-	var details:String = ("N° "+p.code) if not p.team else (p.team+"   ·   N° "+p.code)
+	var details:String = "N° "+p.code
+	if p.tags:
+		var tags := "、".join(p.tags)
+		var limit := maxi(6, 18 - p.code.length())
+		if tags.length() > limit:
+			tags = tags.left(limit-1)+"…"
+		details = tags+"   ·   "+details
 	card.engrave(pool.tiers[rec.rank],p.title,details)
 	card.variant_art(library,rec.id+1,rec.actor)
 

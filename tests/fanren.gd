@@ -8,6 +8,7 @@ const Stage=App.Stage
 var app:=App.new()
 var folder:=Paths.temp("fanren")
 var review:="--review" in OS.get_cmdline_user_args()
+var stills:="--stills" in OS.get_cmdline_user_args()
 
 func _initialize():
 	run.call_deferred()
@@ -140,7 +141,7 @@ func draw(tag:String):
 		var card=stage.collection.active_cards[i]
 		var person:Dictionary=stage.pool.people[record.id]
 		assert(card.actor==record.actor and card.title==person.title)
-		assert(card.subtitle==person.team+"   ·   N° "+person.code)
+		assert(card.subtitle=="、".join(person.tags)+"   ·   N° "+person.code)
 		# Like the original theme, every seat flies in with the same anonymous seal.
 		var badge:=stage.galaxy.selected_cards[i]
 		var data:Vector4=badge.get_instance_shader_parameter("badge_data")
@@ -189,6 +190,16 @@ func draw(tag:String):
 		# The entire ring keeps rotating after the flip, including shared awards.
 		var rotated:=check_sword_ring(swords.multimesh)
 		assert(not is_zero_approx(angle_difference(direction,rotated)))
+	if stills and tag in ["SP","shared-sp","trio-award","revised","green-red"]:
+		var filename:String={"SP":"win","shared-sp":"winners"}.get(tag,tag)
+		var initial:=root.size
+		if tag in ["SP","shared-sp","trio-award"]:
+			root.size=Vector2i(1920,1080)
+		await settle()
+		await RenderingServer.frame_post_draw
+		assert(root.get_texture().get_image().save_png("res://preview/fanren-"+filename+".png")==OK)
+		root.size=initial
+		await settle()
 	if tag=="SP" and review:
 		root.size=Vector2i(1920,1080)
 		await snap("win-hd")
@@ -312,7 +323,7 @@ func run():
 	stage.command("history")
 	await stop()
 
-	# A single eligible person per department gives a reproducible capture of
+	# A single eligible person per tag gives a reproducible capture of
 	# each art/grade combination without overriding the real draw or reveal.
 	assert(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))==OK)
 	var path:=folder.path_join("cast.csv")
@@ -336,7 +347,8 @@ func run():
 	var prizes:=Session.defaults(4)
 	for i in 4:
 		assert(desk.people[i].actor==Art.TOTAL+i)
-		prizes[i].teams=[desk.people[i].team]
+		desk.people[i].tags.append("第%d组"%(i+1))
+		prizes[i].tags=[desk.people[i].tags[-1]]
 	desk.prizes=prizes
 	desk.request_start(true)
 	await wait_ready()
@@ -356,7 +368,9 @@ func run():
 
 	# A custom prize may give all four people the special effect together.
 	# Reuse the same roster to exercise the badge atlas cache as well.
-	var shared:=[{"name":"同门奖","gift":"","quota":4,"batch":4,"allow_repeat":false,"teams":[],"tier":0}]
+	var shared:=[{"name":"同门奖","gift":"","quota":4,"batch":4,"allow_repeat":false,"tags":[],"tier":0}]
+	for person in desk.people:
+		person.tags.pop_back()
 	desk.prizes=shared.duplicate(true)
 	desk.request_start(true)
 	await wait_ready()
@@ -369,14 +383,26 @@ func run():
 	assert(seen.size()==4)
 	await stop()
 
+	if stills:
+		var trio:=Files.paste_roster("编号\t姓名\t标签\t角色编号\nF016\t方奕辰\t流星组\t64\nF019\t乔一帆\t星河组\t67\nF043\t郑诗韵\t星河组、志愿者\t91",[],Art.FANREN)
+		assert(not trio.issue)
+		desk.apply_roster("三人示例",trio.people)
+		desk.prizes=shared.duplicate(true)
+		desk.prizes[0].quota=3
+		desk.prizes[0].batch=3
+		desk.request_start(true)
+		await wait_ready()
+		await draw("trio-award")
+		await stop()
+
 	# Mixed atlas / transparent portrait batch. The IDs must survive a roster
 	# replacement, selection, reveal and reuse in the history wall.
 	var updated:=FileAccess.open(path,FileAccess.WRITE)
-	updated.store_line("工号,姓名,部门,性别,角色编号")
-	updated.store_line("F020,陆潇潇,设计中心,女,68")
-	updated.store_line("F022,罗钧泽,产品部,男,70")
-	updated.store_line("F030,易远舟,行政部,男,78")
-	updated.store_line("F059,金书瑶,运营中心,女,107")
+	updated.store_line("编号,姓名,标签,性别,角色编号")
+	updated.store_line("F020,陆潇潇,星月组,女,68")
+	updated.store_line("F022,罗钧泽,云海组,男,70")
+	updated.store_line("F030,易远舟,晨曦组,男,78")
+	updated.store_line("F059,金书瑶,流星组,女,107")
 	updated.close()
 	var revised_roster:=desk.library.prepare_import(FileAccess.get_file_as_bytes(path),path.get_file())
 	assert(not revised_roster.issue)
@@ -402,17 +428,17 @@ func run():
 	await stop()
 
 	# The two costumes must keep their own face crops and names through a
-	# shared SP reveal, regardless of which employee is drawn first.
+	# shared SP reveal, regardless of which participant is drawn first.
 	var pair:=FileAccess.open(path,FileAccess.WRITE)
-	pair.store_line("工号,姓名,部门,性别,角色编号")
-	pair.store_line("F025,唐忆南,研发中心,女,73")
-	pair.store_line("F059,金书瑶,市场部,女,107")
+	pair.store_line("编号,姓名,标签,性别,角色编号")
+	pair.store_line("F025,唐忆南,星河组,女,73")
+	pair.store_line("F059,金书瑶,晨曦组,女,107")
 	pair.close()
 	var costumes_roster:=desk.library.prepare_import(FileAccess.get_file_as_bytes(path),path.get_file())
 	assert(not costumes_roster.issue)
 	desk.apply_roster("慕沛灵",costumes_roster.rosters[0].people)
 	assert(desk.people.size()==2 and desk.people[0].actor==72 and desk.people[1].actor==106)
-	desk.prizes=[{"name":"同门奖","gift":"","quota":2,"batch":2,"allow_repeat":false,"teams":[],"tier":0}]
+	desk.prizes=[{"name":"同门奖","gift":"","quota":2,"batch":2,"allow_repeat":false,"tags":[],"tier":0}]
 	desk.request_start(true)
 	await wait_ready()
 	var green:=app.stage.library.texture(72) as Texture2D

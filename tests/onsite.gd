@@ -9,7 +9,7 @@ const Files=preload("res://scripts/event_files.gd")
 var app:App
 var test_dir:=Paths.temp("onsite")
 var store:=Store.new(test_dir)
-var path:=test_dir.path_join("年度盛典嘉宾.csv")
+var path:=test_dir.path_join("星光派对嘉宾.csv")
 
 func _initialize():
 	run.call_deferred()
@@ -25,7 +25,7 @@ func start():
 func snap(tag:String):
 	for i in 3:
 		await process_frame
-	if "--stills" in OS.get_cmdline_user_args() and tag in ["home","setup","roster-library","motion","winners","summary"]:
+	if "--stills" in OS.get_cmdline_user_args() and tag in ["home","setup","tags","roster-library","motion","winners","summary"]:
 		await RenderingServer.frame_post_draw
 		assert(root.get_texture().get_image().save_png("res://preview/desk-"+tag+".png")==OK)
 	if "--review" in OS.get_cmdline_user_args():
@@ -58,7 +58,7 @@ func roster_controls(d:App.Desk):
 	click(find_action(d.content,"添加人员"))
 	click(find_action(d.modal,"批量添加"))
 	var text:TextEdit=d.modal.find_children("*","TextEdit",true,false)[0]
-	text.text="工号\t姓名\n008\t余宁\n0001\t李星"
+	text.text="编号\t姓名\n008\t余宁\n0001\t李星"
 	click(find_action(d.modal,"添加到名单"))
 	assert(d.modal and d.people.size()==1 and text.text.contains("余宁"))
 	text.text="周扬\n王宇\n高月\n徐霖"
@@ -73,25 +73,26 @@ func roster_controls(d:App.Desk):
 	click(find_action(d.modal,"保存修改"))
 	assert(d.modal and d.people[4].code=="0005")
 	fill(fields[1],"0007")
-	fill(fields[2],"研发")
+	fill(fields[2],"星河组，志愿者、星河组")
 	click(find_action(d.modal,"女"))
 	fill(fields[3],"05")
 	click(find_action(d.modal,"保存修改"))
 	assert(d.number==1 and d.people[4].actor==4 and d.people[4].sex=="女")
-	d.table.search("研发")
+	assert(d.people[4].tags==["星河组","志愿者"])
+	d.table.search("志愿者")
 	click(find_action(d.table,"编辑"))
 	await snap("edit-person")
 	click(find_action(d.modal,"移除此人"))
 	await press(KEY_ESCAPE)
 	assert(d.people.size()==5)
-	d.prizes[0].teams=["研发"]
+	d.prizes[0].tags=["志愿者"]
 	fill(d.form[0][2],"1")
 	var prizes:=d.prizes.duplicate(true)
 	click(find_action(d.table,"编辑"))
 	click(find_action(d.modal,"移除此人"))
 	click(find_action(d.modal,"确认移除"))
 	assert(d.people.size()==4 and d.people[0].title=="林夏" and d.people[-1].title=="高月")
-	assert(d.prizes==prizes and d.create_button.disabled and d.problem.field=="teams")
+	assert(d.prizes==prizes and d.create_button.disabled and d.problem.field=="tags")
 	d.new_draft()
 	click(find_action(d.content,"添加人员"))
 	fill(d.modal.find_children("*","LineEdit",true,false)[0],"张星")
@@ -109,13 +110,13 @@ func library_controls(d:App.Desk):
 	assert(d.modal and d.library.list_rosters().entries.is_empty())
 	assert(find_action(d.modal,"导出全部").disabled and not find_action(d.modal,"导入名单").disabled)
 	assert(not find_action(d.modal,"下载模板").disabled)
-	d._files_dropped(PackedStringArray(["res://employees.example.csv"]))
+	d._files_dropped(PackedStringArray(["res://participants.example.csv"]))
 	assert(not d.people and not d.library.list_rosters().entries)
 	click(find_action(d.modal,"取消"))
 	assert(not d.people and not d.library.list_rosters().entries)
-	d._files_dropped(PackedStringArray(["res://employees.example.csv"]))
+	d._files_dropped(PackedStringArray(["res://participants.example.csv"]))
 	click(find_action(d.modal,"导入并选用"))
-	assert(d.people.size()==4 and d.saved_name=="employees.example")
+	assert(d.people.size()==4 and d.saved_name=="participants.example")
 	click(find_action(d.content,"名单库"))
 	await process_frame
 	click(find_action(d.modal,"删除"))
@@ -126,10 +127,10 @@ func library_controls(d:App.Desk):
 	click(find_action(d.content,"保存名单"))
 	click(find_action(d.modal,"保存到名单库"))
 	assert(d.modal and d.library.list_rosters().entries.is_empty())
-	fill(d.modal.find_children("*","LineEdit",true,false)[0],"  年会嘉宾  ")
+	fill(d.modal.find_children("*","LineEdit",true,false)[0],"  派对嘉宾  ")
 	await snap("save-roster")
 	await press(KEY_ENTER)
-	assert(not d.modal and d.saved_name=="年会嘉宾" and store.list_events().is_empty())
+	assert(not d.modal and d.saved_name=="派对嘉宾" and store.list_events().is_empty())
 	click(find_action(d.table,"编辑"))
 	fill(d.modal.find_children("*","LineEdit",true,false)[0],"新姓名")
 	click(find_action(d.modal,"保存修改"))
@@ -252,7 +253,7 @@ func draft_controls(d:App.Desk):
 	await press(KEY_ESCAPE)
 	fill(d.title_input," ")
 	assert(d.practice_button.disabled and d.tally.text.contains("活动名称"))
-	fill(d.title_input,"年会")
+	fill(d.title_input,"派对")
 	click(find_action(d.prize_panel,"+"))
 	assert(d.prizes[0].batch==2)
 	click(find_action(d.prize_panel,"−"))
@@ -293,11 +294,22 @@ func draft_controls(d:App.Desk):
 	click(find_action(d.modal,"重置草稿"))
 	assert(d.reset_button.disabled and not d.practice_button.disabled)
 	assert(d.default_motion==Motion.ORBIT and d.form[0][6].text=="跟随默认")
-	d.preview_import("res://employees.example.csv")
+	d.preview_import("res://participants.example.csv")
 	click(find_action(d.modal,"导入并选用"))
 	assert(d.people.size()==4 and not d.create_button.disabled)
-	d.prizes[0].teams=[d.people[0].team]
-	d.refresh_count()
+	click(d.form[0][5])
+	var choices:=d.modal.find_children("*","CheckBox",true,false)
+	assert(choices.size()==3)
+	for box in choices:
+		box.button_pressed=box.text.ends_with("志愿者") or box.text.ends_with("星河组")
+	var labels:=d.modal.find_children("*","Label",true,false)
+	assert(labels.any(func(l):return l.text.ends_with("3 人可参与")))
+	click(find_action(d.modal,"满足全部标签"))
+	assert(labels.any(func(l):return l.text.ends_with("1 人可参与")))
+	await snap("tags")
+	click(find_action(d.modal,"保存范围"))
+	assert(d.prizes[0].tags.size()==2 and d.prizes[0].match_all)
+	assert("满足全部标签" in d.form[0][5].tooltip_text)
 	assert(d.readiness.text.contains("先抽范围小") and not d.locate_button.visible)
 	assert(not d.create_button.disabled and not d.practice_button.disabled)
 	fill(d.form[1][2],"5")
@@ -305,7 +317,11 @@ func draft_controls(d:App.Desk):
 	assert(d.readiness.text=="请检查设置" and d.locate_button.visible)
 	assert(d.tally.text.contains("一等奖") and d.form[1][2].get_meta("invalid"))
 	await snap("invalid")
-	d.prizes[0].teams=[]
+	click(d.form[0][5])
+	assert(find_action(d.modal,"满足全部标签").button_pressed)
+	click(find_action(d.modal,"恢复所有人"))
+	click(find_action(d.modal,"保存范围"))
+	assert(d.prizes[0].tags.is_empty())
 	fill(d.form[1][2],"1")
 	assert(not d.create_button.disabled and d.readiness.text=="已就绪")
 	var previous:=d.people.duplicate(true)
@@ -314,10 +330,10 @@ func draft_controls(d:App.Desk):
 	click(find_action(d.table,"编辑"))
 	assert(d.modal)
 	await press(KEY_ESCAPE)
-	d._files_dropped(PackedStringArray(["res://employees.example.csv"]))
+	d._files_dropped(PackedStringArray(["res://participants.example.csv"]))
 	assert(d.modal and not d.modal.has_node("ImportAndUse"))
 	click(find_action(d.modal,"确认导入"))
-	assert(d.people==previous and d.saved_name=="employees.example")
+	assert(d.people==previous and d.saved_name=="participants.example")
 	click(find_action(d.modal,"关闭"))
 	d.new_draft()
 	print("PASS desk buttons, prize validation, reset and draft isolation on failed import")
@@ -347,9 +363,9 @@ func check_locked_group(stage:Stage):
 func customization(d:App.Desk):
 	d.customize()
 	var fields:=d.modal.find_children("*","LineEdit",true,false)
-	fields[0].text_changed.emit("星轨科技")
+	fields[0].text_changed.emit("星轨社团")
 	fields[1].text_changed.emit("欢迎各位来宾，盛典即将开始")
-	var logo_path:=store.folder().path_join("company.png")
+	var logo_path:=store.folder().path_join("club.png")
 	assert(d.Brand.default_icon().save_png(logo_path)==OK)
 	d.choose_file("logo")
 	await process_frame
@@ -379,7 +395,7 @@ func customization(d:App.Desk):
 	assert(d.modal and not d.filebox and d.editing_brand.logo)
 	await snap("branding")
 	d.modal.get_child(-1).pressed.emit()
-	assert(not d.modal and d.brand.name=="星轨科技" and app.output.logo)
+	assert(not d.modal and d.brand.name=="星轨社团" and app.output.logo)
 	d.add_prize()
 	d.add_prize()
 	assert(d.prizes.size()==6 and d.form.size()==2 and d.prize_page==1)
@@ -392,9 +408,9 @@ func customization(d:App.Desk):
 	assert(boxes.size()>2)
 	boxes[0].button_pressed=true
 	boxes[1].button_pressed=true
-	await snap("departments")
+	await snap("custom-tags")
 	d.modal.get_child(-1).pressed.emit()
-	assert(d.prizes[4].teams.size()==2)
+	assert(d.prizes[4].tags.size()==2)
 	d.ask_remove(5)
 	d.modal.get_child(-1).pressed.emit()
 	assert(d.prizes.size()==5)
@@ -506,11 +522,11 @@ func run():
 	await press(KEY_ESCAPE)
 	assert(not d.modal)
 	var file:=FileAccess.open(path,FileAccess.WRITE)
-	file.store_csv_line(["工号","姓名","部门","性别","角色编号"])
+	file.store_csv_line(["编号","姓名","标签","性别","角色编号"])
 	for p in Pool.new().people.slice(0,36):
-		file.store_csv_line([p.code,p.title,p.team,p.sex,str(p.actor+1)])
+		file.store_csv_line([p.code,p.title,"、".join(p.tags),p.sex,str(p.actor+1)])
 	file.close()
-	d.form[3][0].text="星光同行年度纪念"
+	d.form[3][0].text="星光同行特别纪念"
 	d.form[3][0].text_changed.emit(d.form[3][0].text)
 	for row in d.form:
 		assert(not row[4].button_pressed)
@@ -531,11 +547,11 @@ func run():
 	await process_frame
 	assert(not d.filebox and d.modal and not d.people)
 	click(find_action(d.modal,"导入并选用"))
-	assert(d.people.size()==36 and d.saved_name=="年度盛典嘉宾")
+	assert(d.people.size()==36 and d.saved_name=="星光派对嘉宾")
 	assert(not d.create_button.disabled and not d.reset_button.disabled)
-	assert(d.form[3][0].text=="星光同行年度纪念")
+	assert(d.form[3][0].text=="星光同行特别纪念")
 	assert(d.form[0][4].button_pressed and not d.form[1][4].button_pressed)
-	d.title_input.text="星耀之夜 · 年度盛典"
+	d.title_input.text="星耀之夜 · 星光派对"
 	d.title_input.text_changed.emit(d.title_input.text)
 	await customization(d)
 	d.form[3][1].text="无线降噪耳机"
@@ -600,8 +616,8 @@ func run():
 	await snap("events")
 	assert(d.content.find_children("*","Button",true,false).any(func(b):return b.text=="新建活动"))
 	d.load_activity(d.history[0].key)
-	assert(d.current.data.brand.name=="星轨科技" and d.current.data.brand.logo and app.output.logo)
-	assert(d.current.data.prizes.size()==5 and d.current.data.prizes[4].teams.size()==2)
+	assert(d.current.data.brand.name=="星轨社团" and d.current.data.brand.logo and app.output.logo)
+	assert(d.current.data.prizes.size()==5 and d.current.data.prizes[4].tags.size()==2)
 	assert(d.current.motion_for(0)==Motion.NOVA and d.current.motion_for(2)==Motion.HELIX)
 	d.turn_prizes(1)
 	assert(d.prize_page==1)
@@ -701,7 +717,7 @@ func run():
 	fill(d.modal.find_children("*","LineEdit",true,false)[0],"新场人员")
 	click(find_action(d.modal,"保存修改"))
 	assert(d.people[0].title=="新场人员" and original.data.people[0].title!="新场人员")
-	assert(d.brand.name=="星轨科技" and d.brand.logo and d.prizes[4].teams.size()==2)
+	assert(d.brand.name=="星轨社团" and d.brand.logo and d.prizes[4].tags.size()==2)
 	assert(d.default_motion==Motion.HELIX and d.prizes[0].motion==Motion.NOVA)
 	assert(d.form[2][6].text=="跟随默认" and d.form[1][6].text=="流星飞雨")
 	assert(d.form[0][4].button_pressed)

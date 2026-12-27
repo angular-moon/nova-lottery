@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { root, build, temp, logs, ensureDirectory, runGodot } = require('./godot');
 const { bundledAssets } = require('./assets');
@@ -39,21 +40,61 @@ function prepareOutput(output) {
   return cache;
 }
 
+function matchingFiles(project, dir, pattern) {
+  return fs.readdirSync(path.join(project, dir)).filter(name => pattern.test(name)).map(name => dir + '/' + name);
+}
+
+function projectFiles(project) {
+  return ['project.godot', 'stage.tscn', 'default_bus_layout.tres', ...bundledAssets,
+    ...matchingFiles(project, 'scripts', /\.gd$/),
+    ...matchingFiles(project, 'shaders', /\.gdshader(inc)?$/)];
+}
+
+function browserSourceHash(target, project = root) {
+  // Both editions use the Web overrides. Only the selected shell is shipped.
+  const shell = target === 'mobile' ? [
+    'build.js', 'app.gd', 'event_store.gd', 'NOVA-Mobile.cmd', 'serve.cjs', 'index.html',
+    'mobile.js', 'mobile.css', 'storage.js', 'vendor/jsQR.js', 'vendor/jsQR-LICENSE.txt',
+  ] : ['NOVA-Web.cmd', 'serve.js', 'nova-browser.js'];
+  const inputs = [
+    ...projectFiles(project), ...notices,
+    'tools/assets.js', 'tools/build.js', 'tools/godot.js', 'tools/release.js', 'tools/templates.js',
+    'tools/pack.gd', 'tools/write_notices.gd', 'tools/web/build.js', 'tools/web/body.tres',
+    ...matchingFiles(project, 'tools/web', /\.gd$/),
+    ...['README.md', ...shell].map(name => 'tools/' + target + '/' + name),
+  ];
+  // Include paths and content so renames, deletions and edits with preserved mtimes count.
+  const hash = createHash('sha256');
+  for (const name of inputs.sort()) {
+    const data = fs.readFileSync(path.join(project, name));
+    hash.update(JSON.stringify([name, data.length])).update(data);
+  }
+  return hash.digest('hex');
+}
+
+function needsBrowserBuild(target, project = root) {
+  const site = path.join(project, 'build', releaseName(target));
+  let info;
+  try {
+    info = JSON.parse(fs.readFileSync(path.join(site, 'BUILD.json'), 'utf8'));
+    if (info?.target !== target || !info.sourceHash) return true;
+    web.verify(site, target);
+  } catch {
+    // Missing, legacy or incomplete releases cannot be reused.
+    return true;
+  }
+  return info.sourceHash !== browserSourceHash(target, project);
+}
+
 function stageProject(project, info) {
   // Copy only distributable assets. Never import the user's roster, recordings or saves.
   const copy = name => fs.copyFileSync(path.join(root, name), path.join(project, name));
   for (const dir of ['scripts', 'shaders', 'art', 'audio/sfx']) ensureDirectory(path.join(project, dir));
-  for (const name of ['project.godot', 'stage.tscn', 'default_bus_layout.tres', ...bundledAssets]) copy(name);
+  for (const name of projectFiles(root)) copy(name);
   const config = path.join(project, 'project.godot');
   const properties = ['[application]', 'config/version=' + JSON.stringify(info.version),
     'config/build_label=' + JSON.stringify(info.label)].join('\n');
   fs.writeFileSync(config, fs.readFileSync(config, 'utf8').replace('[application]', () => properties));
-  for (const name of fs.readdirSync(path.join(root, 'scripts'))) {
-    if (name.endsWith('.gd')) copy('scripts/' + name);
-  }
-  for (const name of fs.readdirSync(path.join(root, 'shaders'))) {
-    if (/\.gdshader(inc)?$/.test(name)) copy('shaders/' + name);
-  }
 }
 
 function preset(target, template, index, version) {
@@ -175,7 +216,7 @@ function exportTarget(target, work, template, engine, run, info) {
   const executable = path.relative(pkg, binary).split(path.sep).join('/');
   if (process.platform !== 'win32') fs.chmodSync(binary, 0o755);
   const guide = 'NOVA-' + label.split('-')[0] + '.txt';
-  const files = ['GODOT_NOTICES.txt', 'employees.example.csv', guide, ...notices];
+  const files = ['GODOT_NOTICES.txt', 'participants.example.csv', guide, ...notices];
   for (const name of files) {
     const source = name === guide ? path.join(root, 'docs', 'NOVA.txt') : path.join(notices.includes(name) ? root : work, name);
     if (fs.statSync(source).size < 100) throw new Error('Incomplete file: ' + name);
@@ -293,7 +334,7 @@ async function buildReleases(source, targets, fetchTemplate) {
       run('check', '--check-only', '--script', 'res://scripts/app.gd');
       const formatFile = path.join(work, 'save-format.txt');
       run('notices', '--quit-after', '2', '--script', path.join(__dirname, 'write_notices.gd'), '--',
-        path.join(work, 'GODOT_NOTICES.txt'), path.join(work, 'employees.example.csv'), formatFile);
+        path.join(work, 'GODOT_NOTICES.txt'), path.join(work, 'participants.example.csv'), formatFile);
       const saveFormat = Number(fs.readFileSync(formatFile, 'utf8'));
       if (!Number.isSafeInteger(saveFormat) || saveFormat < 1) throw new Error('Invalid save format.');
       return { run, metadata: { ...info, saveFormat } };
@@ -308,12 +349,14 @@ async function buildReleases(source, targets, fetchTemplate) {
     }
     for (const target of browsers) {
       console.log('Exporting ' + releaseName(target));
+      // Snapshot before staging so a change during export is picked up on the next start.
+      const sourceHash = browserSourceHash(target);
       const { run, metadata } = prepare(target, project => web.configure(project, target, templates.web, font), web.afterImport);
       const pkg = path.join(work, releaseName(target));
       ensureDirectory(pkg);
       run('export', '--export-release', 'NOVA-Web', path.join(pkg, 'index.html'));
       web.finish(pkg, target, font, work);
-      const unpacked = archive(target, work, run, metadata);
+      const unpacked = archive(target, work, run, { ...metadata, sourceHash });
       web.verify(unpacked, target);
       console.log(releaseName(target) + ' archive and web resources verified.');
     }
@@ -356,4 +399,5 @@ async function testAndroid(source, display) {
 }
 
 module.exports = { buildReleases, testAndroid, selectTargets, canRun, prepareOutput, publishReleases,
+  browserSourceHash, needsBrowserBuild,
   stageProject, prepareEditor };

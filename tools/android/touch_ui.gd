@@ -245,12 +245,16 @@ func toggle(parent:Node,caption:String,enabled:bool) -> CheckBox:
 func select(parent:Node,options:Array,index:int) -> OptionButton:
 	var node:=OptionButton.new()
 	decorate(node,"soft")
+	node.add_theme_constant_override("arrow_margin",12)
 	node.fit_to_longest_item=false
 	node.clip_text=true
 	for value in options:
 		node.add_item(str(value))
 	node.select(index)
 	var popup:=node.get_popup()
+	# Keep the dismissing tap out of the scroller so it can't reopen the menu on release.
+	popup.exclusive=true
+	popup.visibility_changed.connect(_place_menu.bind(node))
 	popup.add_theme_constant_override("v_separation",24)
 	popup.add_theme_font_size_override("font_size",16)
 	popup.add_theme_stylebox_override("panel",style(CARD,EDGE,16,12))
@@ -258,6 +262,27 @@ func select(parent:Node,options:Array,index:int) -> OptionButton:
 	grow(node)
 	parent.add_child(node)
 	return node
+
+func _place_menu(node:OptionButton):
+	var popup:=node.get_popup()
+	if not popup.visible:
+		return
+	var anchor:=node.get_global_rect()
+	var bottom:=floori(screen.size.y)-insets.w-popup.size.y
+	if anchor.end.y<=bottom:
+		return # The default placement below the button fits.
+	var above:=floori(anchor.position.y)-popup.size.y
+	if above>=insets.y:
+		popup.position.y=above
+		return
+	# A long menu in landscape can cover its own button. Use the adjacent
+	# column so tapping the button again dismisses it without choosing a row.
+	var x:=ceili(anchor.end.x)+8
+	if x+popup.size.x>screen.size.x-insets.z:
+		x=floori(anchor.position.x)-popup.size.x-8
+	if x>=insets.x:
+		var y:=roundi(anchor.get_center().y-popup.size.y*.5)
+		popup.position=Vector2i(x,clampi(y,insets.y,maxi(insets.y,bottom)))
 
 func scroll(parent:Node,gap:=10) -> VBoxContainer:
 	var scroller:=preload("res://scripts/touch_scroll.gd").new()

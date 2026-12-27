@@ -2,16 +2,17 @@
 
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { bundledAssets, needsImport } = require('../tools/assets');
-const { selectTargets, canRun, prepareOutput, publishReleases } = require('../tools/build');
+const { selectTargets, canRun, prepareOutput, publishReleases, browserSourceHash, needsBrowserBuild } = require('../tools/build');
 const { templateDirectory, downloadArchive } = require('../tools/templates');
 const { runGodot } = require('../tools/godot');
-const { buildInfo } = require('../tools/release');
-const { parseCommand } = require('../nova');
+const { buildInfo, notices } = require('../tools/release');
+const { cli, parseCommand } = require('../nova');
 const { verify } = require('../tools/web/build');
 const { signingProfile, configure: configureAndroid, releaseCode, certificateHash,
   releaseCertificate, scannerDependency } = require('../tools/android/build');
@@ -151,9 +152,55 @@ test('browser commands work without starting the desktop editor', () => {
     assert.throws(() => parseCommand(['test', edition, '--with-display']), /not valid/);
   }
   for (const args of [['serve'], ['serve', 'all'], ['serve', 'android'], ['serve', 'web', '--host', '0.0.0.0'],
-    ['serve', 'mobile', '--addresses', '--host', '192.168.1.2'], ['build', 'web', '--host', '127.0.0.1']]) {
+    ['serve', 'mobile', '--addresses', '--host', '192.168.1.2'], ['build', 'web', '--host', '127.0.0.1'],
+    ['serve', 'web', '--fetch-template'], ['serve', 'mobile', '--console', 'godot'], ['start', '--fetch-template']]) {
     assert.throws(() => parseCommand(args));
   }
+});
+
+test('browser start waits for the selected build, while serve and address lookup skip checks', async t => {
+  const build = require('../tools/build');
+  const mobile = require('../tools/mobile/serve.cjs');
+  const calls = [];
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(build, 'needsBrowserBuild', target => {
+    calls.push('check ' + target);
+    return target === 'mobile';
+  });
+  t.mock.method(build, 'buildReleases', async (engine, targets, fetchTemplate) => {
+    await new Promise(resolve => setImmediate(resolve));
+    calls.push(['build', targets, fetchTemplate]);
+  });
+  t.mock.method(mobile, 'addresses', () => []);
+  t.mock.method(mobile, 'serve', (port, host) => {
+    calls.push(['mobile', port, host]);
+    return new EventEmitter();
+  });
+  t.mock.method(require('../tools/web/serve'), 'serve', () => {
+    calls.push('web');
+    return new EventEmitter();
+  });
+  await cli(['start', 'web', '--console', 'missing-godot-for-test']);
+  await cli(['run', 'mobile', '--host', '192.168.1.2', '--console', process.execPath, '--fetch-template']);
+  await cli(['start', 'mobile', '--addresses']);
+  await cli(['serve', 'mobile']);
+  assert.deepEqual(calls, ['check web', 'web', 'check mobile', ['build', ['mobile'], true],
+    ['mobile', 8766, '192.168.1.2'], ['mobile', 8766, undefined]]);
+});
+
+test('a failed browser rebuild reports the error without serving the old package', async t => {
+  const build = require('../tools/build');
+  const exitCode = process.exitCode;
+  t.after(() => { process.exitCode = exitCode; });
+  t.mock.method(console, 'log', () => {});
+  const errors = t.mock.method(console, 'error', () => {});
+  const serve = t.mock.method(require('../tools/mobile/serve.cjs'), 'serve', () => new EventEmitter());
+  t.mock.method(build, 'needsBrowserBuild', () => true);
+  t.mock.method(build, 'buildReleases', async () => { throw Error('export failed'); });
+  await cli(['start', 'mobile', '--console', process.execPath]);
+  assert.equal(process.exitCode, 1);
+  assert.equal(errors.mock.calls[0].arguments[0], 'NOVA: export failed');
+  assert.equal(serve.mock.callCount(), 0);
 });
 
 test('CLI rejects conflicting, repeated and misplaced options before starting Godot', () => {
@@ -385,8 +432,7 @@ test('a missing browser ZIP rolls back the whole batch', t => {
   }
 });
 
-test('browser archive checks require the matching shell, notices, WASM and PCK', t => {
-  const { work } = releaseFixture(t);
+function writeBrowserFiles(work) {
   for (const name of ['index.js', 'index.icon.png', 'index.audio.worklet.js', 'index.audio.position.worklet.js',
     'serve.cjs', 'README.md', 'GODOT_NOTICES.txt', 'LICENSE', 'ASSET_LICENSES.md', 'THIRD_PARTY_NOTICES.md',
     'nova-browser.js', 'roster-page.html', 'NOVA-Web.cmd', 'mobile.js', 'mobile.css', 'storage.js',
@@ -397,6 +443,12 @@ test('browser archive checks require the matching shell, notices, WASM and PCK',
   fs.writeFileSync(html, 'index.js nova-browser.js');
   fs.writeFileSync(path.join(work, 'index.wasm'), '\0asm');
   fs.writeFileSync(path.join(work, 'index.pck'), 'GDPC');
+}
+
+test('browser archive checks require the matching shell, notices, WASM and PCK', t => {
+  const { work } = releaseFixture(t);
+  writeBrowserFiles(work);
+  const html = path.join(work, 'index.html');
   assert.throws(() => verify(work, 'web'), /NotoSansSC-OFL/);
   fs.writeFileSync(path.join(work, 'NotoSansSC-OFL.txt'), 'license');
   verify(work, 'web');
@@ -405,6 +457,53 @@ test('browser archive checks require the matching shell, notices, WASM and PCK',
   verify(work, 'mobile');
   fs.writeFileSync(path.join(work, 'index.wasm'), 'oops');
   assert.throws(() => verify(work, 'mobile'), /Invalid mobile file/);
+});
+
+test('browser freshness follows shared inputs, edition files and the integrity of each release', t => {
+  const { work } = releaseFixture(t);
+  const at = name => path.join(work, name);
+  fs.cpSync(path.join(__dirname, '../tools'), at('tools'), { recursive: true });
+  for (const name of ['project.godot', 'stage.tscn', 'default_bus_layout.tres', 'scripts/app.gd',
+    'shaders/test.gdshaderinc', ...notices, ...bundledAssets]) {
+    fs.mkdirSync(path.dirname(at(name)), { recursive: true });
+    fs.writeFileSync(at(name), 'test');
+  }
+  const stale = target => needsBrowserBuild(target, work);
+  for (const target of ['web', 'mobile']) {
+    const site = at(target === 'web' ? 'build/NOVA-Web' : 'build/NOVA-Mobile');
+    assert.equal(stale(target), true);
+    fs.mkdirSync(site, { recursive: true });
+    writeBrowserFiles(site);
+    fs.writeFileSync(path.join(site, 'NotoSansSC-OFL.txt'), 'license');
+    if (target === 'mobile') fs.writeFileSync(path.join(site, 'index.html'), 'index.js mobile.js mobile.css storage.js jsQR.js');
+    const info = path.join(site, 'BUILD.json');
+    const sourceHash = browserSourceHash(target, work);
+    for (const text of ['{', JSON.stringify({ target }), JSON.stringify({ target: 'wrong', sourceHash })]) {
+      fs.writeFileSync(info, text);
+      assert.equal(stale(target), true);
+    }
+    fs.writeFileSync(info, JSON.stringify({ target, sourceHash }));
+    assert.equal(stale(target), false);
+  }
+  const check = (web, mobile) => assert.deepEqual([stale('web'), stale('mobile')], [web, mobile]);
+  fs.writeFileSync(at('tools/mobile/smoke.js'), 'ignored test');
+  fs.utimesSync(at('scripts/app.gd'), 1, 1);
+  check(false, false);
+  for (const [name, web, mobile] of [
+    ['tools/mobile/mobile.css', false, true], ['tools/web/nova-browser.js', true, false],
+    ['tools/web/console.gd', true, true], ['scripts/app.gd', true, true], [bundledAssets[0], true, true],
+  ]) {
+    const original = fs.readFileSync(at(name));
+    fs.writeFileSync(at(name), 'edit');
+    fs.utimesSync(at(name), 1, 1);
+    check(web, mobile);
+    fs.writeFileSync(at(name), original);
+  }
+  fs.unlinkSync(at('shaders/test.gdshaderinc'));
+  check(true, true);
+  fs.writeFileSync(at('shaders/test.gdshaderinc'), 'test');
+  fs.unlinkSync(at('build/NOVA-Mobile/mobile.js'));
+  check(false, true);
 });
 
 test('a failed replacement restores the previous release', t => {

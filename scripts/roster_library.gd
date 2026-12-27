@@ -11,6 +11,7 @@ const TRANSFER_MAX_ROSTERS := 128
 const TRANSFER_MAX_PEOPLE := 32768
 const TRANSFER_SIZE := "每个文件最多 8 MB、128 份名单、共 32,768 人。可逐份导出。"
 const TRANSFER_INVALID := "无法识别名单文件，请选择 Excel（.xlsx）、UTF-8 CSV（.csv）或 NOVA 名单（.json）"
+const ROSTER_FORMAT := 2
 const SCAN_PREFIX := "NOVA1:"
 
 func _init(event_folder: String):
@@ -25,7 +26,7 @@ static func validate_people(people: Variant) -> String:
 	if not people is Array or people.is_empty() or people.size() > Files.MAX_PEOPLE:
 		return "参与名单需有 1 至 1,024 人"
 	var roster := Files.Roster.new(Files.LIBRARY)
-	roster.columns = {"工号":"code", "姓名":"title", "部门":"team", "性别":"sex", "角色编号":"role", Files.OTHER_ROLE:"backup"}
+	roster.columns = {"编号":"code", "姓名":"title", "标签":"tags", "性别":"sex", "角色编号":"role", Files.OTHER_ROLE:"backup"}
 	var limit := Files.Portraits.TOTAL + Files.Portraits.NAMES.size()
 	for i in people.size():
 		var p: Variant = people[i]
@@ -33,11 +34,13 @@ static func validate_people(people: Variant) -> String:
 			return "第 %d 行角色编号有误" % (i + 1)
 		if p.has("other_actor") and (not p.other_actor is int or p.other_actor < 0 or p.other_actor >= limit):
 			return "第 %d 行备用角色编号有误" % (i + 1)
-		for key in ["code", "title", "team", "sex"]:
+		if not Files.Tags.valid(p.get("tags")):
+			return "第 %d 行标签格式有误" % (i + 1)
+		for key in ["code", "title", "sex"]:
 			if not p.get(key) is String or p[key].strip_edges() != p[key]:
 				return "第 %d 行人员信息有误" % (i + 1)
 		var backup := str(p.other_actor+1) if p.has("other_actor") else ""
-		roster.add_row({"code":p.code, "title":p.title, "team":p.team, "sex":p.sex, "role":str(p.actor+1), "backup":backup}, i+1)
+		roster.add_row({"code":p.code, "title":p.title, "tags":"、".join(p.tags), "sex":p.sex, "role":str(p.actor+1), "backup":backup}, i+1)
 		if roster.issue:
 			return roster.issue
 	return ""
@@ -55,7 +58,7 @@ func _available() -> bool:
 func _read_roster(key: String) -> Dictionary:
 	var snapshot := _snapshot(key)
 	var record: Dictionary = snapshot.event
-	if snapshot.issue or record.get("roster_format") != 1 or validate_title(record.title) or _new_key(record) != key:
+	if snapshot.issue or record.get("roster_format") != ROSTER_FORMAT or validate_title(record.title) or _new_key(record) != key:
 		return {"issue":INVALID}
 	if not record.get("people") is Array or not record.get("version") is String or not _valid_key(record.version):
 		return {"issue":INVALID}
@@ -91,7 +94,7 @@ func save_roster(title: String, people: Array, expected := "") -> Dictionary:
 		return {"issue":issue}
 	if not _available():
 		return {"issue":UNAVAILABLE}
-	var record := {"roster_format":1, "title":title, "people":people, "version":_id()}
+	var record := {"roster_format":ROSTER_FORMAT, "title":title, "people":people, "version":_id()}
 	var key := _new_key(record)
 	if DirAccess.dir_exists_absolute(_home(key)):
 		var old := _read_roster(key)
@@ -175,7 +178,7 @@ static func encode_transfer(rosters: Array, excel := false) -> Dictionary:
 		return {"issue":issue}
 	if excel:
 		return Excel.encode(rosters)
-	var data := JSON.stringify({"format":"nova-rosters", "version":1, "rosters":rosters}, "", false).to_utf8_buffer()
+	var data := JSON.stringify({"format":"nova-rosters", "version":ROSTER_FORMAT, "rosters":rosters}, "", false).to_utf8_buffer()
 	if data.size() > TRANSFER_LIMIT:
 		return {"issue":TRANSFER_SIZE}
 	return {"issue":"", "bytes":data}
@@ -230,7 +233,7 @@ static func decode_json_transfer(data: PackedByteArray) -> Dictionary:
 	var root: Variant = parser.data
 	if not root is Dictionary or root.get("format") != "nova-rosters" or not root.get("rosters") is Array:
 		return {"issue":TRANSFER_INVALID}
-	if root.get("version") != 1:
+	if root.get("version") != ROSTER_FORMAT:
 		return {"issue":"不支持此名单文件版本，请检查 NOVA 版本"}
 	var issue := _transfer_issue(root.rosters, true)
 	return {"issue":issue, "rosters":[] if issue else root.rosters}
@@ -338,7 +341,7 @@ func import_rosters(rosters: Array) -> Dictionary:
 			return {"issue":"名单库已有同名名单，请重新导入", "count":0}
 	var added := []
 	for item in rosters:
-		var record := {"roster_format":1, "title":item.title, "people":item.people, "version":_id()}
+		var record := {"roster_format":ROSTER_FORMAT, "title":item.title, "people":item.people, "version":_id()}
 		issue = save(record).replace("活动", "名单")
 		if issue:
 			var remaining := 0

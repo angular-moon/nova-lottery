@@ -140,6 +140,8 @@ func draft(keep_position:=false):
 	var themes:=Portraits.THEME_NAMES.keys()
 	var selector:=select(line,Portraits.THEME_NAMES.values(),themes.find(role_theme))
 	selector.name="RoleTheme"
+	for state in ["normal","hover","pressed","hover_pressed"]:
+		selector.get_theme_stylebox(state).border_color=GOLD
 	selector.item_selected.connect(func(index:int):
 		role_theme=themes[index]
 		people=Portraits.for_theme(people,role_theme))
@@ -166,7 +168,7 @@ func draft(keep_position:=false):
 		text.alignment=BoxContainer.ALIGNMENT_CENTER
 		grow(text)
 		label(text,p.name,16)
-		var note:=str(p.gift+" · " if p.gift else "")+("%d 个部门"%p.teams.size() if p.get("teams",[]) else "所有人")
+		var note:=str(p.gift+" · " if p.gift else "")+Files.Tags.scope_text(p)
 		label(text,note+(" · 可复中" if p.get("allow_repeat",false) else ""),12,MUTED)
 		var amounts:=column(contents,0)
 		amounts.alignment=BoxContainer.ALIGNMENT_CENTER
@@ -178,7 +180,7 @@ func draft(keep_position:=false):
 	label(line,"默认动画",15,MUTED)
 	var animation:=select(line,Motion.NAMES,motion)
 	animation.item_selected.connect(func(value): motion=value)
-	label(body,"活动保存在本机，请及时导出结果。" if people else "名单为空时，可用 1,000 位虚拟员工彩排。",13,MUTED,true)
+	label(body,"活动保存在本机，请及时导出结果。" if people else "名单为空时，可用 1,000 位虚拟参与者彩排。",13,MUTED,true)
 	button(body,"关于 NOVA 与许可",about,"flat",true,13)
 	button(bar,"进入彩排",begin.bind(true),"soft",true,17).custom_minimum_size.y=55
 	var create:=button(bar,"创建正式活动",ask_create,"main",true,17)
@@ -195,7 +197,7 @@ func _ignore_pointer(node:Control):
 func paste_sheet():
 	var text:=TextEdit.new()
 	open_sheet("粘贴名单","导入名单")
-	label(fields,"每行填写一个姓名，自动分配工号。也可以粘贴含工号、姓名表头的 Excel 表格。",15,MUTED,true)
+	label(fields,"每行填写一个姓名或昵称，自动分配编号。也可以粘贴含编号、姓名表头的 Excel 表格。",15,MUTED,true)
 	var replace:=toggle(fields,"替换现有名单（默认追加）",false) if people else null
 	submit.pressed.connect(func():
 		import_result(Documents.paste(text.text,[] if replace and replace.button_pressed else people,role_theme)))
@@ -217,9 +219,9 @@ func edit_person(index:int):
 	var adding:=index==people.size()
 	var person:Dictionary={} if adding else people[index]
 	open_sheet("添加人员" if adding else "编辑人员","添加到名单" if adding else "保存修改")
-	var person_name:=entry(group(fields,"姓名"),person.get("title",""),"填写姓名",64)
-	var code:=entry(group(fields,"工号"),person.get("code",""),"留空自动编号" if adding else "填写唯一工号",64)
-	var team:=entry(group(fields,"部门（选填）"),person.get("team",""),"填写部门",128)
+	var person_name:=entry(group(fields,"姓名"),person.get("title",""),"填写姓名或昵称",64)
+	var code:=entry(group(fields,"编号"),person.get("code",""),"留空自动生成" if adding else "填写唯一编号",64)
+	var tags:=entry(group(fields,"标签（选填，多个用逗号分隔）"),"、".join(person.get("tags",[])),"例如 星河组，志愿者",Files.Tags.MAX_LENGTH)
 	var line:=row(fields)
 	var sexes:=["","男","女"]
 	var sex:=select(group(line,"性别"),["未填写","男","女"],sexes.find(person.get("sex","")))
@@ -234,13 +236,13 @@ func edit_person(index:int):
 				refresh_roster(true),true),"danger")
 	submit.pressed.connect(func():
 		var result:=Files.edit_person(people,index,{"title":person_name.text,"code":code.text,
-			"team":team.text,"sex":sexes[sex.selected],"role":role.text},role_theme)
+			"tags":tags.text,"sex":sexes[sex.selected],"role":role.text},role_theme)
 		if result.issue:
 			report(result.issue)
 			return
 		people=result.people
 		refresh_roster(true)
-		notify("已添加 %s · 工号 %s"%[people[index].title,people[index].code] if adding else "已保存修改"))
+		notify("已添加 %s · 编号 %s"%[people[index].title,people[index].code] if adding else "已保存修改"))
 
 func refresh_roster(keep_position:=false):
 	if not edited:
@@ -249,7 +251,7 @@ func refresh_roster(keep_position:=false):
 
 func save_roster_sheet():
 	open_sheet("保存名单","保存到本机")
-	var input:=entry(group(fields,"名单名称（最多 32 字）"),"","例如 研发中心",0)
+	var input:=entry(group(fields,"名单名称（最多 32 字）"),"","例如 星光聚会",0)
 	label(fields,"保存当前 %d 人的名单副本。之后编辑草稿不会改动副本。"%people.size(),15,MUTED,true)
 	submit.pressed.connect(func():save_roster(input.text.strip_edges()))
 
@@ -485,11 +487,52 @@ func edit_brand():
 		brand=editing_brand
 		close_sheet())
 
+func _tag_picker(counts:Dictionary,selected:Array,match_all:bool) -> OptionButton:
+	if not counts and not selected:
+		return null
+	var heading:=row(fields)
+	label(heading,"参与范围",15,GOLD)
+	label(fields,"不选标签时所有人都可参与。每人只计一次。",13,MUTED,true)
+	var line:=row(fields)
+	var mode:=select(line,["满足任一标签","满足全部标签"],int(match_all))
+	mode.name="TagMatch"
+	mode.size_flags_stretch_ratio=1.6
+	var count:=centered(line,"",14,MINT)
+	count.name="MatchCount"
+	var refresh:=func():
+		var total:=Session.match_count(people,selected,mode.selected==1)
+		count.text="%d 人可参与"%total
+		count.add_theme_color_override("font_color",MINT if total else RED)
+	mode.item_selected.connect(func(_index):refresh.call())
+	var choices:=counts.keys()
+	choices.sort()
+	for tag in selected:
+		if not counts.has(tag):
+			choices.push_front(tag)
+	var list:=column(fields,2)
+	button(heading,"恢复所有人",func():
+		selected.clear()
+		for check in list.get_children():
+			check.set_pressed_no_signal(false)
+		refresh.call(),"link")
+	for tag in choices:
+		var title_:=Files.Tags.display(tag)
+		var text:="%s  ·  %d 人"%[title_,counts[tag]] if counts.has(tag) else "已失效，请取消 · "+title_
+		var check:=toggle(list,text,tag in selected)
+		check.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		check.toggled.connect(func(enabled:bool):
+			if enabled:
+				selected.append(tag)
+			else:
+				selected.erase(tag)
+			refresh.call())
+	refresh.call()
+	return mode
+
 func edit_prize(index:int):
 	draft_scroll=body.get_parent().scroll_vertical
 	var adding:=index>=prizes.size()
 	var item:Dictionary={"name":"","gift":"","tier":3,"quota":1,"batch":1} if adding else prizes[index]
-	var choices:={}
 	open_sheet("添加奖项" if adding else "编辑奖项","保存奖项")
 	var prize_name:=entry(group(fields,"奖项名称"),item.name,"如 幸运奖",8)
 	var gift:=entry(group(fields,"奖品（选填）"),item.gift,"填写奖品名称",24)
@@ -500,15 +543,9 @@ func edit_prize(index:int):
 	var tier:=select(group(line,"揭晓特效"),Grades.RARITY,Grades.tier(item,index))
 	var animation:=select(group(line,"抽奖动画"),["跟随默认"]+Motion.NAMES,item.get("motion",-1)+1)
 	var repeat:=toggle(fields,"允许已中过其他奖项的人员参与",item.get("allow_repeat",false))
-	var departments:=Session.departments(people)
-	if people or item.get("teams",[]):
-		label(fields,"可选部门 · 不勾选即所有人",14,GOLD)
-		for team in item.get("teams",[]):
-			if not departments.has(team):
-				choices[team]=toggle(fields,"已失效，请取消 · "+(team if team else "未填部门"),true)
-		for team in departments:
-			var text:="%s  ·  %d 人"%[team if team else "未填部门",departments[team]]
-			choices[team]=toggle(fields,text,team in item.get("teams",[]))
+	var counts:=Session.tag_counts(people)
+	var selected:Array=item.get("tags",[]).duplicate()
+	var mode:=_tag_picker(counts,selected,item.get("match_all",false))
 	if not adding and prizes.size()>1:
 		button(fields,"移除此奖项",func():
 			confirm("移除奖项","移除「%s」及当前设置？"%item.name,"确认移除",func():
@@ -524,16 +561,13 @@ func edit_prize(index:int):
 			if i!=index and prizes[i].name==value:
 				report("奖项名称重复，请换一个名称")
 				return
-		var teams:=[]
-		for team in choices:
-			if choices[team].button_pressed:
-				if not departments.has(team):
-					report("请取消已失效的部门并核对候选范围")
-					return
-				teams.append(team)
+		for tag in selected:
+			if not counts.has(tag):
+				report("请取消已失效的标签并核对参与范围")
+				return
 		var spec:={"name":value,"gift":gift.text.strip_edges(),"quota":quota.text.to_int(),
 			"batch":batch.selected+1,"tier":tier.selected,"motion":animation.selected-1,
-			"allow_repeat":repeat.button_pressed,"teams":teams}
+			"allow_repeat":repeat.button_pressed,"tags":selected,"match_all":mode!=null and mode.selected==1}
 		if adding:
 			prizes.append(spec)
 		else:
@@ -656,6 +690,8 @@ func summary():
 		label(line,p.name,15)
 		var amount:=label(line,"%d / %d"%[session.counts[i],p.quota],15,MINT)
 		amount.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		if p.get("tags",[]):
+			label(intro,Files.Tags.scope_text(p),13,MUTED,true)
 	if session.data.pending:
 		label(body,"上轮已锁定。重播并确认后显示中奖人。",15,GOLD,true)
 	var line:=section("中奖记录")
@@ -699,7 +735,7 @@ func record_list(parent:Node,allow_void:bool):
 
 func _search_list(parent:Node,roster:Array,indices:Array,records:bool,allow_void:bool):
 	# Keep lists bounded, including a 1,024-person event or repeated prizes.
-	var query:=entry(parent,"","搜索姓名、工号、部门"+("或奖项" if records else ""),128)
+	var query:=entry(parent,"","搜索姓名、编号、标签"+("或奖项" if records else ""),128)
 	var items:=column(parent,7)
 	var matches:=[]
 	var render:=func(offset:int):_list_page(items,roster,matches,offset,records,allow_void)
@@ -710,7 +746,7 @@ func _search_list(parent:Node,roster:Array,indices:Array,records:bool,allow_void
 			var record:Dictionary=session.data.records[item] if records else {}
 			var p:Dictionary=roster[record.id if records else item]
 			var name_:String=session.data.prizes[record.rank].name if records else ""
-			if not text or " ".join([p.title,p.code,p.team,name_]).findn(text)>=0:
+			if not text or " ".join([p.title,p.code,Files.Tags.text(p.tags),name_]).findn(text)>=0:
 				matches.append(item)
 		render.call(0)
 	query.text_changed.connect(refresh)
@@ -736,7 +772,7 @@ func _list_page(items:VBoxContainer,roster:Array,values:Array,offset:int,records
 		var text:=column(line,3)
 		grow(text)
 		label(text,p.title,17,PEARL,true)
-		label(text,p.code+"  ·  "+(p.team if p.team else "未填部门"),13,MUTED,true)
+		label(text,p.code+"  ·  "+Files.Tags.text(p.tags),13,MUTED,true)
 		if records:
 			label(text,"第 %d 轮  ·  %s"%[r.round,session.data.prizes[r.rank].name],14,GOLD,true)
 			if r.void_reason:
@@ -752,7 +788,7 @@ func ask_void(index:int):
 	var r:Dictionary=session.data.records[index]
 	open_sheet("作废中奖记录","确认作废",Callable(),true)
 	label(fields,"「%s」 · %s"%[session.data.prizes[r.rank].name,session.data.people[r.id].title],18,GOLD,true)
-	label(fields,"将退回该档一个名额，保留原记录。该工号本场不再参与抽奖。此操作无法撤销。",15,MUTED,true)
+	label(fields,"将退回该档一个名额，保留原记录。此人本场不再参与抽奖。此操作无法撤销。",15,MUTED,true)
 	var reason:=entry(fields,"","填写作废原因",80)
 	submit.pressed.connect(func():
 		var issue:=session.cancel_award(index,reason.text)

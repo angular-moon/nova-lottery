@@ -32,7 +32,7 @@ func _initialize():
 	var path := ProjectSettings.globalize_path(Paths.temp("session-test"))
 	assert(not DirAccess.dir_exists_absolute(path))
 	disk = SimulatedDisk.new(path)
-	var ok := _configuration() and _practice() and _quota_scopes() and _order_risk() and _rounds() and _repeat_prizes() \
+	var ok := _configuration() and _practice() and _quota_scopes() and _multi_tags() and _order_risk() and _rounds() and _repeat_prizes() \
 		and _incremental_rounds() and _custom_prizes() and _role_themes() and _motion_settings() and _failures() and _void_timing() and _invalid_events()
 	Paths.cleanup(path)
 	if ok:
@@ -44,7 +44,7 @@ func _people(n: int = 11) -> Array:
 	var people := []
 	for i in n:
 		var actor := i % Portraits.TOTAL
-		people.append({"code":"%05d" % i, "title":"模拟员工%d" % i, "team":"测试部",
+		people.append({"code":"%05d" % i, "title":"模拟参与者%d" % i, "tags":["测试组"],
 			"actor":actor, "sex":Portraits.gender(actor)})
 	return people
 
@@ -72,7 +72,8 @@ func _configuration() -> bool:
 	assert(Session.config_error("测试", [], _prizes()))
 	assert(Session.config_error("测试", _people(1025), _prizes()))
 	assert(Session.config_error("测试", _people(8), _prizes()))
-	for field in [{"code":"00000"}, {"actor":48}, {"sex":"未知"}, {"title":""}]:
+	for field in [{"code":"00000"}, {"actor":48}, {"sex":"未知"}, {"title":""},
+			{"tags":"甲"}, {"tags":[null]}, {"tags":[""]}, {"tags":["甲","甲"]}]:
 		var bad := _people()
 		bad[1].merge(field, true)
 		assert(Session.config_error("测试", bad, _prizes()))
@@ -118,20 +119,20 @@ func _practice() -> bool:
 
 func _quota_scopes() -> bool:
 	var people := _people(2)
-	people[0].team = "甲"
-	people[1].team = "乙"
+	people[0].tags = ["甲"]
+	people[1].tags = ["乙"]
 	var prizes := Session.defaults(2).slice(0, 2)
 	for spec in prizes:
-		spec.teams = ["甲"]
+		spec.tags = ["甲"]
 	var problem := {}
 	var message := Session.prize_error(people, prizes, problem)
 	assert(message.contains("缺 1 人") and message.contains(prizes[0].name) and message.contains(prizes[1].name))
-	assert(problem.index == 1 and problem.field == "teams")
+	assert(problem.index == 1 and problem.field == "tags")
 	var too_many := prizes.duplicate(true)
 	too_many[0].quota = 2
 	assert(Session.prize_error(people, too_many, problem).contains("缺 1 人"))
 	assert(problem.index == 0 and problem.field == "quota")
-	too_many[0].teams = []
+	too_many[0].tags = []
 	assert(Session.prize_error(people, too_many, problem).contains("缺 1 人"))
 	assert(problem.index == 1 and problem.field == "quota")
 	var session := Session.new(disk)
@@ -150,63 +151,113 @@ func _quota_scopes() -> bool:
 	# The third award can only be placed by moving A to B, then B to C.
 	people = _people(4)
 	for i in people.size():
-		people[i].team = ["甲", "乙", "", "丙"][i]
+		people[i].tags = [["甲"], ["乙"], [], ["丙"]][i]
 	prizes = Session.defaults(4)
-	prizes[0].teams = ["甲", "乙"]
-	prizes[1].teams = ["乙", ""]
-	prizes[2].teams = ["甲"]
+	prizes[0].tags = ["甲", "乙"]
+	prizes[1].tags = ["乙", ""]
+	prizes[2].tags = ["甲"]
 	assert(not Session.prize_error(people, prizes, problem))
-	prizes[3].teams = ["乙", "甲", ""]
+	prizes[3].tags = ["乙", "甲", ""]
 	assert(Session.prize_error(people, prizes, problem).contains("缺 1 人"))
-	assert(problem.index == 3 and problem.field == "teams")
+	assert(problem.index == 3 and problem.field == "tags")
 	prizes[3].quota = 0
 	assert(not Session.prize_error(people, prizes, problem))
 
 	people = _people(1024)
-	people[0].team = "其他"
+	people[0].tags = ["其他"]
 	prizes = Session.defaults().slice(0, 2)
 	for spec in prizes:
-		spec.teams = ["测试部"]
+		spec.tags = ["测试组"]
 		spec.quota = 512
 	assert(Session.config_error("边界名额", people, prizes).contains("缺 1 人"))
 	prizes[1].quota = 511
 	assert(not Session.config_error("边界名额", people, prizes))
-	print("PASS overlapping departments, reassignment, repeat exception and legacy access")
+	print("PASS overlapping tag filters, reassignment, repeat exception and legacy access")
+	return true
+
+func _multi_tags() -> bool:
+	var people := _people(6)
+	for i in people.size():
+		people[i].tags = [["甲","乙"], ["甲"], ["乙"], [], ["乙","甲"], ["丙"]][i]
+	assert(Session.tag_counts(people) == {"甲":3, "乙":3, "丙":1, "":1})
+	assert(Session.match_count(people, ["甲","乙"], false) == 4)
+	assert(Session.match_count(people, ["甲","乙"], true) == 2)
+	assert(Session.match_count(people, ["甲",""], false) == 4)
+	assert(Session.match_count(people, ["甲",""], true) == 0)
+	assert(Session.match_count(people, [""], true) == 1)
+	assert(Session.match_count(people, [], true) == 6)
+
+	var prizes := Session.defaults(6).slice(0, 3)
+	prizes[0].tags = ["甲","乙"]
+	prizes[0].quota = 5
+	prizes[1].tags = [""]
+	prizes[1].quota = 1
+	prizes[2].tags = ["乙","甲"]
+	prizes[2].match_all = true
+	var problem := {}
+	assert(Session.prize_error(people, prizes, problem).contains("范围内有 4 人"))
+	assert(problem == {"index":0, "field":"quota"})
+	# Both prizes together require five distinct people, but only four have
+	# either tag. The other two participants cannot cover the shortfall.
+	prizes[0].quota = 3
+	assert(Session.prize_error(people, prizes, problem).contains("参与范围重叠，缺 1 人"))
+	assert(problem.field == "tags")
+	prizes[0].quota = 2
+	assert(not Session.prize_error(people, prizes, problem))
+	prizes[2].quota = 3
+	assert(Session.prize_error(people, prizes, problem).contains("范围内有 2 人"))
+	prizes[2].quota = 2
+	prizes[2].match_all = 1
+	assert(Session.prize_error(people, prizes, problem) and problem == {"index":2, "field":"tags"})
+	prizes[2].match_all = true
+	prizes[0].allow_repeat = true
+	var s := Session.new(disk)
+	assert(not s.create("多标签抽奖", people, prizes, false))
+	assert(s.pool.candidates_by_rank == [[0,1,2,4], [3], [0,4]])
+	assert(s.data.people == people and people[4].tags == ["乙","甲"])
+	assert(not s.draw() and s.current.size() == 2)
+	assert(s.pool.candidates_by_rank == [[0,1,2,4], [3], []])
+	var replay := Session.new(disk)
+	assert(not replay.restore(s.data.key) and _view(replay) == _view(s))
+	var invalid := s.data.duplicate(true)
+	invalid.records[0].id = 1
+	assert(not disk.save(invalid) and replay.restore(invalid.key).contains("不符合奖项参与规则"))
+	print("PASS multi-tag counts, unique capacity, any/all filters, untagged entries and saved draws")
 	return true
 
 func _order_risk() -> bool:
 	var people := _people(4)
 	for i in people.size():
-		people[i].team = ["甲", "乙", "丙", "丁"][i]
+		people[i].tags = [["甲"], ["乙"], ["丙"], ["丁"]][i]
 	var prizes := Session.defaults(4)
 	assert(not Session.order_hint(people, prizes))
-	prizes[0].teams = ["甲"]
+	prizes[0].tags = ["甲"]
 	var hint := Session.order_hint(people, prizes)
 	assert(hint.contains(prizes[0].name) and hint.contains("先抽范围小"))
 	var session := Session.new(disk)
 	assert(not session.create("顺序提醒", people, prizes, true))
 	assert(session.pool.candidates_by_rank[3].size() == 4, "A warning must not reserve winners")
 	for i in prizes.size():
-		prizes[i].teams = [people[i].team]
+		prizes[i].tags = people[i].tags
 	assert(not Session.order_hint(people, prizes))
 
-	# Two repeat prizes both draw from team A. They cannot consume two
+	# Two repeat prizes both draw from tag A. They cannot consume two
 	# distinct candidates from the target pool A+B.
-	prizes[0].teams = ["甲", "乙"]
+	prizes[0].tags = ["甲", "乙"]
 	for i in [1, 2]:
-		prizes[i].teams = ["甲"]
+		prizes[i].tags = ["甲"]
 		prizes[i].allow_repeat = true
 	assert(not Session.order_hint(people, prizes))
-	prizes[2].teams = ["乙"]
+	prizes[2].tags = ["乙"]
 	assert(Session.order_hint(people, prizes).contains(prizes[0].name))
 	prizes[2].quota = 0
 	assert(not Session.order_hint(people, prizes))
 
-	# Every team is exposed, but a single award across B+C can only take one.
-	prizes[0].teams = ["甲", "乙", "丙"]
+	# Every group is exposed, but a single award across B+C can only take one.
+	prizes[0].tags = ["甲", "乙", "丙"]
 	prizes[2].quota = 1
-	prizes[2].teams = ["甲"]
-	prizes[3].teams = ["乙", "丙"]
+	prizes[2].tags = ["甲"]
+	prizes[3].tags = ["乙", "丙"]
 	prizes[3].allow_repeat = true
 	assert(not Session.order_hint(people, prizes))
 	prizes[3].quota = 2
@@ -220,6 +271,20 @@ func _order_risk() -> bool:
 	for spec in prizes:
 		spec.allow_repeat = true
 	assert(not Session.order_hint(people, prizes))
+	# Two different filters reach the same person. Only a switch from
+	# intersection to union lets these two prizes take both A participants.
+	people[0].tags = ["甲", "乙"]
+	people[1].tags = ["甲"]
+	prizes = Session.defaults(4).slice(0, 3)
+	prizes[0].tags = ["甲"]
+	prizes[1].tags = ["乙"]
+	prizes[1].allow_repeat = true
+	prizes[2].tags = ["甲", "乙"]
+	prizes[2].allow_repeat = true
+	prizes[2].match_all = true
+	assert(not Session.prize_error(people, prizes) and not Session.order_hint(people, prizes))
+	prizes[2].match_all = false
+	assert(Session.order_hint(people, prizes).contains(prizes[0].name))
 	print("PASS nonblocking draw-order advice, disjoint pools and repeat awards")
 	return true
 
@@ -227,7 +292,7 @@ func _rounds() -> bool:
 	var people := _people()
 	var prizes := _prizes()
 	var live := Session.new(disk)
-	assert(live.create("模拟年会", people, prizes, false).is_empty())
+	assert(live.create("模拟活动", people, prizes, false).is_empty())
 	var key: String = live.data.key
 	people[0].code = "changed"
 	prizes[3].name = "changed"
@@ -360,12 +425,13 @@ func _repeat_prizes() -> bool:
 func _incremental_rounds() -> bool:
 	var people := _people(12)
 	for i in people.size():
-		people[i].team = ["甲", "乙", "丙"][i % 3]
+		people[i].tags = [["甲", "北区"], ["乙", "北区"], ["丙"]][i % 3]
 	var prizes := _prizes()
 	for i in prizes.size():
 		prizes[i].quota = [12, 4, 8, 4][i]
 		prizes[i].batch = [3, 2, 3, 4][i]
-		prizes[i].teams = [[], ["乙", "丙"], ["甲", "乙"], ["甲"]][i]
+		prizes[i].tags = [[], ["乙", "丙"], ["甲", "北区"], ["甲", "北区"]][i]
+		prizes[i].match_all = i == 3
 		prizes[i].allow_repeat = i in [0, 2]
 	var s := Session.new(disk)
 	assert(not s.create("增量候选", people, prizes, false))
@@ -398,19 +464,19 @@ func _incremental_rounds() -> bool:
 func _custom_prizes() -> bool:
 	var roster:=_people(20)
 	for i in roster.size():
-		roster[i].team=["甲","乙","丙",""][i%4]
+		roster[i].tags=[["甲"],["乙"],["丙"],[]][i%4]
 	var prizes:=_prizes()
 	for i in 5:
 		prizes.append({"name":"自定义%d"%i,"gift":"","quota":1,"batch":1})
-	prizes[8].merge({"teams":["甲","乙"],"quota":4,"batch":4,"tier":1},true)
-	prizes[7].teams=[""]
-	prizes[6].teams=["甲","乙"]
+	prizes[8].merge({"tags":["甲","乙"],"quota":4,"batch":4,"tier":1},true)
+	prizes[7].tags=[""]
+	prizes[6].tags=["甲","乙"]
 	prizes[6].allow_repeat=true
 	var s:=Session.new(disk)
 	var brand:=Session.Brand.defaults()
 	brand.name="城光"
 	brand.message="欢迎光临"
-	assert(s.create("年度盛会",roster,prizes,false,brand).is_empty())
+	assert(s.create("交流会",roster,prizes,false,brand).is_empty())
 	assert(s.pool.prize==8 and s.pool.tier==1 and s.counts.size()==9)
 	assert(s.pool.remaining==[0,1,4,5,8,9,12,13,16,17])
 	assert(s.pool.candidates_by_rank[7]==[3,7,11,15,19])
@@ -418,7 +484,7 @@ func _custom_prizes() -> bool:
 	assert(s.restore(s.data.key).is_empty() and s.data.brand==brand)
 	assert(s.pool.prize==8 and s.pool.remaining.size()==6 and s.pool.candidates_by_rank[6].size()==10)
 	for r in s.current:
-		assert(r.rank==8 and roster[r.id].team in ["甲","乙"])
+		assert(r.rank==8 and roster[r.id].tags in [["甲"],["乙"]])
 	assert(s.acknowledge().is_empty())
 	s.advance_rank()
 	assert(s.pool.prize==7 and s.pool.tier==3)
@@ -428,11 +494,11 @@ func _custom_prizes() -> bool:
 	invalid.records[-1].id=2
 	assert(disk.save(invalid).is_empty() and s.restore(invalid.key))
 	for scope in [["不存在"],["甲","甲"],"甲",[null]]:
-		prizes[8].teams=scope
-		assert(Session.config_error("限定部门",roster,prizes))
-	prizes[8].teams=["乙"]
+		prizes[8].tags=scope
+		assert(Session.config_error("限定标签",roster,prizes))
+	prizes[8].tags=["乙"]
 	prizes[8].quota=6
-	assert(Session.config_error("部门超额",roster,prizes))
+	assert(Session.config_error("标签超额",roster,prizes))
 	assert(s.create("单奖项",roster,[prizes[0]],true).is_empty() and s.pool.PRIZES.size()==1)
 	var styles := Session.defaults(4)
 	styles[0].quota = 0
@@ -450,13 +516,14 @@ func _custom_prizes() -> bool:
 	legacy.prizes=Session.defaults()
 	for spec in legacy.prizes:
 		spec.erase("tier")
-		spec.erase("teams")
+		spec.erase("tags")
+		spec.erase("match_all")
 		spec.erase("motion")
 	assert(disk.save(legacy).is_empty() and s.restore(legacy.key).is_empty())
 	assert(s.data.brand==Session.Brand.defaults() and s.pool.tiers==[0,1,2,3] and s.pool.remaining.size()==20)
 	assert(s.data.default_motion==Motion.ORBIT and s.motion_for(s.pool.prize)==Motion.ORBIT)
 	assert(s.data.role_theme==Portraits.NOVA)
-	print("PASS custom prizes, team scopes, shared effects, branding, legacy and out-of-scope replay")
+	print("PASS custom prizes, tag filters, shared effects, branding, legacy and out-of-scope replay")
 	return true
 
 func _role_themes() -> bool:
@@ -600,7 +667,7 @@ func _invalid_events() -> bool:
 		{"prizes":open_prizes, "records":[_record(0,2), _record(0,2,2)]},
 		{"prizes":open_prizes, "records":[_record(0,2), _record(0,3,2)]},
 		{"prizes":open_prizes, "records":[voided, _record(0,2,2)]},
-		{"schema":2}, {"schema":"wrong"}, {"pending":true}, {"records":"bad"}, {"records":[null]},
+		{"schema":1}, {"schema":"wrong"}, {"pending":true}, {"records":"bad"}, {"records":[null]},
 		{"records":[_record(-1)]}, {"records":[_record(11)]}, {"records":[_record(1, 4)]},
 		{"records":[_record(0), _record(0)]}, {"records":[_record(0, 3, 2)]},
 		{"records":[_record(1), _record(2, 1)]}, {"records":[_record(0, 0), _record(1, 0, 2)]},

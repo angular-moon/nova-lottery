@@ -11,7 +11,7 @@ node nova.js check
 node nova.js dev
 ```
 
-找不到引擎时，用环境变量 `GODOT_CONSOLE` 或 `--console` 指定可执行文件。开发模式会在文件变动后重启，按 Ctrl+C 结束。请用[虚构示例名单](employees.example.csv)或虚拟员工彩排，勿在正式活动中启用开发模式。
+找不到引擎时，用环境变量 `GODOT_CONSOLE` 或 `--console` 指定可执行文件。开发模式会在文件变动后重启，按 Ctrl+C 结束。请用[虚构示例名单](participants.example.csv)或虚拟参与者彩排，勿在正式活动中启用开发模式。
 
 ## 修改和验证
 

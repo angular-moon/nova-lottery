@@ -205,7 +205,7 @@ func test_share(share:Share) -> bool:
 	print("PASS one-time roster, explicit origins, restricted preflight, remote isolation and expiry")
 
 	# Complete a response that started before expiry, even across partial writes.
-	roster.people=Share.Library.Files.paste_roster(("员工".repeat(30)+"\n").repeat(1024)).people
+	roster.people=Share.Library.Files.paste_roster(("嘉宾".repeat(30)+"\n").repeat(1024)).people
 	data=Share.Library.encode_transfer([roster]).bytes
 	assert(data.size()>128*1024 and not share.begin(LOOPBACK,html,data))
 	host=share.url.trim_prefix("http://").trim_suffix("/")

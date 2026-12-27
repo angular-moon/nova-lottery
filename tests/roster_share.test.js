@@ -14,9 +14,9 @@ const mobile = 'http://' + ip + ':8766';
 const code = 'N0va-9x_bc12';
 const other = 'Bbcd1234_12-';
 const page = '<!doctype html><title>接收名单</title>';
-const person = { code: '001', title: '测试人员', team: '测试', actor: 0, sex: '男' };
+const person = { code: '001', title: '测试人员', tags: ['星河组', '志愿者'], actor: 0, sex: '男' };
 const roster = { title: '一组', people: [person] };
-const packet = { format: 'nova-rosters', version: 1, rosters: [roster] };
+const packet = { format: 'nova-rosters', version: 2, rosters: [roster] };
 const payload = JSON.stringify(packet);
 
 async function request(host, route, method, headers = {}, body = '') {
@@ -93,6 +93,7 @@ test('only the local desk can prepare one bounded NOVA roster on a local private
     { code: 'bad' }, { code: 'abcdefghijk/' }, { payload: 'not json' }, { payload: ' '.repeat(2 ** 21) + payload },
     { payload: JSON.stringify({ ...packet, rosters: [roster, roster] }) },
     { payload: JSON.stringify({ ...packet, rosters: [{ ...roster, people: [person, person] }] }) },
+    { payload: JSON.stringify({ ...packet, version: 1 }) },
     { payload: JSON.stringify({ ...packet, records: [] }) }]) {
     assert.equal((await control('start', { ip, code, payload, ...fields })).status, 400);
   }
@@ -106,7 +107,8 @@ test('sharing preserves both themes and rejects invalid or unrelated person fiel
   const encode = people => JSON.stringify({ ...packet, rosters: [{ ...roster, people }] });
   for (const change of [{ actor: 107 }, { actor: -1 }, { actor: 48.5 }, { actor: '49' },
     { other_actor: 47 }, { actor: 48, other_actor: 106 }, { other_actor: 107 }, { other_actor: '48' },
-    { other_actor: null }, { history: [] }, { other_actor: 48, history: [] }]) {
+    { tags: '星河组' }, { tags: [''] }, { tags: ['A','A'] }, { tags: ['A,B'] }, { tags: [1] },
+    { tags: ['A'.repeat(126), 'BC'] }, { tags: [' B'] }, { other_actor: null }, { history: [] }, { other_actor: 48, history: [] }]) {
     const bad = encode([{ ...person, ...change }]);
     assert.equal((await control('start', { ip, code, payload: bad })).status, 400);
   }

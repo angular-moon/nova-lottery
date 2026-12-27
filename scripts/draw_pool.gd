@@ -8,7 +8,7 @@ var tiers := [0,1,2,3]
 var enabled: Array[bool] = []
 var tier:int:
 	get: return tiers[prize]
-const TEAMS = ["研发中心", "产品设计部", "市场部", "客户成功部", "运营中心", "人力资源部", "财务部", "销售中心"]
+const GROUPS = ["星河组", "晨曦组", "星辰组", "月光组", "流星组", "极光组", "云海组", "晴空组"]
 var people := []
 var candidates_by_rank := []
 var remaining := []:
@@ -55,8 +55,11 @@ func samples():
 		var code := "%04d"%(id+1)
 		var sex := "男" if id%2==0 else "女"
 		var given := men if sex=="男" else women
+		var tags := [GROUPS[(id*11+id/11)%GROUPS.size()]]
+		if id%5==0:
+			tags.append("志愿者")
 		people.append({"code":code,"title":family[n%family.length()]+given[n/family.length()],
-			"team":TEAMS[(id*11+id/11)%TEAMS.size()],"sex":sex,"actor":Portraits.choose(code,sex)})
+			"tags":tags,"sex":sex,"actor":Portraits.choose(code,sex)})
 
 func pick():
 	if remaining.is_empty():

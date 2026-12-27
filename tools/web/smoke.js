@@ -97,9 +97,9 @@ async function run(channel) {
     await click(260,735); await wait(420); await shot('empty-library');
     const template = await download(810,390,'sample');
     if (fanren) assert.match(template, /男,49/);
-    assert.match(template, /工号,姓名,部门/);
+    assert.match(template, /编号,姓名,标签/);
     await click(1370,390);
-    const rows = Array.from({length:24},(_,i) => [(1000+i), '测试员工'+(i+1), '演示组','',fanren && i===0 ? '107' : ''].join(','));
+    const rows = Array.from({length:24},(_,i) => [(1000+i), '参与者'+(i+1), i%2 ? '星河组、志愿者' : '晨曦组','',fanren && i===0 ? '107' : ''].join(','));
     const csv = [template.split('\n')[0].trim(), ...rows].join('\n');
     await wait(800);
     await click(495,735); await wait(420);
@@ -128,6 +128,8 @@ async function run(channel) {
     const file = await download(710,623,'roster','.json');
     const transfer = JSON.parse(file);
     assert.equal(transfer.format,'nova-rosters');
+    assert.equal(transfer.version,2);
+    if (!process.argv[3]) assert.deepEqual(transfer.rosters[0].people[1].tags,['星河组','志愿者']);
     assert.equal(transfer.rosters.length,1);
     if (!process.argv[3]) assert.equal(transfer.rosters[0].title,'Guests');
     assert.ok(transfer.rosters[0].people.length);

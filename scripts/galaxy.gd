@@ -59,7 +59,7 @@ func cancel_loading():
 	_cancelled=true
 
 func make_atlas(people: Array, font: Font):
-	# Index by the full roster, even when the current prize only covers one team.
+	# Index by the full roster, even when the current prize is filtered by tags.
 	var grid:=Badges.grid_for(people.size())
 	if assets:
 		var cached:=assets.keep_roster(people)

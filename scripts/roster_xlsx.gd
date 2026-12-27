@@ -166,7 +166,7 @@ static func _sheet(people:Array) -> String:
 		var fields := Files.COLUMNS
 		if i:
 			var person:Dictionary = people[i-1]
-			fields = [person.code, person.title, person.team, person.sex, "%02d" % (person.actor+1)]
+			fields = [person.code, person.title, "、".join(person.tags), person.sex, "%02d" % (person.actor+1)]
 			if paired:
 				fields.append("%02d" % (person.other_actor+1) if person.has("other_actor") else "")
 		elif paired:

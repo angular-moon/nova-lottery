@@ -37,6 +37,7 @@ nav button:last-child,.sectionHead button:last-child{padding-right:2px}
 .sectionHead h2 small{display:inline;margin-left:6px}
 .entry,.box{background:linear-gradient(127deg,#152440f5,#101a32f5);border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .entry{padding:4px 12px 4px 15px}
+.entry.roleTheme{margin-top:8px;border-color:var(--gold)}
 .entry span{color:var(--muted);font-size:14px;white-space:nowrap}
 .entry input,.entry select{border:0;background:transparent;flex:1;padding:8px 4px;text-align:right;font-weight:550}
 .entry select{text-align-last:right}
@@ -71,6 +72,7 @@ footer .sub{width:36%}
 #page>h1{overflow-wrap:anywhere}
 #page>.hint+.box{margin-top:16px}
 .line,.result{padding:13px;overflow-wrap:anywhere}
+.result .item small{white-space:normal}
 .line{white-space:normal}
 .line>.link,.line>button,.line>small{flex:none}
 .savedRoster{padding:12px 0;gap:5px}
@@ -87,8 +89,11 @@ dialog::backdrop{background:#020619b8}
 #fields p{color:#c8d5eb;margin-bottom:12px}
 #fields label{display:block;color:#bfcee7;font-size:14px;margin-bottom:14px}
 #fields label input,#fields label select{color:#fff;margin-top:5px}
-#fields label.check{display:flex;justify-content:flex-start;margin:0 0 8px;min-height:40px}
-#fields label.check input{margin:0}
+#fields label.check{display:flex;justify-content:flex-start;margin:0 0 8px;min-height:40px;overflow-wrap:anywhere}
+#fields label.check input{margin:0;flex:none}
+.scopeRule{display:flex;align-items:center;gap:14px;margin-bottom:10px;color:#8af2df}
+.scopeRule select{flex:1;color:var(--ink)}
+.scopeRule output{min-width:6em;text-align:center}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 #submitBar{flex-shrink:0;padding:10px 0 calc(14px + var(--bottom))}
 #submitBar:empty{padding:0 0 var(--bottom)}
