@@ -1,18 +1,19 @@
 # nova-lottery
 
-「NOVA · 星耀盛典」是用 Godot 开发的年会抽奖程序。桌面版、PC 网页版和手机网页版都可独立导入名单、设置奖项、彩排、开奖、恢复活动和导出结果。桌面版另支持投影分屏和手机遥控。
+「NOVA · 星耀盛典」是用 Godot 开发的年会抽奖程序。桌面版、Android 应用、PC 网页版和手机网页版都可独立导入名单、设置奖项、彩排、开奖、恢复活动和导出结果。桌面版另支持投影分屏和手机遥控。
 
-项目源码采用 [MIT 许可证](LICENSE)。内置音乐和音效的授权待确认，详见[素材与许可](ASSET_LICENSES.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。参与开发请先阅读[贡献指南](CONTRIBUTING.md)和[安全问题反馈](SECURITY.md)。
+项目源码采用 [MIT 许可证](LICENSE)。内置音乐和音效由 Codex 生成，随 NOVA 免费发行，详见[素材与许可](ASSET_LICENSES.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。参与开发请先阅读[贡献指南](CONTRIBUTING.md)和[安全问题反馈](SECURITY.md)。
 
 桌面版支持 Windows x64、Linux x64 和 macOS（Intel 与 Apple 芯片）。解压对应的 ZIP 即可运行。源码运行可用 Godot 4.8 打开 [project.godot](project.godot) 后按 F5。
 
 | 使用场景 | 启动方式 |
 | --- | --- |
 | 现场大屏、投影或手机遥控 | 解压 Windows、Linux 或 macOS 发行包，运行桌面程序 |
+| [Android 离线抽奖](tools/android/README.md) | 在 64 位 Android 手机上安装 `NOVA-Android.zip` 内的 `NOVA.apk`，打开 NOVA。无需电脑或网络 |
 | [PC 浏览器抽奖](tools/web/README.md) | 解压 `NOVA-Web.zip`，在目录内运行 `node serve.cjs`，在本机 Chrome 或 Edge 打开显示的地址 |
-| [手机独立抽奖](tools/mobile/README.md) | 解压 `NOVA-Mobile.zip`，运行 `node serve.cjs --addresses`，再运行 `node serve.cjs 电脑私网IPv4`。用同网 Android Chrome 或 iPhone Safari 打开完整地址 |
+| [手机浏览器抽奖](tools/mobile/README.md) | 解压 `NOVA-Mobile.zip`，运行 `node serve.cjs --addresses`，再运行 `node serve.cjs 电脑私网IPv4`。用同网 Android Chrome 或 iPhone Safari 打开完整地址 |
 
-两个网页版均可在 Windows 双击包内 CMD 启动，附带的静态服务需要 Node.js 20 或更新版本。手机无需安装 App。正式活动保存在发起抽奖的浏览器中，请固定使用同一设备、浏览器和站点地址，并及时导出。手机遥控模式下由桌面程序抽取和保存。
+两个网页版均可在 Windows 双击包内 CMD 启动，附带的静态服务需要 Node.js 20 或更新版本。网页版的正式活动保存在发起抽奖的浏览器中，请固定使用同一设备、浏览器和站点地址。Android 应用在手机内独立保存活动，卸载或清除数据会删除存档。各版本之间不自动同步，请及时导出明细。手机遥控模式下由桌面程序抽取和保存。
 
 ## 命令行
 
@@ -29,16 +30,18 @@
 | `node --test tests/build.test.js tests/dev.test.js` | 离线检查开发模式、命令参数、打包和发布回滚 |
 | `node tools/check-project.js` | 检查文档链接、素材清单和文件格式 |
 | `node nova.js build` | 打包当前系统的版本，也可用 `package` |
-| `node nova.js build linux` | 指定目标平台，可选 `windows`、`linux`、`macos`、`web` 或 `mobile` |
+| `node nova.js build linux` | 指定目标平台，可选 `windows`、`linux`、`macos`、`web`、`mobile` 或 `android` |
 | `node nova.js build desktop` | 一次导出三个桌面版本 |
-| `node nova.js build all --fetch-template` | 首次下载并校验缺少的模板、中文字体和许可，生成五个 ZIP |
-| `node nova.js build all` | 使用已有缓存离线构建五个版本 |
+| `node nova.js build android --fetch-template` | [配置 JDK 和 Android SDK](docs/build.md#android-应用) 后生成 `build/NOVA-Android/NOVA.apk` 和配套 ZIP |
+| `node nova.js build all --fetch-template` | 首次下载并校验缺少的模板、中文字体和许可，生成六个 ZIP |
+| `node nova.js build all` | 使用已有缓存离线构建六个版本，含 Android |
 | `node nova.js serve web` | 启动已构建的 PC 网页版，默认仅本机 8765 端口 |
 | `node nova.js serve mobile` | 在本机 8766 端口预览已构建的手机版 |
 | `node nova.js serve mobile --addresses` | 列出可用私网 IPv4 地址 |
 | `node nova.js serve mobile --host 192.168.1.20` | 把示例地址替换为本机私网地址，供同网手机访问 |
 | `node nova.js test web` / `node nova.js test mobile` | 测试对应网页版的实际发行目录 |
-| `node nova.js test all --with-display` | 连续执行桌面无界面、窗口和两套浏览器测试 |
+| `node nova.js test android --with-display` | 在电脑上测试 Android 触控界面、存档、旋转和舞台重播 |
+| `node nova.js test all --with-display` | 连续执行 Android 界面、桌面无界面、窗口和两套浏览器测试 |
 | `node nova.js --help` | 查看命令和选项 |
 
 `dev` 监听根目录的 `project.godot`、场景和资源文件，以及 `scripts/`、`shaders/`、`art/`、`audio/` 下的脚本、着色器、图片和音频。连续保存会合并为一次重启，图片和音频变更会先重新导入。关闭 Godot 窗口后，下一次保存仍会启动程序。在终端按 **Ctrl+C** 可停止监听并关闭本次启动的 Godot。
@@ -49,14 +52,14 @@ CLI 会搜索 PATH 和项目根目录，也会检查 Windows 的 WinGet 安装�
 
 ## 持续集成与自动发布
 
-手动运行[工作流](.github/workflows/release.yml)或推送新标签时，GitHub Actions 会在三个桌面系统上运行检查。Linux 使用虚拟显示器执行窗口测试，Windows 还会构建、解压和测试两个网页版。普通分支推送和 PR 不触发检查，也没有定时任务。
+手动运行[工作流](.github/workflows/release.yml)或推送新标签时，GitHub Actions 会在三个桌面系统上运行检查。Linux 使用虚拟显示器执行窗口测试，手动运行时还会构建 Android 测试包，Windows 还会运行 Android 界面无头测试，并构建、解压和测试两个网页版。普通分支推送和 PR 不触发检查，也没有定时任务。
 
-只有推送新标签才会打包三个桌面版本，验证抽奖、恢复和导出。全部通过后，工作流会创建 GitHub Release，附上五个 ZIP 和 `SHA256SUMS.txt`。详见[手动检查、发布步骤和失败处理](docs/build.md#github-release)。
+只有推送新标签才会打包三个桌面版本，验证抽奖、恢复和导出。采用 `v1.0.0` 这样的稳定版本标签时，检查通过后自动签名 Android 应用，并在 GitHub Release 中提供可直接安装的 `NOVA.apk`、六个平台的 ZIP 和 `SHA256SUMS.txt`。其他新标签保留三个桌面和两个网页发行包。详见[手动检查、发布步骤和失败处理](docs/build.md#github-release)。
 
 ## 项目文件
 
 - `preview/` 保存正式预览图和视频。测试数据、审阅截图和日志分别写入 `.tmp/tests/`、`.tmp/review/` 和 `.tmp/logs/`。
-- `build/` 中仅替换本次指定目标的目录和 ZIP，其他目标和 `build/.cache/` 得以保留。需要同一版本的五个包时请运行 `node nova.js build all`。
+- `build/` 中仅替换本次指定目标的目录和 ZIP，其他目标和 `build/.cache/` 得以保留。需要同一版本的六个包时请运行 `node nova.js build all`。
 - `audio/` 根目录存放三首内置音乐，`audio/sfx/` 存放舞台立体声音效。本地音频原件放在 `audio/.originals/`，不提交也不打包。
 - 仓库只保留[虚构示例名单](employees.example.csv)。请将真实名单、中奖明细和活动备份保存在项目目录之外。
 

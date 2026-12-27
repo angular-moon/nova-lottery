@@ -8,6 +8,7 @@ const { bundledAssets } = require('./assets');
 const { resolveTemplate } = require('./templates');
 const { notices, buildInfo, verifyPackage } = require('./release');
 const web = require('./web/build');
+const android = require('./android/build');
 
 const bundleId = 'org.nova-lottery';
 const hosts = { win32: 'windows', linux: 'linux', darwin: 'macos' };
@@ -17,13 +18,14 @@ const platforms = {
   macos: { label: 'macOS-Universal', platform: 'macOS', file: 'NOVA.app' },
   web: { label: 'Web', browser: true },
   mobile: { label: 'Mobile', browser: true },
+  android: { label: 'Android' },
 };
 
 function selectTargets(requested, host = process.platform) {
   const name = requested === undefined ? hosts[host] : requested.toLowerCase();
   if (name === 'all') return Object.keys(platforms);
-  if (name === 'desktop') return Object.keys(platforms).filter(target => !platforms[target].browser);
-  if (!Object.hasOwn(platforms, name)) throw new Error('Choose a build target: windows, linux, macos, web, mobile, desktop or all.');
+  if (name === 'desktop') return Object.values(hosts);
+  if (!Object.hasOwn(platforms, name)) throw new Error('Choose a build target: windows, linux, macos, web, mobile, android, desktop or all.');
   return [name];
 }
 
@@ -215,7 +217,7 @@ function publishReleases(work, output, targets) {
   // Only replace known release directories and ZIPs. Leave the cache and unrelated files alone.
   ensureDirectory(output);
   const names = targets.map(releaseName);
-  const legacy = targets.filter(target => !platforms[target].browser).map(target => 'NOVA-Live-' + platforms[target].label);
+  const legacy = targets.filter(target => platforms[target].platform).map(target => 'NOVA-Live-' + platforms[target].label);
   if (targets.includes('windows')) legacy.push('NOVA-Pictures-Windows-x64', 'NOVA-Wide-Windows-x64');
   const pair = name => [name, name + '.zip'];
   const next = names.flatMap(pair);
@@ -253,6 +255,7 @@ function publishReleases(work, output, targets) {
 }
 
 async function buildReleases(source, targets, fetchTemplate) {
+  const passwords = targets.includes('android') && android.takePasswords();
   const cache = prepareOutput(build);
   ensureDirectory(temp);
   const work = fs.mkdtempSync(path.join(temp, 'build-'));
@@ -262,12 +265,14 @@ async function buildReleases(source, targets, fetchTemplate) {
     if (!/^4\.8\.stable\.official\./.test(version)) throw new Error('Expected official Godot 4.8 stable, found ' + version);
     console.log('Godot ' + version);
     const info = buildInfo(version);
-    const desktop = targets.filter(target => !platforms[target].browser);
+    const desktop = targets.filter(target => platforms[target].platform);
     const browsers = targets.filter(target => platforms[target].browser);
+    const droid = passwords && android.settings(info, cache, passwords);
     const templates = {};
     for (const target of desktop) templates[target] = await resolveTemplate(target, work, fetchTemplate, cache);
     if (browsers.length) templates.web = await resolveTemplate('web', work, fetchTemplate, cache);
-    const font = browsers.length && await web.fontAssets(cache, fetchTemplate);
+    if (droid) templates.android = await resolveTemplate('android', work, fetchTemplate, cache);
+    const font = (browsers.length || droid) && await web.fontAssets(cache, fetchTemplate);
 
     // Share a single editor, revision and template cache. Each rendering profile
     // needs its own import database, resources and log files.
@@ -276,7 +281,8 @@ async function buildReleases(source, targets, fetchTemplate) {
       stageProject(project, info);
       configure(project);
       function run(name, ...args) {
-        runGodot(engine, ['--headless', ...args], { project, log: path.join(logs, profile + '-' + name + '.log') });
+        const env = profile === 'android' ? { ...process.env, ...droid.paths } : process.env;
+        runGodot(engine, ['--headless', ...args], { project, env, log: path.join(logs, profile + '-' + name + '.log') });
       }
       run('import', '--import');
       if (afterImport) afterImport(project);
@@ -307,6 +313,16 @@ async function buildReleases(source, targets, fetchTemplate) {
       web.verify(unpacked, target);
       console.log(releaseName(target) + ' archive and web resources verified.');
     }
+    if (droid) {
+      const pkg = path.join(work, releaseName('android'));
+      ensureDirectory(pkg);
+      console.log('Exporting NOVA-Android');
+      const { run, metadata } = prepare('android', project =>
+        android.configure(project, templates.android, font, droid), web.afterImport);
+      const signing = android.exportApk(pkg, run, work, font, droid);
+      const unpacked = archive('android', work, run, { ...metadata, ...signing });
+      android.verify(unpacked, droid);
+    }
     publishReleases(work, build, targets);
     for (const target of targets) console.log('Archive: ' + path.join(build, releaseName(target) + '.zip'));
   } finally {
@@ -314,5 +330,26 @@ async function buildReleases(source, targets, fetchTemplate) {
   }
 }
 
-module.exports = { buildReleases, selectTargets, canRun, prepareOutput, publishReleases,
+async function testAndroid(source, display) {
+  const font = await web.fontAssets(prepareOutput(build), false);
+  ensureDirectory(temp);
+  const work = fs.mkdtempSync(path.join(temp, 'test-android-'));
+  try {
+    const engine = prepareEditor(source, work);
+    const project = path.join(work, 'project');
+    stageProject(project, { label: 'Android test', version: '0.0.0' });
+    android.configure(project, null, font);
+    runGodot(engine, ['--headless', '--import'], { project, log: path.join(logs, 'android-test-import.log') });
+    web.afterImport(project);
+    const options = display ? ['--audio-driver', 'Dummy', '--fixed-fps', '30'] : ['--headless'];
+    const script = path.join(root, 'tests', 'android.gd');
+    runGodot(engine, [...options, '--quit-after', '1800', '--script', script, '--', work],
+      { project, log: path.join(logs, 'android-test.log'), test: 'android' });
+    console.log('Android desk and storage' + (display ? ', stage and replay' : '') + ' passed.');
+  } finally {
+    removeTemporaryDirectory(work, temp);
+  }
+}
+
+module.exports = { buildReleases, testAndroid, selectTargets, canRun, prepareOutput, publishReleases,
   stageProject, prepareEditor };

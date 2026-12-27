@@ -2,7 +2,7 @@
 
 「NOVA · 星耀盛典」是一款 Godot 年会抽奖程序。可以在 Windows、Linux 或 macOS 电脑上准备名单、设置奖品、彩排、正式开奖、恢复活动和导出结果。支持投影仪分屏、单屏纯净舞台与手机浏览器遥控。
 
-[活动控制台](../preview/desk-setup.png) · [四人同轮揭晓](../preview/desk-winners.png) · [活动明细](../preview/desk-summary.png) · [主持人操作单](NOVA.txt) · [跨平台打包说明](build.md)
+[活动控制台](../preview/desk-setup.png) · [四人同轮揭晓](../preview/desk-winners.png) · [活动明细](../preview/desk-summary.png) · [Android 设置](../preview/android-setup.png) · [Android 四人揭晓](../preview/android-winners.png) · [主持人操作单](NOVA.txt) · [跨平台打包说明](build.md)
 
 ![现场导播台，使用虚拟员工彩排](../preview/show-host.png)
 
@@ -10,10 +10,11 @@
 
 - **现场电脑**　解压[对应系统的 ZIP](build.md)。Windows 双击 `NOVA.exe`，Linux 在解压目录运行 `./NOVA.x86_64`，macOS 打开 `NOVA.app`。无需安装 Godot 或 Node.js。Windows 版未签名，macOS 版仅有临时签名，未经 Apple 公证。构建产物不纳入 Git。
 - **PC 网页版**　按 [NOVA-Web 使用说明](../tools/web/README.md) 启动本机静态服务，使用 Chrome 或 Edge 在单屏上抽奖。
-- **手机独立抽奖**　按 [NOVA-Mobile 使用说明](../tools/mobile/README.md) 在可信局域网提供静态文件，用手机浏览器打开完整网址。手机自行导入、开奖与存档，无需与桌面应用配对。
+- **Android 应用**　按 [NOVA-Android 使用说明](../tools/android/README.md) 安装 `NOVA.apk`。在手机上导入或粘贴名单、设置奖项和品牌，离线彩排、开奖、恢复和导出。轻触舞台可放大，横屏可并排操作。
+- **手机网页版**　按 [NOVA-Mobile 使用说明](../tools/mobile/README.md) 在可信局域网提供静态文件，用手机浏览器打开完整网址。手机自行导入、开奖与存档，无需与桌面应用配对。
 - **源码运行**　使用 Godot 4.8 打开 [project.godot](../project.godot) 后按 F5，或安装 Node.js 20 及以上版本后在项目根目录执行 `node nova.js`。演示、检查、测试和打包命令见[命令行说明](../README.md#命令行)。预览视频由 Git LFS 管理，克隆后可运行 `git lfs pull` 下载视频，运行程序无需下载视频。
 
-发行包中的 `BUILD.json` 记录版本、构建目标和引擎信息。NOVA 源码采用 [MIT 许可证](../LICENSE)。内置音乐和音效的来源及再分发授权待确认，详见[素材与许可](../ASSET_LICENSES.md)。发行包附有 `LICENSE`、`ASSET_LICENSES.md`、[第三方声明](../THIRD_PARTY_NOTICES.md) 和 `GODOT_NOTICES.txt`。
+发行包中的 `BUILD.json` 记录版本、构建目标和引擎信息。NOVA 源码采用 [MIT 许可证](../LICENSE)。内置音乐和音效由 Codex 生成，随 NOVA 免费发行，详见[素材与许可](../ASSET_LICENSES.md)。发行包附有 `LICENSE`、`ASSET_LICENSES.md`、[第三方声明](../THIRD_PARTY_NOTICES.md) 和 `GODOT_NOTICES.txt`。
 
 桌面版使用系统中文字体，网页版内嵌 Noto Sans SC。已在 Windows、Forward+ 和 RTX 3050 上实测。首次进入舞台需要加载图集和编译着色器。**抽奖全程采用固定视角，揭晓时有局部闪光。** 上台前请在实际投影和音响设备上完成全屏彩排。单屏或系统复制模式下，操作控制台、配对、打开名单和导出文件前请先暂停投影。
 
@@ -142,7 +143,9 @@
 
 ## 存档和中断处理
 
-**网页版**　从原设备、原浏览器、同一协议、主机和端口进入「历史活动」，核对并重播上次锁定结果。请勿清除网站数据。手机独立版、PC 网页版与桌面版不会互相同步，CSV 明细不能还原活动。
+**Android 应用**　从原手机的「历史活动」载入活动，点「重播原结果」并确认。更新时使用相同包名和签名覆盖安装。卸载或清除应用数据会删除记录。不同版本间不会同步，导出的 CSV 明细不能还原活动。
+
+**网页版**　从原设备、原浏览器、同一协议、主机和端口进入「历史活动」，核对并重播上次锁定结果。请勿清除网站数据。
 
 **桌面版**
 

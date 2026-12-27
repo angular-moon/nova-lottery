@@ -38,4 +38,4 @@ node .tmp/web-pc/node_modules/playwright-core/cli.js install webkit
 node nova.js test mobile
 ```
 
-本包供本地测试。内置音乐和音效的再分发授权尚待确认，见 [素材说明](../../ASSET_LICENSES.md)。中文字体使用 Noto Sans SC，见包内的 OFL 许可文件 `NotoSansSC-OFL.txt`。
+内置音乐和音效由 Codex 生成，随 NOVA 免费发行，见 [素材说明](../../ASSET_LICENSES.md)。中文字体使用 Noto Sans SC，见包内的 OFL 许可文件 `NotoSansSC-OFL.txt`。

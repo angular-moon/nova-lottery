@@ -3,6 +3,7 @@ NOVA  ·  星耀盛典
 
 本单中的手机遥控由桌面程序负责开奖与存档。使用 PC 或手机独立网页版时，
 请按对应 ZIP 内的 README.md 启动，在原浏览器中打开历史活动并及时导出结果。
+Android 独立版可安装 NOVA.apk 后在手机上离线抽奖，活动保存在应用内。
 
 一、上台前
 
@@ -141,5 +142,5 @@ macOS      ~/Library/Application Support/Godot/app_userdata/nova-lottery/events
 七、版本与许可
 
 发行包中的 BUILD.json 记录版本和构建信息。Windows 程序未签名，macOS 应用仅有临时签名，未经 Apple 公证。
-NOVA 源码采用 MIT 许可证，见 LICENSE。内置音乐和音效的来源及再分发授权待确认，详见 ASSET_LICENSES.md。
+NOVA 源码采用 MIT 许可证，见 LICENSE。内置音乐和音效由 Codex 生成，随 NOVA 免费发行，详见 ASSET_LICENSES.md。
 引擎及第三方组件声明见 THIRD_PARTY_NOTICES.md 和 GODOT_NOTICES.txt。

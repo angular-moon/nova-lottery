@@ -13,10 +13,82 @@ const { runGodot } = require('../tools/godot');
 const { buildInfo } = require('../tools/release');
 const { parseCommand } = require('../nova');
 const { verify } = require('../tools/web/build');
+const { signingProfile, configure: configureAndroid, releaseCode, certificateHash,
+  releaseCertificate } = require('../tools/android/build');
+
+test('Android release signing fails closed on missing credentials, dirty builds or mismatched tags', () => {
+  const info = { version: '1.0.0', tag: 'v1.0.0', dirty: false, commit: 'a'.repeat(40) };
+  const env = { NOVA_ANDROID_RELEASE: '1', NOVA_ANDROID_KEYSTORE: 'release.p12',
+    NOVA_ANDROID_ALIAS: 'nova-release', NOVA_ANDROID_STORE_PASS: 'fake' };
+  const build = (change, override) => signingProfile({ ...info, ...change }, 'cache', { ...env, ...override });
+  assert.throws(() => signingProfile(info, 'cache', { NOVA_ANDROID_RELEASE: '1' }), /requires/);
+  for (const change of [{ dirty: true }, { commit: null }, { tag: 'v1.0.0-rc1' }, { version: '0.0.0' }]) {
+    assert.throws(() => build(change), /requires/);
+  }
+  assert.throws(() => build({}, { NOVA_ANDROID_VERSION_CODE: '1' }), /requires/);
+  assert.equal(build().id, 'org.novalottery.app');
+  assert.equal(build().code, 1000000);
+  assert.equal(releaseCode('v1.12.345'), 1012345);
+  for (const tag of ['v0.0.0', '1.0.0', 'v1.01.0', 'v1.0.1000', 'v2100.1.0', 'v1.2.3-beta']) {
+    assert.throws(() => releaseCode(tag));
+  }
+  const report = 'Number of signers: 1\r\nSigner #1 certificate SHA-256 digest: ' + releaseCertificate + '\r\n';
+  assert.equal(certificateHash(report), releaseCertificate);
+  assert.throws(() => certificateHash(report.replace('signers: 1', 'signers: 2')));
+  assert.throws(() => certificateHash(report.replace('certificate', 'public key')));
+});
+
+test('Android keeps local installs apart from release builds and requires complete signing settings', () => {
+  const info = { version: '1.2.3' };
+  const local = signingProfile(info, 'cache', {});
+  assert.equal(local.id, 'org.novalottery.app.local');
+  assert.equal(local.code, 1002003);
+  assert.equal(local.key, path.join('cache', 'android-local.keystore'));
+  const env = { NOVA_ANDROID_KEYSTORE: 'release.jks', NOVA_ANDROID_ALIAS: 'nova',
+    NOVA_ANDROID_STORE_PASS: 'test-only-value', NOVA_ANDROID_VERSION_CODE: '700' };
+  const custom = signingProfile(info, 'cache', env);
+  assert.equal(custom.id, 'org.novalottery.app');
+  assert.equal(custom.code, 700);
+  assert.equal(custom.local, false);
+  assert.ok(!JSON.stringify(custom).includes(env.NOVA_ANDROID_STORE_PASS));
+  for (const name of Object.keys(env).slice(0, 3)) {
+    assert.throws(() => signingProfile(info, 'cache', { ...env, [name]: '' }), /together/);
+  }
+  for (const code of ['0', '-1', '1.5', 'bad', '2100000001']) {
+    assert.throws(() => signingProfile(info, 'cache', { NOVA_ANDROID_VERSION_CODE: code }), /VERSION_CODE/);
+  }
+});
+
+test('Android staging keeps native storage and touch input without loading the browser bridge', t => {
+  const { work } = releaseFixture(t);
+  const at = name => path.join(work, name);
+  const source = name => path.resolve(__dirname, '..', name);
+  for (const dir of ['scripts', 'art']) fs.mkdirSync(at(dir));
+  for (const name of ['project.godot', 'art/nova.svg', 'scripts/galaxy.gd', 'scripts/relic.gd', 'scripts/event_store.gd']) {
+    fs.copyFileSync(source(name), at(name));
+  }
+  const profile = signingProfile({ version: '1.2.0' }, work, {});
+  const font = at('fixture.ttf');
+  fs.writeFileSync(font, 'test font');
+  configureAndroid(work, at('android_release.apk'), { ttf: font }, profile);
+  const read = name => fs.readFileSync(at(name), 'utf8');
+  const config = read('project.godot');
+  assert.match(config, /renderer\/rendering_method\.mobile="mobile"/);
+  assert.match(config, /window\/handheld\/orientation=6/);
+  assert.doesNotMatch(config, /emulate_mouse_from_touch=false/);
+  assert.equal(read('scripts/event_store.gd'), fs.readFileSync(source('scripts/event_store.gd'), 'utf8'));
+  assert.doesNotMatch(read('scripts/app.gd'), /JavaScriptBridge/);
+  assert.match(read('scripts/app.gd'), /DisplayServer\.file_dialog_show/);
+  const preset = read('export_presets.cfg');
+  assert.match(preset, /package\/unique_name="org\.novalottery\.app\.local"/);
+  assert.match(preset, /permissions\/internet=false/);
+  assert.match(preset, /user_data_backup\/allow=false/);
+  assert.doesNotMatch(preset, /keystore|password/i);
+});
 
 test('the build host selects the default but never limits the export targets', () => {
   const desktop = ['windows', 'linux', 'macos'];
-  const targets = [...desktop, 'web', 'mobile'];
+  const targets = [...desktop, 'web', 'mobile', 'android'];
   for (const [host, local] of Object.entries({ win32: 'windows', linux: 'linux', darwin: 'macos' })) {
     assert.deepEqual(selectTargets(undefined, host), [local]);
     assert.deepEqual(selectTargets('desktop', host), desktop);
@@ -28,7 +100,9 @@ test('the build host selects the default but never limits the export targets', (
     }
   }
   assert.deepEqual(selectTargets('macOS'), ['macos']);
-  assert.throws(() => selectTargets('android'), /build target/);
+  assert.deepEqual(parseCommand(['build', 'Android']).targets, ['android']);
+  assert.equal(parseCommand(['test', 'android', '--with-display']).edition, 'android');
+  assert.throws(() => selectTargets('unknown'), /build target/);
 });
 
 test('browser commands work without starting the desktop editor', () => {
@@ -47,7 +121,7 @@ test('browser commands work without starting the desktop editor', () => {
     assert.equal(parseCommand(['test', edition]).edition, edition);
     assert.throws(() => parseCommand(['test', edition, '--with-display']), /not valid/);
   }
-  for (const args of [['serve'], ['serve', 'all'], ['test', 'android'], ['serve', 'web', '--host', '0.0.0.0'],
+  for (const args of [['serve'], ['serve', 'all'], ['serve', 'android'], ['serve', 'web', '--host', '0.0.0.0'],
     ['serve', 'mobile', '--addresses', '--host', '192.168.1.2'], ['build', 'web', '--host', '127.0.0.1']]) {
     assert.throws(() => parseCommand(args));
   }
@@ -56,7 +130,7 @@ test('browser commands work without starting the desktop editor', () => {
 test('CLI rejects conflicting, repeated and misplaced options before starting Godot', () => {
   const script = path.resolve(__dirname, '../nova.js');
   for (const [args, message] of [
-    [['build', 'android'], /build target/],
+    [['build', 'unknown'], /build target/],
     [['package', 'linux', '--target', 'macos'], /build target/],
     [['build', '--target=windows', '--platform', 'linux'], /build target/],
     [['build', '--target', 'windows', '--target=linux'], /Repeated option/],
@@ -230,7 +304,7 @@ test('a fresh checkout creates the Godot marker and restores it if missing witho
 
 test('publishing all platforms together replaces old releases and preserves the cache', t => {
   const { output, work } = releaseFixture(t);
-  const names = ['NOVA-Windows-x64', 'NOVA-Linux-x64', 'NOVA-macOS-Universal', 'NOVA-Web', 'NOVA-Mobile'];
+  const names = ['NOVA-Windows-x64', 'NOVA-Linux-x64', 'NOVA-macOS-Universal', 'NOVA-Web', 'NOVA-Mobile', 'NOVA-Android'];
   const keep = ['.cache', '.gdignore', 'NOVA-notes.zip', 'notes'];
   const cache = prepareOutput(output);
   fs.writeFileSync(path.join(cache, 'macos.zip'), 'template');

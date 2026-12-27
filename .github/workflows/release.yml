@@ -14,6 +14,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      android: ${{ steps.version.outputs.android }}
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted)
     name: Check ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
@@ -42,6 +44,8 @@ jobs:
             zip: NOVA-macOS-Universal.zip
     env:
       GODOT_CONSOLE: .tmp/godot/${{ matrix.executable }}
+      EDITOR_ARCHIVE: Godot_v4.8-stable_${{ matrix.editor }}.zip
+      EDITOR_SHA256: ${{ matrix.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,17 +55,25 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Identify stable Android releases
+        id: version
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            node -e "require('./tools/android/build').releaseCode(process.env.GITHUB_REF_NAME)"
+            echo 'android=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check formatting, local links and bundled assets
         run: node tools/check-project.js
 
       - name: Test CLI tooling
         run: node --test tests/build.test.js tests/dev.test.js
 
-      - name: Install verified Godot 4.8 editor
+      - &install-godot
+        name: Install verified Godot 4.8 editor
         shell: bash
-        env:
-          EDITOR_ARCHIVE: Godot_v4.8-stable_${{ matrix.editor }}.zip
-          EDITOR_SHA256: ${{ matrix.sha256 }}
         run: |
           mkdir -p .tmp/godot
           curl -fsSL --retry 3 --retry-all-errors --max-time 300 \
@@ -91,6 +103,18 @@ jobs:
           sudo apt-get install -y xvfb xauth mesa-vulkan-drivers
           xvfb-run -a -s '-screen 0 1920x1080x24' node nova.js test --with-display
 
+      - name: Prepare Android SDK 36 and JDK 17
+        if: matrix.target == 'linux' && github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: &android-sdk-command |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'platforms;android-36' 'build-tools;36.1.0'
+
+      - name: Validate a disposable Android APK without release credentials
+        if: matrix.target == 'linux' && github.event_name == 'workflow_dispatch'
+        run: node nova.js build android --fetch-template
+
       # Build the portable browser editions once, using the Windows Chrome and
       # WebKit test environment. Exercise the actual archives before uploading.
       - name: Build and unpack both browser editions
@@ -102,6 +126,11 @@ jobs:
           for edition in NOVA-Web NOVA-Mobile; do
             "$PROGRAMFILES/7-Zip/7z.exe" x -y -o.tmp/browser-packages "build/$edition.zip"
           done
+
+      # Reuse the verified font cached by the browser build.
+      - name: Test Android touch UI and storage on the host
+        if: matrix.target == 'windows'
+        run: node nova.js test android
 
       - name: Test the packaged sites in Chrome and touch-enabled Chrome and WebKit
         if: matrix.target == 'windows'
@@ -139,10 +168,64 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  android:
+    name: Sign Android release
+    needs: build
+    if: needs.build.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    environment: android-release
+    timeout-minutes: 20
+    outputs:
+      sha256: ${{ steps.sign.outputs.sha256 }}
+    env:
+      GODOT_CONSOLE: .tmp/godot/Godot_v4.8-stable_linux.x86_64
+      EDITOR_ARCHIVE: Godot_v4.8-stable_linux.x86_64.zip
+      EDITOR_SHA256: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - *install-godot
+      - name: Prepare Android SDK 36 and JDK 17
+        shell: bash
+        run: *android-sdk-command
+      - name: Sign and verify NOVA
+        id: sign
+        shell: bash
+        env:
+          NOVA_ANDROID_KEYSTORE_B64: ${{ secrets.NOVA_ANDROID_KEYSTORE_B64 }}
+          NOVA_ANDROID_STORE_PASS: ${{ secrets.NOVA_ANDROID_STORE_PASS }}
+          NOVA_ANDROID_ALIAS: nova-release
+          NOVA_ANDROID_RELEASE: '1'
+        run: |
+          set -eu
+          : "${NOVA_ANDROID_KEYSTORE_B64:?Missing Android keystore}" "${NOVA_ANDROID_STORE_PASS:?Missing Android password}"
+          umask 077
+          export NOVA_ANDROID_KEYSTORE="$RUNNER_TEMP/nova-release.p12"
+          trap 'rm -f -- "$NOVA_ANDROID_KEYSTORE"' EXIT
+          printf '%s' "$NOVA_ANDROID_KEYSTORE_B64" | base64 --decode > "$NOVA_ANDROID_KEYSTORE"
+          unset NOVA_ANDROID_KEYSTORE_B64
+          node nova.js build android --fetch-template
+          unset NOVA_ANDROID_STORE_PASS
+          echo "sha256=$(sha256sum build/NOVA-Android/NOVA.apk | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nova-android
+          path: build/NOVA-Android.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   release:
     name: Publish GitHub Release
-    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
-    needs: build
+    needs: [build, android]
+    if: >-
+      !cancelled() && github.event_name == 'push' && needs.build.result == 'success' &&
+      ((needs.build.outputs.android == 'true' && needs.android.result == 'success') ||
+       (needs.build.outputs.android != 'true' && needs.android.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -154,14 +237,20 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Publish all five ZIPs and their checksums
+      - name: Verify archives, extract signed APK and publish release
         shell: bash
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
+          ANDROID_SHA256: ${{ needs.android.outputs.sha256 }}
         run: |
           files=(NOVA-Windows-x64.zip NOVA-Linux-x64.zip NOVA-macOS-Universal.zip NOVA-Web.zip NOVA-Mobile.zip)
           targets=(windows linux macos web mobile)
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            [[ "$ANDROID_SHA256" =~ ^[0-9a-f]{64}$ ]]
+            files+=(NOVA-Android.zip)
+            targets+=(android)
+          fi
           commit=$(gh api --method GET "repos/$GITHUB_REPOSITORY/commits" \
             -f sha="$GITHUB_REF" -F per_page=1 --jq '.[0].sha')
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
@@ -173,6 +262,15 @@ jobs:
               --arg tag "$GITHUB_REF_NAME" --arg commit "$commit" --arg target "${targets[$i]}" \
               '.target == $target and .tag == $tag and .commit == $commit and .dirty == false and .saveFormat > 0' > /dev/null
           done
+          if [[ -n "$ANDROID_SHA256" ]]; then
+            unzip -p NOVA-Android.zip NOVA-Android/BUILD.json | jq -e \
+              --arg digest "$ANDROID_SHA256" --arg version "${GITHUB_REF_NAME#v}" \
+              '.packageId == "org.novalottery.app" and .signing == "custom" and .version == $version
+               and .versionCode > 0 and .sha256 == $digest' > /dev/null
+            unzip -p NOVA-Android.zip NOVA-Android/NOVA.apk > NOVA.apk
+            echo "$ANDROID_SHA256  NOVA.apk" | sha256sum -c -
+            files+=(NOVA.apk)
+          fi
           sha256sum "${files[@]}" > SHA256SUMS.txt
           gh release create --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
             --title "$GITHUB_REF_NAME" -- "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS.txt

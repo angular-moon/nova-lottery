@@ -23,6 +23,7 @@ node nova.js dev
 | 名单、抽取、存档、音乐、二维码或遥控服务 | `node nova.js test` |
 | 桌面控制台、舞台、投影、渲染或手机遥控 | `node nova.js test --with-display`，包含无界面测试，会打开窗口 |
 | PC 网页版或手机独立版 | 先按[浏览器回归测试](docs/build.md#浏览器回归测试)准备 Chrome、Playwright Core 和 WebKit。执行 `node nova.js build web` 与 `node nova.js test web`，手机版将 `web` 换为 `mobile` |
+| Android 应用 | 按 [Android 构建说明](docs/build.md#android-应用) 生成 APK，运行 `node nova.js test android --with-display`，再在手机或模拟器上核对系统文件选择、键盘、横竖屏与中断重播 |
 | 共享构建和发布流程 | `node nova.js build all` 后执行 `node nova.js test all --with-display`，首次构建可加 `--fetch-template` |
 | 启动器、构建和开发工具 | `node --test tests/build.test.js tests/dev.test.js` |
 
@@ -34,4 +35,4 @@ node nova.js dev
 
 1. 在 PR 中概述影响、运行过的测试及未验证的平台。操作方式变化时，同步更新[使用说明](docs/README.md)和[主持人操作单](docs/NOVA.txt)。
 2. 用 `git diff --cached --check` 和 `git diff --cached --stat` 检查待提交内容。不要提交真实名单、存档、中奖表、配对码、凭据或含个人信息的截图和日志。
-3. 项目源码按 [MIT](LICENSE) 授权。新增媒体请说明来源、再分发范围和署名，更新[素材清单](ASSET_LICENSES.md)。新增内置素材还需更新 [tools/assets.js](tools/assets.js)。现有音乐和音效的授权记录尚待确认。
+3. 项目源码按 [MIT](LICENSE) 授权。新增媒体请说明来源、再分发范围和署名，更新[素材清单](ASSET_LICENSES.md)。新增内置素材还需更新 [tools/assets.js](tools/assets.js)。现有音频由 Codex 生成，随 NOVA 免费发行。

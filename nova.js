@@ -11,24 +11,25 @@ const help = `Usage: node nova.js [command] [options]
   dev          Watch project files and restart Godot on changes
   demo         Play the sample show
   check        Import assets and check the main script
-  test         Run desktop tests by default, or test a built browser edition
+  test         Run desktop tests by default, or test a selected edition
   serve        Serve a built web or mobile edition (loopback by default)
   build        Package for this computer's OS by default
   package      Alias for build
   help         Show this help
 
-  node nova.js build [windows|linux|macos|desktop|web|mobile|all] [--fetch-template]
+  node nova.js build [windows|linux|macos|desktop|web|mobile|android|all] [--fetch-template]
   node nova.js build --target linux
   node nova.js start [web|mobile]
   node nova.js serve web
   node nova.js serve mobile [--host <private IPv4> | --addresses]
-  node nova.js test [desktop|web|mobile|all] [--with-display]
+  node nova.js test [desktop|web|mobile|android|all] [--with-display]
 
 Windows and Linux target x64. macOS targets Intel and Apple Silicon.
-desktop builds the three native editions. all builds all five editions.
+desktop builds the three desktop editions. all builds all six editions.
+Android APK builds require JDK 17 and Android SDK 36. See tools/android/README.md.
 Only selected releases are replaced. Templates and web fonts are cached in build/.cache.
 Browser tests need Chrome and playwright-core. Mobile tests also need WebKit.
---with-display adds desktop window and stage tests.
+--with-display adds window and stage tests, including Android UI on the build host.
 Use --console <path> or GODOT_CONSOLE to select Godot 4.8.`;
 
 function parseCommand(args) {
@@ -77,8 +78,8 @@ function parseCommand(args) {
     return { command: 'serve', values, edition };
   }
   if (command === 'test') {
-    if (positionals.length > 2 || (edition !== undefined && !['desktop', 'web', 'mobile', 'all'].includes(edition))) {
-      throw Error('Use test desktop, web, mobile or all.');
+    if (positionals.length > 2 || (edition !== undefined && !['desktop', 'web', 'mobile', 'android', 'all'].includes(edition))) {
+      throw Error('Use test desktop, web, mobile, android or all.');
     }
     return { command, values, edition: edition ?? 'desktop' };
   }
@@ -128,6 +129,10 @@ async function main(args) {
   }
   if (command === 'test' && ['web', 'mobile'].includes(edition)) return browserTests(edition);
   const engine = findGodot(values.console ?? process.env.GODOT_CONSOLE);
+  if (command === 'test' && ['android', 'all'].includes(edition)) {
+    await require('./tools/build').testAndroid(engine, values['with-display']);
+    if (edition === 'android') return;
+  }
   if (command === 'dev') return require('./tools/dev').dev(engine);
   if (['start', 'run', 'demo'].includes(command)) return launch(engine, command === 'demo');
   if (targets) {

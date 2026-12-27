@@ -1,6 +1,6 @@
-# 桌面版和网页版构建
+# 桌面版、网页版与 Android 应用构建
 
-安装 Node.js 20 或更高版本和官方标准版 Godot 4.8 stable，在项目根目录运行命令。Windows、Linux 和 macOS 构建机都可以导出下表中的五个目标。桌面版使用系统中文字体。两个网页版附带静态服务和中文字体，提供服务的电脑需要 Node.js，手机仅需浏览器。
+安装 Node.js 20 或更高版本和官方标准版 Godot 4.8 stable，在项目根目录运行命令。Windows、Linux 和 macOS 构建机都可以导出下表中的六个目标。Android 目标另需 JDK 17 和 Android SDK 36。桌面版使用系统中文字体。两个网页版附带静态服务和中文字体，提供服务的电脑需要 Node.js，手机仅需浏览器。
 
 | 目标 | 构建命令 | 交付文件 | 解压后启动 |
 | --- | --- | --- | --- |
@@ -9,8 +9,9 @@
 | macOS 通用版 | `node nova.js build macos` | `build/NOVA-macOS-Universal.zip` | 在访达打开 `NOVA.app` |
 | PC 网页版 | `node nova.js build web` | `build/NOVA-Web.zip` | `node serve.cjs`，打开本机 8765 端口的页面 |
 | 手机网页版 | `node nova.js build mobile` | `build/NOVA-Mobile.zip` | `node serve.cjs --addresses` 查看地址，再运行 `node serve.cjs 电脑私网IPv4` |
+| Android 应用 | `node nova.js build android` | `build/NOVA-Android.zip` | 在手机上安装 `NOVA.apk` |
 
-`node nova.js build` 默认选择当前系统，`node nova.js build desktop` 一次生成三个桌面 ZIP，`node nova.js build all` 一次生成五个 ZIP。也可用 `package` 代替 `build`，用 `--target linux` 或 `--platform linux` 指定目标。只选一种方式指定目标。重复选项、空值或不适用于当前命令的选项会在构建前报错。命令找不到 Godot 时，用 `--console` 或环境变量 `GODOT_CONSOLE` 指定构建机上的编辑器可执行文件。Windows 优先使用 `*_console.exe`，macOS 可指定 `/Applications/Godot.app/Contents/MacOS/Godot`。
+`node nova.js build` 默认选择当前系统，`node nova.js build desktop` 一次生成三个桌面 ZIP，`node nova.js build all` 一次生成六个 ZIP。也可用 `package` 代替 `build`，用 `--target linux` 或 `--platform linux` 指定目标。只选一种方式指定目标。重复选项、空值或不适用于当前命令的选项会在构建前报错。命令找不到 Godot 时，用 `--console` 或环境变量 `GODOT_CONSOLE` 指定构建机上的编辑器可执行文件。Windows 优先使用 `*_console.exe`，macOS 可指定 `/Applications/Godot.app/Contents/MacOS/Godot`。
 
 **每次构建只替换本次选中的平台。** 所有目标在临时目录导出、打包并校验完毕后，才替换各自的目录和 ZIP。未选中的平台仍保留原来的版本，交付前请核对版本。导出或检查失败时保留旧包，替换期间若文件被占用则回滚已移动的文件。请把自用文件放在发行目录之外，整个发行目录都会被替换。
 
@@ -18,13 +19,13 @@
 
 ## 首次构建与离线复用
 
-默认构建不联网。缺少模板时，在命令末尾加 `--fetch-template`。下面的命令会准备全部模板、字体和许可，并生成五个发行包。
+默认构建不联网。缺少模板时，在命令末尾加 `--fetch-template`。下面的命令会准备全部模板、字体和许可，并生成六个发行包。
 
 ```text
 node nova.js build all --fetch-template
 ```
 
-脚本先校验 `build/.cache/` 和本机 Godot 4.8 stable 已安装的发行模板。只下载缺少或校验失败的目标，按 HTTP Range 分块读取 [Godot 4.8 官方模板包](https://godotengine.org/download/archive/4.8-stable/)，分别核对压缩数据和解压文件的 SHA-256。校验通过后才写入缓存。若网络不支持分段下载，可用 Godot 编辑器安装同版本模板。两个网页版使用同一份单线程模板，并按 SHA-256 校验从 Google Fonts 下载的中文字体及许可。离线构建前，需先准备好下表中对应的文件。
+脚本先校验 `build/.cache/` 和本机 Godot 4.8 stable 已安装的发行模板。只下载缺少或校验失败的目标，按 HTTP Range 分块读取 [Godot 4.8 官方模板包](https://godotengine.org/download/archive/4.8-stable/)，分别核对压缩数据和解压文件的 SHA-256。校验通过后才写入缓存。若网络不支持分段下载，可用 Godot 编辑器安装同版本模板。两个网页版使用同一份单线程模板。Android 使用原生发行模板，与网页版共用经 SHA-256 校验的中文字体及许可。离线构建前，需先准备好下表中对应的文件。
 
 | 缓存文件 | 下载量 |
 | --- | --- |
@@ -32,7 +33,46 @@ node nova.js build all --fetch-template
 | `linux_release.x86_64` | 约 30 MB |
 | `macos.zip` | 约 118 MB |
 | `web_nothreads_release.zip` | 约 9.7 MB |
+| `android_release.apk` | 约 102 MB |
 | `NotoSansSC.ttf` 和 `NotoSansSC-OFL.txt` | 共约 18 MB |
+
+## Android 应用
+
+应用以 Godot 的 Android 发行模板直接运行，使用独立触控界面和桌面版的抽奖、存档、名单解析与舞台代码。安装后不需要电脑、浏览器或网络。名单与导出文件通过系统文件选择器读写。包内包含 ARM64 和 x86_64 库，最低 Android 7.0（API 24），目标 API 36。建议在支持 Vulkan 的手机上使用。详见 [Android 操作说明](../tools/android/README.md)。
+
+1. 安装 JDK 17 并设置 `JAVA_HOME`。安装 Android SDK，将 `ANDROID_HOME` 指向 SDK 根目录。使用 SDK Manager 安装 Command-line Tools（latest）、Platform Tools、Android SDK Platform 36 和 Build Tools 36.1.0。使用预编译模板时无需编译引擎。
+2. 首次运行 `node nova.js build android --fetch-template`，以后可用 `node nova.js build android` 离线重建。脚本同时支持 `ANDROID_SDK_ROOT`、系统默认的 SDK 目录，以及在本仓库 `.tmp/android-tools/java` 和 `.tmp/android-tools/sdk` 下准备的便携环境。
+3. 输出为 `build/NOVA-Android/NOVA.apk` 和 `build/NOVA-Android.zip`。构建会进行 16 KB 原生库对齐、签名、解压校验，并检查启动入口、架构、许可与权限。ZIP 内的 `BUILD.json` 标明包名、签名类型、版本号和 APK 摘要。
+
+### 签名和更新
+
+未提供签名配置时，工具首次构建会在 `build/.cache/android-local.keystore` 生成测试密钥，用于包名 `org.novalottery.app.local`。本地密钥使用公开测试口令，仅限测试。保留此文件才能用同一签名继续覆盖安装。请勿提交密钥、口令或带有个人数据的测试文件。
+
+正式包名为 `org.novalottery.app`。请在构建进程的环境中提供下列变量，密钥库放在仓库之外。签名工具从环境变量读取口令。缺少任一必填值时构建会终止。
+
+| 环境变量 | 用途 |
+| --- | --- |
+| `NOVA_ANDROID_KEYSTORE` | 正式密钥库路径 |
+| `NOVA_ANDROID_ALIAS` | 签名密钥别名 |
+| `NOVA_ANDROID_STORE_PASS` | 密钥库口令 |
+| `NOVA_ANDROID_KEY_PASS` | 可选，默认使用密钥库口令 |
+| `NOVA_ANDROID_VERSION_CODE` | 可选，1 至 2100000000 的整数。默认按主版本 × 1000000 + 次版本 × 1000 + 修订号生成，最低取 1 |
+
+更新需沿用原包名和签名。正式发布时请保证版本号递增，特别是预发布和正式版共用相同的三段版本时。测试版和正式版的存档相互独立。卸载或清除数据会删除活动，导出的 CSV 不能恢复存档。工作流不会上传本地签名的 APK。
+
+### NOVA 正式签名
+
+正式应用使用 `org.novalottery.app`，密钥别名为 `nova-release`。证书 SHA-256 指纹为 `19929561cda0d11e541c5f73f9ee4b634ebea041c6ed9b3359bff74ff4d22c78`。证书有效期至 2056 年 12 月。签名任务从 APK 读取实际证书并与 [构建脚本](../tools/android/build.js) 中固定的指纹比对，结果也写入 `BUILD.json`。
+
+- GitHub 的 `android-release` 环境只允许匹配 `v*.*.*` 的标签。环境机密 `NOVA_ANDROID_KEYSTORE_B64` 保存 PKCS12 密钥库的 Base64 编码，`NOVA_ANDROID_STORE_PASS` 保存口令。仅签名步骤使用这些机密，密钥库临时文件在步骤退出时清理。请限制版本标签和工作流的写入权限。
+- 创建密钥的 Windows 账号在 `%LOCALAPPDATA%\NOVA-Lottery\signing` 中保存 `nova-release.p12` 和 DPAPI 保护的 `nova-release.dpapi`。在干净的正式版本标签上，准备好模板和字体缓存后，用 PowerShell 7 运行 `./tools/android/release.ps1`。常规 `node nova.js build android` 默认继续生成测试版。
+- **异机备份**　DPAPI 口令依赖原 Windows 账号和系统。用 PowerShell 7 运行 `./tools/android/release.ps1 -BackupTo 'E:\NOVA-release-backup.p12'`，将示例路径换为仓库外安全介质上的新文件。按提示设置并复核独立口令，核对证书指纹，将口令与备份分开保管。更换构建机时可用备份和独立口令配置上面的签名变量。请勿把密钥、口令或备份上传到 Release。
+
+### 验证 Android
+
+- `node nova.js test android` 在临时项目测试名单导入、贴入表格、奖项配置、存档重载、作废和导出。需要前面构建缓存中的中文字体与许可，可由任一网页版的构建准备。该步骤无需 SDK 或连接手机。
+- `node nova.js test android --with-display` 追加电脑端窗口测试，检查舞台取消、锁定重播、画质和横竖屏切换。
+- 将 APK 传到目标手机安装。使用虚构名单，在离线状态下测试文件选择、键盘、彩排和正式开奖。锁定并看到结果后，先不确认，关闭应用再从历史活动重播。核对人选与顺序，确认后导出 CSV 并检查工号。覆盖安装前后再核对历史活动。
 
 ## 启动网页版
 
@@ -48,7 +88,7 @@ node nova.js serve mobile --host 192.168.1.20
 
 - 每个平台在 `build/` 下生成 ZIP 和同名目录。请交付 ZIP，尤其从 Windows 导出 Linux 或 macOS 时，压缩包内记录了 Unix 执行权限。若 Linux 解压工具丢失权限，可在解压目录执行 `chmod +x NOVA.x86_64`。
 - Windows 和 Linux 将 PCK 嵌入主程序。Windows 版未使用发行者证书签名，重建时会清理旧版的 `NOVA.pck`。macOS 的资源保留在应用包内，请勿拆分。通用版支持 Intel 和 Apple 芯片，使用 [Godot 内置临时签名](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_macos.html)，没有 Developer ID 签名和 Apple 公证，系统可能限制首次打开。
-- 桌面 ZIP 附[主持人操作单](NOVA.txt)和程序生成的虚构示例名单 `employees.example.csv`，网页版 ZIP 附 `README.md`、静态服务器、Windows 启动脚本和字体许可。五个版本均包含[源码 MIT 许可证](../LICENSE)、[素材清单](../ASSET_LICENSES.md)、[第三方声明](../THIRD_PARTY_NOTICES.md)和 `GODOT_NOTICES.txt`。请保留这些声明。**内置音乐和音效授权待确认**，对外分发前请核实来源、署名和再分发范围。
+- 桌面 ZIP 附[主持人操作单](NOVA.txt)和程序生成的虚构示例名单 `employees.example.csv`，网页版 ZIP 附 `README.md`、静态服务器、Windows 启动脚本和字体许可。Android ZIP 附已签名的 APK、示例名单、说明、哈希和字体许可。六个版本均包含[源码 MIT 许可证](../LICENSE)、[素材清单](../ASSET_LICENSES.md)、[第三方声明](../THIRD_PARTY_NOTICES.md)和 `GODOT_NOTICES.txt`。请保留这些声明。内置音乐和音效由 Codex 生成，随 NOVA 免费发行，使用范围见素材清单。
 - `BUILD.json` 记录目标平台、标签、完整提交号、工作区修改状态、引擎版本和存档格式。在桌面控制台的全屏按钮上悬停可查看构建标识。无 Git 信息时标记 `dev · source`，本地有改动时附加 `modified`。如 `v1.2.3` 或 `v1.2.3-rc1` 的标签会把 `1.2.3` 写入应用版本字段，其他格式使用 `0.0.0`，完整标签保留在构建标识中。
 - 脚本在 `.tmp/` 下创建独立项目，只复制项目配置、入口场景、脚本、着色器、窗口图标、12 张角色图集、音频总线、三首内置音乐和舞台音效。启动器和打包脚本共用 [资源清单](../tools/assets.js)，新增内置图集或音频时请同步更新。ZIP 从全新目录生成，排除真实名单、存档、自选曲目、自定义图片、测试文件和旧包内的其他文件。
 - 三个桌面目标共用一次资源导入。两个网页版分别在隔离的临时工程中导入资源和检查脚本，手机版单独缩小贴图。每个 ZIP 生成后，脚本将其解压到临时目录，逐项比对文件摘要与构建信息。网页版还检查启动资源、许可、HTML 引用和 WASM、PCK 文件头。桌面版在系统和架构匹配时运行解压出的程序，否则由本机 Godot 加载解压出的 PCK。首次启动用示例名单在独立目录创建活动并锁定一名中奖者，第二次启动从历史活动恢复、确认并导出。脚本核对两次的活动编号、工号、版本、待揭晓状态和 CSV。交叉导出的程序仍需在目标机实测。日志位于 `.tmp/logs/`。
@@ -68,15 +108,15 @@ node nova.js test web
 node nova.js test mobile
 ```
 
-`node nova.js test desktop` 与 `node nova.js test` 等效。用 `node nova.js test all --with-display` 依次运行桌面无界面、桌面窗口、PC Chrome 和手机触控测试。去掉 `--with-display` 可跳过桌面窗口。若要测试刚解压的 ZIP，可将 `NOVA_TEST_BUILD` 设为包含 `NOVA-Web/` 和 `NOVA-Mobile/` 的可信父目录，默认使用 `build/`。测试会运行包内的 `serve.cjs`。
+`node nova.js test desktop` 与 `node nova.js test` 等效。用 `node nova.js test all --with-display` 依次运行 Android 触控界面、桌面无界面、桌面窗口、PC Chrome 和手机浏览器测试。去掉 `--with-display` 可跳过需要窗口的 Godot 测试。若要测试刚解压的 ZIP，可将 `NOVA_TEST_BUILD` 设为包含 `NOVA-Web/` 和 `NOVA-Mobile/` 的可信父目录，默认使用 `build/`。测试会运行包内的 `serve.cjs`。
 
 浏览器测试使用隔离的用户配置和虚拟名单，覆盖锁定、重载、重播、确认、作废及 CSV 导出。手机版另在 Chrome 和 WebKit 模拟触控，测试横竖屏、千人彩排与四档揭晓。测试截图和导出表存放在 `.tmp/web-pc/`、`.tmp/mobile-test/`。实际手机的图形性能和声音仍需现场彩排。
 
 ## GitHub Release
 
-**手动检查**　在仓库的 **Actions → NOVA CI and release → Run workflow** 中选择分支并运行。手动运行会执行完整检查，不会上传发行包或创建 Release。推送到任何分支（包括 `main`）和提交 PR 都不会自动运行检查，工作流也没有定时任务。
+**手动检查**　在仓库的 **Actions → NOVA CI and release → Run workflow** 中选择分支并运行。手动运行会执行完整检查并构建 Android 测试 APK。此流程不使用正式密钥，也不上传发行包或创建 Release。推送到任何分支（包括 `main`）和提交 PR 都不会自动运行检查，工作流也没有定时任务。
 
-**正式发布**　确保要发布的提交包含[工作流](../.github/workflows/release.yml)、构建脚本、测试和运行资源。推送任意新标签都会触发完整检查和打包，包括不以 `v` 开头的标签。更新或删除已有标签不会发布。以下示例使用 `v1.2.3`，执行前请换成新的版本号。
+**正式发布**　确保要发布的提交包含[工作流](../.github/workflows/release.yml)、构建脚本、测试和运行资源。推送新的 `v主版本.次版本.修订号` 稳定版标签会触发完整检查、Android 正式签名和六平台发布。版本号使用无前导零的整数，次版本和修订号各不超过 999，首版建议使用 `v1.0.0`。其他格式的新标签仅打包三个桌面和两个网页目标。更新或删除已有标签不会发布。以下示例使用 `v1.2.3`，执行前请换成新的版本号。
 
 ```text
 git tag -a v1.2.3 -m "NOVA v1.2.3"
@@ -84,7 +124,7 @@ git push origin refs/tags/v1.2.3
 ```
 
 1. 手动运行和推送新标签都会在 Windows x64、Linux x64 和 macOS Apple 芯片运行器上检查项目文件，运行 Node.js 测试，校验并安装 Godot 4.8，运行无界面回归。Linux 还会在虚拟显示器上运行窗口测试。每组 Godot 测试须在时限内以零状态退出，输出对应的 `NOVA_TEST_DONE` 标记，且日志中无引擎错误。现场显卡、投影和音响仍需实测。
-2. Windows 任务另外构建两套网页版，用 7-Zip 解压后在 Chrome 和 WebKit 中执行上述回归。新标签触发时，各系统再核对工作区与标签，打包和测试对应的桌面程序。macOS 生成通用版，自动启动测试使用 Apple 芯片。
-3. 仅当推送新标签且三个平台都成功后，发布任务才会在 Ubuntu 上校验五个 ZIP 的完整性，核对远程标签指向的提交与各包中的目标、标签、提交、存档格式和工作区状态。通过后生成 `SHA256SUMS.txt`，为原标签创建带自动发行说明的 Release。只有发布任务使用仓库自带令牌的 `contents: write` 权限，无需额外配置个人令牌。
+2. Windows 任务另外构建两套网页版，复用字体缓存执行 `node nova.js test android`，用 7-Zip 解压后在 Chrome 和 WebKit 中执行上述回归。新标签触发时，各系统再核对工作区与标签，打包和测试对应的桌面程序。macOS 生成通用版，自动启动测试使用 Apple 芯片。
+3. 三个平台检查通过后，稳定版会在隔离的 `android-release` 环境内构建正式签名的 Android ZIP，校验 APK 的包名、证书、权限和对齐。签名或指纹验证失败会阻止整次稳定版发布。发布任务会检查所有 ZIP 的完整性，从 Android ZIP 提取 `NOVA.apk` 并与签名任务的摘要比对。工作流会核对远程标签指向的提交与各包中的目标、标签、提交、存档格式和工作区状态。通过后生成 `SHA256SUMS.txt`，为原标签创建带自动发行说明的 Release。只有发布任务使用仓库自带令牌的 `contents: write` 权限，无需额外配置个人令牌。
 
 若构建失败，可在 Actions 中查看失败平台的日志。临时网络问题可重跑失败任务。若需要修改源码，请提交修复并推送新标签。工作流不会覆盖已发布的同名 Release。

@@ -10,6 +10,13 @@
 *.tmp
 /.tmp/
 /build/
+*.keystore
+*.jks
+*.p12
+*.dpapi
+*.pfx
+*.apk
+*.aab
 
 # 本地音频原件和放在项目根目录的 Godot 程序
 /audio/.originals/

@@ -89,14 +89,14 @@ function completed(test, ...sources) {
   return found;
 }
 
-function runGodot(engine, args, { project = root, log = path.join(logs, 'godot.log'), test = '', smoke = false } = {}) {
+function runGodot(engine, args, { project = root, log = path.join(logs, 'godot.log'), test = '', smoke = false, env = process.env } = {}) {
   ensureDirectory(temp);
   ensureDirectory(logs);
   // A failed launch must never reuse a previous test's completion or export log.
   fs.rmSync(log, { force: true });
   const options = smoke ? [] : ['--path', project];
   const result = childProcess.spawnSync(engine, [...options, '--log-file', log, ...args], {
-    cwd: project, windowsHide: true, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+    cwd: project, env, windowsHide: true, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
     timeout: smoke || (test && args.includes('--headless')) ? 180000 : 600000,
   });
   if (result.error?.code === 'ETIMEDOUT') throw new Error('Godot timed out: ' + (test || args.join(' ')) + ' (see ' + log + ')');

@@ -10,6 +10,15 @@ function prepare(project) {
   for (const name of ['app.gd', 'event_store.gd']) {
     fs.copyFileSync(path.join(__dirname, name), path.join(project, 'scripts', name));
   }
+  prepareGraphics(project);
+  const config = path.join(project, 'project.godot');
+  fs.writeFileSync(config, fs.readFileSync(config, 'utf8').replace('[rendering]',
+    '[input_devices]\npointing/emulate_mouse_from_touch=false\n\n[rendering]'));
+}
+
+// Shared texture budgets for WebGL and the native Android stage. Android uses
+// native input and the regular file store, never the JavaScript bridge.
+function prepareGraphics(project) {
   const change = (name, from, to) => {
     const file = path.join(project, name);
     const source = fs.readFileSync(file, 'utf8');
@@ -18,7 +27,6 @@ function prepare(project) {
   };
   change('project.godot', 'run/max_fps=60', 'run/max_fps=30');
   change('project.godot', 'window/dpi/allow_hidpi=true', 'window/dpi/allow_hidpi=false');
-  change('project.godot', '[rendering]', '[input_devices]\npointing/emulate_mouse_from_touch=false\n\n[rendering]');
   // A 1024-person badge grid stays within 2048 x 2624 on mobile WebGL.
   change('scripts/galaxy.gd', 'Vector2i(Badges.CELL)*grid', 'Vector2i(Badges.CELL * 0.5)*grid');
   change('scripts/galaxy.gd', 'atlas.add_child(badges)', 'badges.scale=Vector2(0.5,0.5)\n\tatlas.add_child(badges)');
@@ -50,5 +58,5 @@ function finish(site) {
   }
 }
 
-module.exports = { prepare, finish };
+module.exports = { prepare, prepareGraphics, finish };
 if (require.main === module) require('../../nova').cli(['build', 'mobile', ...process.argv.slice(2)]);
