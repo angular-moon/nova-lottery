@@ -132,6 +132,18 @@ git push origin refs/tags/v1.2.3
 
 1. 手动运行和推送新标签都会在 Windows x64、Linux x64 和 macOS Apple 芯片运行器上检查项目文件，运行 Node.js 测试，校验并安装 Godot 4.8，运行无界面回归。Linux 还会在虚拟显示器上运行窗口测试。每组 Godot 测试须在时限内以零状态退出，输出对应的 `NOVA_TEST_DONE` 标记，且日志中无引擎错误。现场显卡、投影和音响仍需实测。
 2. Windows 任务构建 PC 网页版，复用字体缓存执行 `node nova.js test android`，用 7-Zip 解压后在 Chrome 中测试。独立的 Linux 任务构建并解压手机网页版，在虚拟显示器上用 WebKit 和 Chrome 测试触控操作。新标签触发时，各系统再核对工作区与标签，打包和测试对应的桌面程序。macOS 生成通用版，自动启动测试使用 Apple 芯片。
-3. 三个平台检查通过后，稳定版会在隔离的 `android-release` 环境内构建正式签名的 Android ZIP，校验 APK 的包名、证书、权限和对齐。签名或指纹验证失败会阻止整次稳定版发布。发布任务会检查所有 ZIP 的完整性，从 Android ZIP 提取 `NOVA.apk` 并与签名任务的摘要比对。工作流会核对远程标签指向的提交与各包中的目标、标签、提交、存档格式和工作区状态。通过后生成 `SHA256SUMS.txt`，为原标签创建带自动发行说明的 Release。只有发布任务使用仓库自带令牌的 `contents: write` 权限，无需额外配置个人令牌。
+3. 三个平台检查通过后，稳定版会在隔离的 `android-release` 环境内构建正式签名的 Android ZIP，校验 APK 的包名、证书、权限和对齐。签名或指纹验证失败会阻止整次稳定版发布。发布任务会检查所有 ZIP 的完整性，从 Android ZIP 提取 `NOVA.apk` 并与签名任务的摘要比对。工作流会核对远程标签指向的提交与各包中的目标、标签、提交、存档格式和工作区状态。通过后生成 `SHA256SUMS.txt`，为原标签创建带自动发行说明的 Release。只有发布和网页部署任务使用仓库自带令牌的 `contents: write` 权限。
 
 若构建失败，可在 Actions 中查看失败平台的日志。临时网络问题可重跑失败任务。若需要修改源码，请提交修复并推送新标签。工作流不会覆盖已发布的同名 Release。
+
+## Vercel 网页部署
+
+发布前请核对[素材许可](../ASSET_LICENSES.md)，包括角色图及参考素材的授权范围。两个网页 ZIP 会随 Release 公开，网站也会提供其中的运行资源。
+
+1. 在 `angular-moon/nova-lottery` 中，发布成功后 `deploy` 任务把[站点构建文件](../tools/vercel/build.js)和本次的标签、提交号、两个 ZIP 的 SHA-256 写入独立分支 `web-production` 的 `tools/vercel/`。无需在 GitHub 保存 Vercel 或 Cloudflare 令牌。请勿手工向这个分支提交内容。
+2. Vercel 在构建时按标签下载公开 Release 的 `NOVA-Web.zip` 和 `NOVA-Mobile.zip`，校验摘要、构建信息和运行资源，只将静态文件和许可声明复制到网站。两端一起切换版本。构建失败时保留上一次成功的部署。
+3. [主入口](https://angular-moon.com/) 按设备跳转到 [PC](https://angular-moon.com/pc/) 或[手机](https://angular-moon.com/mobile/)。工作流核对两个地址下的 `BUILD.json`。如果失败，请查看 Vercel 构建日志、域名解析和 HTTPS 状态。修复后可在 Actions 中仅重跑失败的部署任务。已有更新的 Release 时，重跑旧任务会跳过部署。
+
+**重新配置站点**　在 Vercel 团队 `moons-projects-d2738899` 下将 `nova-lottery` 项目关联到该 GitHub 仓库，根目录设为 `tools/vercel`，生产分支设为 `web-production`，构建和路由采用 [vercel.json](../tools/vercel/vercel.json)。在项目的 Domains 中添加 `angular-moon.com`。Cloudflare 保留现有名称服务器，将 `@` 的 A 记录设为该项目提示的 IPv4 地址，使用「仅 DNS」。首次成功发布前没有可用的网页发行包。
+
+网页版存档仅保存在当前设备、浏览器和站点下。从本地服务转到域名时，存档不会自动迁移。在线静态站点不提供本机的局域网扫码分享服务。

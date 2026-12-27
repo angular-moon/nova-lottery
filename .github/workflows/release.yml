@@ -75,7 +75,7 @@ jobs:
         run: node tools/check-project.js
 
       - name: Test CLI tooling
-        run: node --test tests/build.test.js tests/dev.test.js
+        run: node --test tests/build.test.js tests/dev.test.js tests/vercel.test.js
 
       - &install-godot
         name: Install verified Godot 4.8 editor
@@ -248,6 +248,10 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: [build, android]
+    outputs:
+      commit: ${{ steps.publish.outputs.commit }}
+      web: ${{ steps.publish.outputs.web }}
+      mobile: ${{ steps.publish.outputs.mobile }}
     if: >-
       !cancelled() && github.event_name == 'push' && needs.build.result == 'success' &&
       ((needs.build.outputs.android == 'true' && needs.android.result == 'success') ||
@@ -264,6 +268,7 @@ jobs:
           path: dist
 
       - name: Verify archives, extract signed APK and publish release
+        id: publish
         shell: bash
         working-directory: dist
         env:
@@ -300,3 +305,85 @@ jobs:
           sha256sum "${files[@]}" > SHA256SUMS.txt
           gh release create --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
             --title "$GITHUB_REF_NAME" -- "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS.txt
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "web=$(awk '$2 == "NOVA-Web.zip" {print $1}' SHA256SUMS.txt)" >> "$GITHUB_OUTPUT"
+          echo "mobile=$(awk '$2 == "NOVA-Mobile.zip" {print $1}' SHA256SUMS.txt)" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy both browser editions to Vercel
+    needs: release
+    if: >-
+      !cancelled() && needs.release.result == 'success' &&
+      github.repository == 'angular-moon/nova-lottery' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: nova-web-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.commit }}
+          sparse-checkout: tools/vercel
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: web-production
+          path: site
+
+      - name: Send the verified release manifest to the Vercel production branch
+        id: deploy
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.release.outputs.commit }}
+          WEB: ${{ needs.release.outputs.web }}
+          MOBILE: ${{ needs.release.outputs.mobile }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select(.draft == false)] | max_by([.published_at, .id]) | .tag_name')
+          test -n "$latest" && test "$latest" != null || exit 1
+          if [[ "$latest" != "$GITHUB_REF_NAME" ]]; then
+            echo "A newer release is available. Skipping stale deployment."
+            exit 0
+          fi
+          [[ "$WEB" =~ ^[0-9a-f]{64}$ && "$MOBILE" =~ ^[0-9a-f]{64}$ ]]
+          mkdir -p site/tools/vercel/public
+          cp tools/vercel/{build.js,vercel.json} site/tools/vercel/
+          cp tools/vercel/public/index.html site/tools/vercel/public/
+          cd site
+          jq -n --arg repository "$GITHUB_REPOSITORY" --arg tag "$GITHUB_REF_NAME" \
+            --arg commit "$COMMIT" --arg web "$WEB" --arg mobile "$MOBILE" \
+            --arg run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            '{repository:$repository, tag:$tag, commit:$commit, run:$run,
+              sha256:{"NOVA-Web.zip":$web, "NOVA-Mobile.zip":$mobile}}' > tools/vercel/release.json
+          git add tools/vercel/{release.json,build.js,vercel.json,public/index.html}
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Deploy NOVA $GITHUB_REF_NAME"
+          git push origin HEAD:refs/heads/web-production
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Verify both production URLs on the custom domain
+        if: steps.deploy.outputs.pushed == 'true'
+        env:
+          COMMIT: ${{ needs.release.outputs.commit }}
+        shell: bash
+        run: |
+          check() {
+            curl --fail --silent --max-time 10 "https://angular-moon.com/$1/BUILD.json" |
+              jq -e --arg tag "$GITHUB_REF_NAME" --arg commit "$COMMIT" --arg target "$2" \
+                '.tag == $tag and .commit == $commit and .target == $target and .dirty == false' >/dev/null
+          }
+          for attempt in {1..50}; do
+            if check pc web && check mobile mobile; then
+              echo "Both editions are live at https://angular-moon.com/"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::The custom domain did not serve the expected release. Check Vercel and DNS."
+          exit 1

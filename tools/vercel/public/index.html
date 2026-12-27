@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1020">
+  <title>NOVA · 星耀盛典</title>
+  <script>
+    const touchMac = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+    const mobile = navigator.userAgentData?.mobile || touchMac ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    location.replace((mobile ? '/mobile/' : '/pc/') + location.search + location.hash);
+  </script>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b1020; color: #edf1ff;
+      font: 1rem/1.7 system-ui, sans-serif; text-align: center; }
+    a { color: #b9d8ff; padding: .75rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>NOVA · 星耀盛典</h1>
+    <p>请选择网页版</p>
+    <a href="/pc/">电脑版</a> <a href="/mobile/">手机版</a>
+    <noscript><p>请启用 JavaScript 后使用抽奖功能。</p></noscript>
+  </main>
+</body>
+</html>

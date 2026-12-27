@@ -4,6 +4,8 @@
 
 桌面版、Android 应用、PC 网页版和手机网页版都可独立[编辑或导入名单](docs/README.md#参与者与角色)、设置奖项、彩排、开奖、恢复活动和导出结果。桌面版另支持投影分屏和手机遥控。
 
+首个版本发布后，打开 [angular-moon.com](https://angular-moon.com/) 可自动进入对应的网页版，也可以直接访问[电脑版](https://angular-moon.com/pc/)或[手机版](https://angular-moon.com/mobile/)。活动保存在当前浏览器中。局域网扫码传名单请使用下表中的本机服务或桌面程序。
+
 新建活动时可选择 NOVA 原版或[凡人修仙传 · 人界篇](docs/fanren.md)。凡人主题包含 [59 套角色造型](preview/fanren-roles.jpg)和特等奖青竹蜂云剑阵。主题只影响形象与演出，详见[素材使用说明](ASSET_LICENSES.md)。
 
 项目源码采用 [MIT 许可证](LICENSE)。内置音乐和音效由 Codex 生成，随 NOVA 免费发行，详见[素材与许可](ASSET_LICENSES.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。参与开发请先阅读[贡献指南](CONTRIBUTING.md)和[安全问题反馈](SECURITY.md)。
@@ -60,6 +62,8 @@ CLI 会搜索 PATH 和项目根目录，也会检查 Windows 的 WinGet 安装�
 手动运行[工作流](.github/workflows/release.yml)或推送新标签时，GitHub Actions 会在三个桌面系统上运行检查。Linux 使用虚拟显示器执行窗口测试，手动运行时还会构建 Android 测试包，Windows 还会运行 Android 界面无头测试，并构建、解压和测试两个网页版。普通分支推送和 PR 不触发检查，也没有定时任务。
 
 只有推送新标签才会打包三个桌面版本，验证抽奖、恢复和导出。采用 `v1.0.0` 这样的稳定版本标签时，检查通过后自动签名 Android 应用，并在 GitHub Release 中提供可直接安装的 `NOVA.apk`、六个平台的 ZIP 和 `SHA256SUMS.txt`。其他新标签保留三个桌面和两个网页发行包。详见[手动检查、发布步骤和失败处理](docs/build.md#github-release)。
+
+每次成功创建 GitHub Release 后，工作流会将本次发布的 PC 和手机网页版一起[部署到 Vercel](docs/build.md#vercel-网页部署)。推送普通分支或手动检查不会更新线上版本。
 
 ## 项目文件
 
