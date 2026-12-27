@@ -9,10 +9,14 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: '手动构建目标（browsers 为两套网页，tests 只运行检查）'
+        description: '目标（version 仅查版本，browsers 构建两套网页，tests 仅测试）'
         type: choice
-        options: [all, windows, linux, macos, android, web, mobile, browsers, tests]
+        options: [all, windows, linux, macos, android, web, mobile, browsers, tests, version]
         default: all
+      version_tag:
+        description: '仅用于 version。留空查看下一可用版本，或填入待检查的完整标签'
+        type: string
+        required: false
       deploy_latest:
         description: '仅重新部署最近发布的网页（仅 main，target 保留 all）'
         type: boolean
@@ -47,10 +51,20 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+      - name: Test version and workflow rules
+        if: inputs.target == 'version'
+        run: node --test tests/release-version.test.js tests/release-plan.test.js
+      - name: Check the shared release version before building
+        if: github.event_name == 'push' || inputs.target == 'version'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_TAG: ${{ inputs.version_tag }}
+        run: node tools/release-version.js
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_TARGET: ${{ inputs.target }}
+          VERSION_TAG: ${{ inputs.version_tag }}
           DEPLOY_LATEST: ${{ inputs.deploy_latest }}
         run: node tools/release-plan.js
 
@@ -72,7 +86,7 @@ jobs:
       - name: Check formatting, local links and bundled assets
         run: node tools/check-project.js
       - name: Test CLI tooling and release rules
-        run: node --test tests/build.test.js tests/dev.test.js tests/vercel.test.js tests/release-plan.test.js
+        run: node --test tests/build.test.js tests/dev.test.js tests/vercel.test.js tests/release-plan.test.js tests/release-version.test.js
 
       - uses: ./.github/actions/setup-godot
 
@@ -238,6 +252,10 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: [plan, build, android]
+    # Only one tag may recheck the shared version history and publish at a time.
+    concurrency:
+      group: nova-github-release
+      cancel-in-progress: false
     outputs:
       commit: ${{ steps.publish.outputs.commit }}
       web: ${{ steps.publish.outputs.web }}
@@ -251,6 +269,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/release-version.js
+          sparse-checkout-cone-mode: false
+      - *node
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: nova-*
@@ -320,6 +344,7 @@ jobs:
             files+=(NOVA.apk)
           fi
           sha256sum "${files[@]}" > SHA256SUMS.txt
+          node ../tools/release-version.js
           gh release create --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}" \
             --title "$GITHUB_REF_NAME" -- "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS.txt
           echo "commit=$commit" >> "$GITHUB_OUTPUT"

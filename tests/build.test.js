@@ -135,6 +135,31 @@ test('the build host selects the default but never limits the export targets', (
   assert.throws(() => selectTargets('unknown'), /build target/);
 });
 
+test('version accepts one optional, case-sensitive tag without build options', () => {
+  assert.equal(parseCommand(['version']).tag, undefined);
+  assert.equal(parseCommand(['version', 'V1.2.3']).tag, 'V1.2.3');
+  for (const args of [[''], ['  '], ['v1.2.3', 'web-v1.2.4'], ['--console', 'godot'], ['--target', 'web'],
+    ['--fetch-template'], ['--with-display']]) {
+    assert.throws(() => parseCommand(['version', ...args]), /version/);
+  }
+});
+
+test('version runs without Godot and forwards the release checker error and exit code', async t => {
+  const exitCode = process.exitCode;
+  t.after(() => { process.exitCode = exitCode; });
+  const errors = t.mock.method(console, 'error', () => {});
+  const check = t.mock.method(require('../tools/release-version'), 'run', tag => {
+    if (tag === 'v1.0.1') throw Error('Already released as web-v1.0.1. Try v1.0.2.');
+  });
+  await cli(['version']);
+  await cli(['version', 'web-v1.0.2']);
+  assert.equal(process.exitCode, exitCode);
+  await cli(['version', 'v1.0.1']);
+  assert.deepEqual(check.mock.calls.map(call => call.arguments), [[undefined], ['web-v1.0.2'], ['v1.0.1']]);
+  assert.equal(process.exitCode, 1);
+  assert.equal(errors.mock.calls[0].arguments[0], 'NOVA: Already released as web-v1.0.1. Try v1.0.2.');
+});
+
 test('browser commands work without starting the desktop editor', () => {
   assert.deepEqual(parseCommand(['package', '--platform', 'Web']).targets, ['web']);
   const mobile = parseCommand(['build', '--target', 'mobile', '--console', 'my-godot', '-FetchTemplate']);

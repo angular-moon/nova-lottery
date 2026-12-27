@@ -8,6 +8,7 @@ const { createHash } = require('node:crypto');
 const { bundledAssets } = require('../assets');
 const { root, temp } = require('../godot');
 const { notices } = require('../release');
+const { releaseCode } = require('../release-version');
 
 const exe = process.platform === 'win32' ? '.exe' : '';
 const apkName = 'NOVA.apk';
@@ -45,14 +46,6 @@ function takePasswords() {
     delete process.env[name];
   }
   return passwords;
-}
-
-function releaseCode(tag) {
-  const parts = /^v(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.exec(tag);
-  if (!parts) throw Error('Use a stable Android version tag such as v1.0.0.');
-  const code = +parts[1] * 1000000 + +parts[2] * 1000 + +parts[3];
-  if (code < 1 || code > 2100000000) throw Error('Android version is out of range.');
-  return code;
 }
 
 function certificateHash(report) {

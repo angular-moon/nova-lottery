@@ -12,6 +12,7 @@ const help = `Usage: node nova.js [command] [options]
   dev          Watch project files and restart Godot on changes
   demo         Play the sample show
   check        Import assets and check the main script
+  version      Show the next available release version or check a proposed tag
   test         Run desktop tests by default, or test a selected edition
   serve        Serve a built web or mobile edition (loopback by default)
   build        Package for this computer's OS by default
@@ -20,6 +21,7 @@ const help = `Usage: node nova.js [command] [options]
 
   node nova.js build [windows|linux|macos|desktop|web|mobile|android|all] [--fetch-template]
   node nova.js build --target linux
+  node nova.js version [tag]
   node nova.js start web [--fetch-template]
   node nova.js start mobile [--host <private IPv4>] [--fetch-template]
   node nova.js start mobile --addresses
@@ -64,7 +66,7 @@ function parseCommand(args) {
   const browserStart = ['start', 'run'].includes(command) && edition !== undefined;
   const serving = command === 'serve' || browserStart;
   const browserTest = command === 'test' && ['web', 'mobile'].includes(edition);
-  const allowed = new Set(serving || browserTest ? [] : ['console']);
+  const allowed = new Set(serving || browserTest || command === 'version' ? [] : ['console']);
   if (browserStart && !values.addresses) {
     allowed.add('console');
     allowed.add('fetch-template');
@@ -83,6 +85,11 @@ function parseCommand(args) {
     if (seen.has(token.name)) throw new Error('Repeated option: --' + token.name);
     if (token.value === '') throw new Error('Empty option: --' + token.name);
     seen.add(token.name);
+  }
+  if (command === 'version') {
+    const tag = positionals[1];
+    if (positionals.length > 2 || tag?.trim() === '') throw Error('Use version [tag].');
+    return { command, values, tag };
   }
   if (serving) {
     if (positionals.length !== 2 || !['web', 'mobile'].includes(edition)) throw Error('Use serve web or serve mobile.');
@@ -132,8 +139,9 @@ function browserTests(edition) {
 }
 
 async function main(args) {
-  const { command, values, targets, edition, autoBuild } = parseCommand(args);
+  const { command, values, targets, edition, autoBuild, tag } = parseCommand(args);
   if (command === 'help') return console.log(help);
+  if (command === 'version') return require('./tools/release-version').run(tag);
 
   if (command === 'serve') {
     const service = edition === 'web' ? require('./tools/web/serve') : require('./tools/mobile/serve.cjs');

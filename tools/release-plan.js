@@ -2,8 +2,8 @@
 
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
+const { classifyTag, releaseCode } = require('./release-version');
 
-// The deploy job also imports classifyTag. Keep this module independent of the build host.
 const targets = {
   windows: ['windows-2025', 'NOVA-Windows-x64.zip'],
   linux: ['ubuntu-24.04', 'NOVA-Linux-x64.zip'],
@@ -14,14 +14,6 @@ const targets = {
 };
 const all = Object.keys(targets);
 const browsers = ['web', 'mobile'];
-
-function classifyTag(tag) {
-  if (typeof tag !== 'string') return 'other';
-  const match = /^(web-)?v(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})(-rc\.[1-9]\d*)?$/.exec(tag);
-  if (!match || match.slice(2, 5).some(x => +x > 65535)) return 'other';
-  if (match[1]) return match[5] ? 'other' : 'web';
-  return match[5] ? 'rc' : 'stable';
-}
 
 // Only narrow a candidate when every changed input has a known, limited scope.
 // A missing baseline, truncated comparison or shared file means all six targets.
@@ -50,19 +42,21 @@ function candidateTargets(diff) {
   return selected.size ? all.filter(name => selected.has(name)) : all;
 }
 
-function plan({ event, ref, target = 'all', redeploy = false }, compare = () => null) {
+function plan({ event, ref, target = 'all', redeploy = false, versionTag }, compare = () => null) {
   let channel, packages;
   if (event === 'push' && ref.startsWith('refs/tags/')) {
     const tag = ref.slice(10);
     channel = classifyTag(tag);
     if (channel === 'other') return { channel };
-    if (channel !== 'web') require('./android/build').releaseCode(tag.split('-')[0]);
+    releaseCode(tag.replace(/^web-/, '').split('-')[0]);
     packages = channel === 'web' ? browsers : channel === 'rc' ? candidateTargets(compare()) : all;
   } else if (event === 'workflow_dispatch') {
+    if (versionTag && target !== 'version') throw Error('Use target=version to check a proposed version_tag.');
     if (redeploy) {
       if (ref !== 'refs/heads/main' || target !== 'all') throw Error('Redeploy only from main with the default target.');
       return { channel: 'redeploy' };
     }
+    if (target === 'version') return { channel: 'version' };
     channel = 'manual';
     if (target === 'all') packages = all;
     else if (target === 'browsers') packages = browsers;
@@ -100,8 +94,10 @@ function compareStable(env) {
 
 if (require.main === module) {
   const env = process.env;
-  const result = plan({ event: env.GITHUB_EVENT_NAME, ref: env.GITHUB_REF,
-    target: env.BUILD_TARGET || 'all', redeploy: env.DEPLOY_LATEST === 'true' }, () => compareStable(env));
+  const result = plan({
+    event: env.GITHUB_EVENT_NAME, ref: env.GITHUB_REF, target: env.BUILD_TARGET || 'all',
+    redeploy: env.DEPLOY_LATEST === 'true', versionTag: env.VERSION_TAG,
+  }, () => compareStable(env));
   console.log(JSON.stringify(result, null, 2));
   for (const [key, value] of Object.entries(result)) {
     fs.appendFileSync(env.GITHUB_OUTPUT, key + '=' + (typeof value === 'string' ? value : JSON.stringify(value)) + '\n');

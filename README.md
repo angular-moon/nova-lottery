@@ -34,7 +34,8 @@
 | `node nova.js test` | 运行无界面回归测试 |
 | `node nova.js test --with-display` | 追加窗口、现场流程和舞台动画测试 |
 | `node nova.js test --with-display --group core` / `--group fanren` | 分开运行桌面常规测试（含无界面测试）和凡人主题窗口测试 |
-| `node --test tests/build.test.js tests/dev.test.js tests/vercel.test.js tests/release-plan.test.js` | 离线检查开发模式、命令参数、打包、发布计划和网页部署 |
+| `node --test tests/build.test.js tests/dev.test.js tests/vercel.test.js tests/release-plan.test.js tests/release-version.test.js` | 离线检查开发模式、命令参数、打包、发布计划、版本规则和网页部署 |
+| `node nova.js version` / `node nova.js version v1.0.2` | 用已登录的 GitHub CLI 查询下一个可用版本号，或[检查指定的发布标签](docs/build.md#检查版本号) |
 | `node tools/check-project.js` | 检查文档链接、素材清单和文件格式 |
 | `node nova.js build` | 打包当前系统的版本，也可用 `package` |
 | `node nova.js build linux` | 指定目标平台，可选 `windows`、`linux`、`macos`、`web`、`mobile` 或 `android` |
@@ -60,13 +61,15 @@ CLI 会搜索 PATH 和项目根目录，也会检查 Windows 的 WinGet 安装�
 
 ## 持续集成与自动发布
 
-在 **Actions → NOVA CI and release → Run workflow** 可选全部六端、单个平台、两个网页版或仅测试。手动构建的包在 Actions 中保留 7 天，Android 使用测试签名。普通分支推送和 PR 不会触发[工作流](.github/workflows/release.yml)。
+**六端正式版和网页独立版共用一条递增的版本序列。** 例如，发布 `web-v1.0.1` 后，下一次修订可选 `v1.0.2` 或 `web-v1.0.2`，同一版本号只能发布到其中一个渠道。
+
+在 **Actions → NOVA CI and release → Run workflow** 可选全部六端、单个平台、两个网页版、仅测试或仅检查版本号（`version`）。手动构建的包在 Actions 中保留 7 天，Android 使用测试签名。普通分支推送和 PR 不会触发[工作流](.github/workflows/release.yml)。
 
 | 新标签示例 | GitHub Release | 更新网站 |
 | --- | --- | --- |
 | `v1.2.3` | 全部六端统一构建，包含六个 ZIP、正式签名的 `NOVA.apk` 和 `SHA256SUMS.txt`，标记为 Latest | 是 |
 | `web-v1.2.4` | 独立发布 PC 和手机网页 ZIP 及校验清单，保留原有 Latest | 是 |
-| `v1.2.3-rc.1` | 按相对于上个正式版的改动选择平台，范围不明确时构建六端，标记为预发布 | 否 |
+| `v1.3.0-rc.1` | 按相对于上个正式版的改动选择平台，范围不明确时构建六端，标记为预发布 | 否 |
 
 其他标签不构建。正式版和网页独立版发布后，GitHub Actions 会把两个网页版一起[直接部署到 Vercel](docs/build.md#vercel-网页部署)。如需重新部署最近发布的网页版，在 `main` 上保留默认目标 `all` 并勾选仅重新部署选项。详见[构建选项和发布步骤](docs/build.md#github-release)。
 

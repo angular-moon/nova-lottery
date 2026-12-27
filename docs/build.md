@@ -100,7 +100,7 @@ node nova.js start mobile --host 192.168.1.20
 - 脚本在 `.tmp/` 下创建独立项目，只复制项目配置、入口场景、脚本、着色器、窗口图标、12 张角色图集、音频总线、三首内置音乐和舞台音效。启动器和打包脚本共用 [资源清单](../tools/assets.js)，新增内置图集或音频时请同步更新。ZIP 从全新目录生成，排除真实名单、存档、自选曲目、自定义图片、测试文件和旧包内的其他文件。
 - 三个桌面目标共用一次资源导入。两个网页版分别在隔离的临时工程中导入资源和检查脚本，手机版单独缩小贴图。每个 ZIP 生成后，脚本将其解压到临时目录，逐项比对文件摘要与构建信息。网页版还检查启动资源、许可、HTML 引用和 WASM、PCK 文件头。桌面版在系统和架构匹配时运行解压出的程序，否则由本机 Godot 加载解压出的 PCK。首次启动用示例名单在独立目录创建活动并锁定一名中奖者，第二次启动从历史活动恢复、确认并导出。脚本核对两次的活动编号、参与者编号、版本、待揭晓状态和 CSV。交叉导出的程序仍需在目标机实测。日志位于 `.tmp/logs/`。
 
-执行 `node tools/check-project.js` 可检查文件格式、文档本地路径和素材清单。执行 `node --test tests/build.test.js tests/dev.test.js tests/vercel.test.js tests/release-plan.test.js` 可离线检查目标选择、参数校验、测试完成判定、构建标识、产物清理、缓存保留、模板下载、开发模式、发布计划和网页部署。
+执行 `node tools/check-project.js` 可检查文件格式、文档本地路径和素材清单。执行 `node --test tests/build.test.js tests/dev.test.js tests/vercel.test.js tests/release-plan.test.js tests/release-version.test.js` 可离线检查目标选择、参数校验、测试完成判定、构建标识、产物清理、缓存保留、模板下载、开发模式、发布计划、版本规则和网页部署。
 
 桌面完整回归使用 `node nova.js test --with-display`。若只需复验 Linux 上的某一组测试，可使用 `node nova.js test --with-display --group core` 运行无界面测试和常规窗口测试，或使用 `node nova.js test --with-display --group fanren` 单独运行凡人主题窗口测试。
 
@@ -133,8 +133,17 @@ node nova.js test mobile
 | `windows`、`linux`、`macos`、`android` | 只构建所选应用，Android 使用测试签名 |
 | `web`、`mobile`、`browsers` | 分别构建并测试 PC 网页版、手机网页版或两者 |
 | `tests` | 项目检查、Node.js 测试、三个桌面系统的无界面测试、Linux 两组窗口测试和 Android 界面测试。跳过打包与浏览器测试 |
+| `version` | 仅查询下一个可用版本号。可在 `version_tag` 填写完整标签进行预检，跳过构建和发布 |
 
 **依赖缓存**　在默认分支 `main` 手动运行一次 `all`，后续标签构建即可复用默认分支缓存。工作流校验 Godot 编辑器、导出模板、字体和 ZXing 的 SHA-256，并缓存 Playwright 的 npm 下载和 WebKit。更新依赖后可再次运行 `all` 预热。缓存排除密钥、日志和发行包，每次按所选平台重新打包。
+
+### 检查版本号
+
+在仓库根目录用已登录的 GitHub CLI 查询远程标签和 Release。运行 `node nova.js version` 查看下一个可用版本号，或运行 `node nova.js version v1.0.2` 检查指定标签。两条命令都不会创建标签或发布版本。
+
+- **六端正式版和网页独立版共用版本号。** 新版本须高于两个渠道已发布的最高版本，可以跳号。例如，发布 `web-v1.0.1` 后，下一次修订可选 `v1.0.2` 或 `web-v1.0.2`，二者只能选一个。未发布的远程标签和 Release 草稿只占用对应号码，不提高已发布的最高版本。
+- **候选版按目标版本单独编号。** 目标版本须高于已发布的最高版本。`-rc.N` 中的 `N` 为无前导零的正整数，按同一目标版本递增。可以从 `v1.1.0-rc.1` 到 `v1.1.0-rc.2` 再发布 `v1.1.0`，期间仍可发布 `web-v1.0.2` 等修复版。
+- 所有渠道统一遵循 [Android 版本码限制](#签名和更新)。三段数字均无前导零，范围为 `0.0.1` 至 `2100.0.0`，次版本和修订号各不超过 999。工具会自动进位，例如 `1.0.999` 之后提示 `1.1.0`。
 
 ### 推送发布标签
 
@@ -144,10 +153,10 @@ node nova.js test mobile
 | --- | --- | --- |
 | `v1.2.3` | 统一重建六端，附正式签名的独立 `NOVA.apk`，设为 GitHub Latest | 是 |
 | `web-v1.2.4` | 独立发布 `NOVA-Web.zip` 和 `NOVA-Mobile.zip`，不替换 Latest | 是 |
-| `v1.2.3-rc.1` | 按变更打包候选版，标为 Pre-release，不替换 Latest。若包含 Android，提供测试签名的 `NOVA-Android-Test.zip`，包名为 `org.novalottery.app.local` | 否 |
+| `v1.3.0-rc.1` | 按变更打包候选版，标为 Pre-release，不替换 Latest。若包含 Android，提供测试签名的 `NOVA-Android-Test.zip`，包名为 `org.novalottery.app.local` | 否 |
 | 其他标签 | 不构建、不创建 Release | 否 |
 
-三段版本号均用无前导零的整数，每段最大值为 65535。正式版和候选版还需符合 [Android 版本码限制](#签名和更新)，次版本和修订号各不超过 999。候选版的 `-rc.N` 使用无前导零的正整数。以下命令发布正式版，若只发布网页，请将两行中的标签都改为新的网页版本号，如 `web-v1.2.4`。
+以下命令发布正式版。请将示例标签替换为[预检通过](#检查版本号)的标签。若只发布网页，两行都使用网页标签，如 `web-v1.2.4`。
 
 ```text
 git tag -a v1.2.3 -m "NOVA v1.2.3"
@@ -163,7 +172,7 @@ git push origin refs/tags/v1.2.3
 3. 只有正式版在其他检查通过后进入隔离的 `android-release` 环境签名，校验 APK 的包名、证书、权限和对齐。签名或指纹验证失败会阻止发布。工作流从正式 Android ZIP 提取 `NOVA.apk` 并与签名任务的摘要比对。
 4. 发布前验证本次所选 ZIP 的完整性，核对目标平台、标签、远程提交、存档格式和工作区状态。所有 Release 均附 `SHA256SUMS.txt` 和自动生成的发行说明。只有创建 Release 的任务需要 `contents: write` 权限。网页部署任务只读仓库，并用 `id-token: write` 申请短期身份凭据。
 
-若构建失败，可在 Actions 中查看失败平台的日志。临时网络问题可重跑失败任务。若需要修改源码，请提交修复并推送新标签。工作流不会覆盖已发布的同名 Release。
+工作流在构建前和创建 Release 前各检查一次版本号。重号或版本回退会中止发布并提示下一个可用版本号。已推送的标签不会自动删除。若因临时网络问题失败，且尚未创建 Release，可在 Actions 中重跑原标签的失败任务。若需要修改源码，请提交修复并推送新标签。
 
 ## Vercel 网页部署
 

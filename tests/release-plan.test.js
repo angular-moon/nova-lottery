@@ -29,15 +29,16 @@ test('stable tags always include six packages with production signing outside th
   }
 });
 
-test('stable and RC tags reject out-of-range Android versions before any comparison', () => {
+test('all channels reject out-of-range Android versions before any comparison', () => {
   for (const name of ['v0.0.0', 'v1.1000.0', 'v1.0.1000', 'v2100.0.1']) {
     assert.throws(() => plan(tag(name), assert.fail), /Android/, name);
+    assert.throws(() => plan(tag('web-' + name), assert.fail), /Android/, name);
     assert.throws(() => plan(tag(name + '-rc.1'), assert.fail), /Android/, name);
   }
 });
 
 test('web releases always build a complete browser pair and skip comparisons', () => {
-  for (const name of ['web-v1.0.2', 'web-v65535.65535.65535']) {
+  for (const name of ['web-v1.0.2', 'web-v2100.0.0']) {
     checkPlan(plan(tag(name), assert.fail), 'web', ['web', 'mobile'], ['web', 'mobile']);
   }
 });
@@ -100,6 +101,14 @@ test('manual builds select one target, both browsers, tests only, or all with lo
   checkPlan(run('browsers'), 'manual', ['web', 'mobile'], ['web', 'mobile']);
   checkPlan(run('tests'), 'manual', [], ['windows', 'linux', 'macos', 'fanren']);
   assert.throws(() => run('unknown'), /Unknown build target/);
+});
+
+test('manual version checks cannot request builds or deployment', () => {
+  const check = { ...manual, target: 'version' };
+  assert.deepEqual(plan(check, assert.fail), { channel: 'version' });
+  assert.deepEqual(plan({ ...check, versionTag: 'web-v1.0.2' }, assert.fail), { channel: 'version' });
+  assert.throws(() => plan({ ...check, redeploy: true }, assert.fail), /Redeploy/);
+  assert.throws(() => plan({ ...manual, versionTag: 'v1.0.2' }, assert.fail), /target=version/);
 });
 
 test('manual redeployment is exclusive to main and does not request a package matrix', () => {
