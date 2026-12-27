@@ -127,6 +127,7 @@ func test() -> bool:
 	print("PASS public HTML, private state, host and origin checks")
 	var begin:='{"action":"start","revision":"r0"}'
 	request("POST /command",401,"",begin)
+	request("POST /command",403,auth+"Origin: null\r\n",begin)
 	request("POST /command",400,auth,"bad data")
 	request("POST /command",400,auth,'{"action":"void","revision":"r0"}')
 	request("POST /command",400,auth,'{"action":"start","revision":"r0","id":2}')

@@ -7,6 +7,8 @@ const Pool=preload("res://scripts/draw_pool.gd")
 var app:App
 var desk
 var output:Projector
+var paired_url:String
+var paired_code:String
 
 func _initialize():
 	run.call_deferred()
@@ -23,14 +25,14 @@ func snap(tag:String,viewport:Viewport):
 
 func remote(action:String,rev:="",expected:=200) -> Dictionary:
 	var peer:=StreamPeerTCP.new()
-	var url:String=app.phone.url.trim_prefix("http://").trim_suffix("/")
+	var url:=paired_url.trim_prefix("http://").trim_suffix("/")
 	assert(peer.connect_to_host("127.0.0.1",url.get_slice(":",1).to_int())==OK)
 	while peer.get_status()==StreamPeerTCP.STATUS_CONNECTING:
 		peer.poll()
 		await process_frame
 	var request:="GET /state" if not action else "POST /command"
 	var body:="" if not action else JSON.stringify({"action":action,"revision":rev})
-	request+=" HTTP/1.1\r\nHost: "+url+"\r\nX-Nova-Key: "+app.phone.code+"\r\n"
+	request+=" HTTP/1.1\r\nHost: "+url+"\r\nX-Nova-Key: "+paired_code+"\r\n"
 	request+="Content-Length: %d\r\n\r\n"%body.length()+body
 	assert(peer.put_data(request.to_utf8_buffer())==OK)
 	var raw:=PackedByteArray()
@@ -49,6 +51,14 @@ func remote(action:String,rev:="",expected:=200) -> Dictionary:
 	var data:Dictionary=JSON.parse_string(response.get_slice("\r\n\r\n",1))
 	assert(not data.has("people") and not data.has("winner"))
 	return data
+
+func check_desk_pairing():
+	assert(not app.stage and desk.visible)
+	assert(app.phone.url==paired_url and app.phone.code==paired_code)
+	var paused:=await remote("")
+	assert(paused.phase=="paused" and not paused.available and not paused.title and not paused.prize)
+	await remote("start",paused.revision,409)
+	await remote("audio",paused.revision,409)
 
 func check_preview_loss(phase:String):
 	await press(KEY_F8)
@@ -137,6 +147,9 @@ func run():
 	await process_frame
 	assert(not output.fullscreen())
 	assert(app.phone.start("127.0.0.1",Page.html(),app.remote_state,app.remote_action)=="")
+	# A paired browser keeps its original address and key across stage changes.
+	paired_url=app.phone.url
+	paired_code=app.phone.code
 	app.setup.display()
 	assert((await remote("")).phase=="paused")
 	# Keep pairing credentials out of test captures.
@@ -336,11 +349,12 @@ func run():
 	assert(s.page==1)
 	s=await remote("history",s.revision)
 	assert(s.phase=="win" and s.can_exit)
-	await remote("console",s.revision)
+	assert((await remote("console",s.revision)).phase=="paused")
 	await process_frame
-	assert(not app.phone.url and not app.host and output.slate.visible and not output.image.texture)
+	assert(not app.host and output.slate.visible and not output.image.texture)
+	await check_desk_pairing()
 	assert(app.music.cue==App.Music.Cue.STANDBY)
-	print("PASS audience window, shared preview, HTTP/keyboard controls, stale click, curtain, disconnect, replay and revocation")
+	print("PASS audience window, shared preview, HTTP/keyboard controls, stale click, curtain, disconnect, replay and paired return")
 	app.settings()
 	app.setup.choose(Projector.CLEAN)
 	assert(not output.screen)
@@ -352,6 +366,8 @@ func run():
 	while not app.stage.galaxy.ready_for_show:
 		await process_frame
 	assert(app.stage.clean and not app.host)
+	var before_theme_change:=await remote("")
+	assert(before_theme_change.phase=="idle" and before_theme_change.available)
 	await press(KEY_M)
 	assert(app.music.muted and app.stage.sound.muted)
 	await press(KEY_M)
@@ -365,9 +381,9 @@ func run():
 	assert(app.stage.clean)
 	await press(KEY_SPACE)
 	var rev:String=app.remote_state().revision
-	assert(app.remote_action("cancel",rev))
-	assert(app.stage.idle())
-	assert(app.remote_action("start",app.remote_state().revision))
+	s=await remote("cancel",rev)
+	assert(s.phase=="idle" and app.stage.idle())
+	assert((await remote("start",s.revision)).phase=="spin")
 	while not app.remote_state().available:
 		await process_frame
 	assert(app.remote_action("lock",app.remote_state().revision))
@@ -388,6 +404,23 @@ func run():
 	await press(KEY_F2)
 	await process_frame
 	assert(app.desk.visible and not app.stage and not app.store.list_events())
+	await check_desk_pairing()
+	desk.set_role_theme(App.Desk.Portraits.FANREN)
+	desk.request_start(true)
+	while not app.stage.galaxy.ready_for_show:
+		await process_frame
+	s=await remote("")
+	assert(s.phase=="idle" and app.stage.library.fanren)
+	await remote("start",before_theme_change.revision,409)
+	assert((await remote("start",s.revision)).phase=="spin")
+	await press(KEY_ESCAPE)
+	await press(KEY_F2)
+	await check_desk_pairing()
+	app.settings()
+	app.setup.stop_phone()
+	assert(not app.phone.url and not app.phone.code and not app.phone.connected_recently())
+	app.setup.dismiss()
+	print("PASS paired F2 return, paused controls, theme change, automatic resume and explicit stop")
 	assert(app.music.cue==App.Music.Cue.OFF)
 	await create_timer(.8).timeout
 	for player in app.music.players:

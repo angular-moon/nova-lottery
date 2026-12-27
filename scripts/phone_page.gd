@@ -204,7 +204,7 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
    if (node.textContent !== value) node.textContent = value;
  };
  const phases = {
-   paused: ['等待舞台', '请在电脑上进入抽奖舞台'],
+   paused: ['等待舞台', '已保留配对，舞台就绪后自动恢复遥控'],
    loading: ['准备中', '舞台正在准备'],
    history: ['正在展示中奖名单', '左右翻页，关闭名单后返回舞台'],
    covered: ['待场中', '观众正在观看待场画面，恢复直播后可抽奖'],
@@ -244,8 +244,8 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
    if (!state) return;
    const s = state, phase = s.phase;
    const [main, hint, action] = phases[phase];
-   const live = ready && !sending && !document.hidden && Date.now() >= guardUntil;
    const stage = !['paused','loading'].includes(phase);
+   const live = stage && ready && !sending && !document.hidden && Date.now() >= guardUntil;
    const tone = {SP:'#ffcd75', UR:'#ffe091', SSR:'#dfacff', SR:'#97eaff'}[s.grade];
    document.documentElement.style.setProperty('--tone', tone || '#ffdb93');
    const wall = phase === 'history', covered = phase === 'covered';
@@ -292,7 +292,7 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
    el('history').disabled = !live || !s.can_history;
    el('cover').disabled = !live || !s.can_cover;
    el('cover').hidden = !s.projected;
-   el('fullscreen').disabled = !live || !stage;
+   el('fullscreen').disabled = !live;
    el('preview').disabled = !live || !s.can_preview;
    el('console').disabled = !live || !s.can_exit;
    for (const [id, enabled] of [['history',wall],['cover',covered],['fullscreen',s.fullscreen],['preview',s.preview],
@@ -339,6 +339,8 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
    if (action) {
      sending = true;
      options.method = 'POST';
+     // WebKit otherwise sends Origin: null for this POST under no-referrer.
+     options.referrerPolicy = 'same-origin';
      options.headers['Content-Type'] = 'application/json';
      options.body = JSON.stringify({action, revision:state.revision});
      update();
@@ -358,10 +360,6 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
        return;
      }
      if (!reply.ok) throw Error();
-     if (action === 'console') {
-       disconnect('已请求返回控制台，请在电脑上核对结果。重新开场请再次配对');
-       return;
-     }
      const next = await reply.json();
      if (request !== ticket) return;
      if (!next || !Object.prototype.hasOwnProperty.call(phases, next.phase) || typeof next.revision !== 'string') throw Error();
@@ -399,7 +397,7 @@ footer{min-height:46px;font-size:13px;color:#96a9cc;padding-left:3px}
      if (stale || !ready || button.disabled || sending || Date.now() < guardUntil) return;
      const action = id === 'draw' ? phases[state.phase][2] : id;
      if (!action) return;
-     if (id === 'console' && !window.confirm('返回电脑控制台并断开遥控？已揭晓的轮次将确认，彩排结果将清空。')) return;
+     if (id === 'console' && !window.confirm('返回电脑控制台？已揭晓的轮次将确认，彩排结果将清空。遥控会暂停并保留配对。')) return;
      const guard = id === 'draw' || id === 'cancel' ? 720 : 260;
      guardUntil = Date.now() + guard;
      clearTimeout(cooldown);

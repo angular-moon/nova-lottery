@@ -216,10 +216,10 @@ func play(session):
 func finish(message:String):
 	if not stage:
 		return
+	# Keep the phone paired. Retire this stage's commands and pause until play().
 	generation+=1
 	updating=false
 	view=View.DESK
-	phone.stop()
 	if setup.visible:
 		setup.dismiss()
 	if host:

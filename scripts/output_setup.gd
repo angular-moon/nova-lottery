@@ -92,7 +92,7 @@ func display():
 	else:
 		start_panel()
 	stroke(1037,815,728)
-	caption("遥控仅限舞台操作。返回控制台后，配对码自动失效。",1038,846,745,63,22,SUB)
+	caption("返回控制台会暂停遥控并保留配对，重新进入舞台后自动恢复。",1038,846,745,63,22,SUB)
 
 func cycle_screen():
 	index=(index+1)%screens.size()
