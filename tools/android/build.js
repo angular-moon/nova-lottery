@@ -11,8 +11,30 @@ const { notices } = require('../release');
 
 const exe = process.platform === 'win32' ? '.exe' : '';
 const apkName = 'NOVA.apk';
+const scannerJar = 'zxing-core-3.5.3.jar';
+const scannerSha256 = '8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82';
 const releaseCertificate = '19929561cda0d11e541c5f73f9ee4b634ebea041c6ed9b3359bff74ff4d22c78';
 const signingPasswords = new WeakMap();
+
+async function scannerDependency(cache, fetchTemplate) {
+  const target = path.join(cache, scannerJar);
+  const cached = fs.existsSync(target);
+  let bytes;
+  if (cached) {
+    bytes = fs.readFileSync(target);
+  } else {
+    if (!fetchTemplate) throw Error('Missing ' + scannerJar + '. Run node nova.js build android --fetch-template.');
+    const response = await fetch('https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar',
+      { signal: AbortSignal.timeout(60000) });
+    if (!response.ok) throw Error('Could not download ZXing Core: HTTP ' + response.status);
+    bytes = Buffer.from(await response.arrayBuffer());
+  }
+  if (createHash('sha256').update(bytes).digest('hex') !== scannerSha256) {
+    throw Error('Incorrect SHA-256 for ' + target + '. Remove the invalid file and rebuild with --fetch-template.');
+  }
+  if (!cached) fs.writeFileSync(target, bytes, { flag: 'wx' });
+  return target;
+}
 
 // Only the signing JVM needs these. Keep them out of Git, the editor,
 // archive verification and the serializable build profile.
@@ -78,7 +100,7 @@ function settings(info, cache, passwords = takePasswords()) {
     (fs.existsSync(standard) ? standard : path.join(portable, 'sdk'));
   const tools = path.resolve(sdk, 'build-tools/36.1.0');
   for (const name of ['build-tools/36.1.0/lib/apksigner.jar', 'build-tools/36.1.0/zipalign' + exe,
-    'build-tools/36.1.0/aapt' + exe, 'platform-tools/adb' + exe,
+    'build-tools/36.1.0/aapt' + exe, 'build-tools/36.1.0/lib/d8.jar', 'platform-tools/adb' + exe,
     'platforms/android-36/android.jar', 'cmdline-tools/latest/bin/sdkmanager' + (exe ? '.bat' : '')]) {
     if (!fs.existsSync(path.join(sdk, name))) {
       throw Error('Missing Android SDK file ' + name + '. Set ANDROID_HOME. See tools/android/README.md.');
@@ -86,10 +108,10 @@ function settings(info, cache, passwords = takePasswords()) {
   }
   const jdk = process.env.JAVA_HOME || path.join(portable, 'java');
   const java = name => path.join(jdk, 'bin', name + exe);
-  if (!fs.existsSync(java('java')) || !fs.existsSync(java('keytool'))) {
+  if (!['java', 'javac', 'keytool'].every(tool => fs.existsSync(java(tool)))) {
     throw Error('Set JAVA_HOME to JDK 17. See tools/android/README.md.');
   }
-  const configured = { ...profile, tools, java: java('java'), keytool: java('keytool'),
+  const configured = { ...profile, tools, java: java('java'), javac: java('javac'), keytool: java('keytool'),
     paths: { ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk, JAVA_HOME: jdk } };
   signingPasswords.set(configured, passwords);
   return configured;
@@ -145,13 +167,36 @@ function configure(project, template, font, profile) {
     'architectures/armeabi-v7a=false', 'architectures/arm64-v8a=true',
     'architectures/x86=false', 'architectures/x86_64=true',
     'screen/immersive_mode=true', 'screen/support_small=true',
-    'permissions/internet=false', 'permissions/manage_external_storage=false',
+    'permissions/camera=true', 'permissions/internet=true', 'permissions/manage_external_storage=false',
     'user_data_backup/allow=false', '',
   ].join('\n'));
 }
 
-function execute(program, args, env = process.env) {
-  return execFileSync(program, args, { encoding: 'utf8', windowsHide: true, timeout: 120000, env });
+function execute(program, args, env = process.env, cwd) {
+  return execFileSync(program, args, { encoding: 'utf8', windowsHide: true, timeout: 120000, env, cwd });
+}
+
+// Android 7+ loads secondary DEX files directly. Keep the stock Godot template
+// intact and add the tested camera bridge before alignment and signing.
+function addScanner(profile, work, apk) {
+  const classes = path.join(work, 'scanner-classes');
+  const tests = path.join(work, 'scanner-tests');
+  const dex = path.join(work, 'scanner-dex');
+  for (const dir of [classes, tests, dex]) fs.mkdirSync(dir);
+  const android = path.resolve(profile.paths.ANDROID_HOME, 'platforms/android-36/android.jar');
+  const cp = [profile.zxing, android, classes].join(path.delimiter);
+  const options = ['--release', '8', '-encoding', 'UTF-8', '-classpath', cp];
+  execute(profile.javac, [...options, '-d', classes, path.join(__dirname, 'scanner/RosterScanner.java')]);
+  execute(profile.javac, [...options, '-d', tests, path.join(root, 'tests/RosterScannerTest.java')]);
+  execute(profile.java, ['-Djava.awt.headless=true', '-cp', cp + path.delimiter + tests,
+    'org.novalottery.scan.RosterScannerTest', path.join(root, 'tests/roster-qr.png')]);
+  const sources = fs.readdirSync(classes, { recursive: true }).filter(f => f.endsWith('.class'));
+  execute(profile.java, ['-cp', path.join(profile.tools, 'lib/d8.jar'), 'com.android.tools.r8.D8',
+    '--release', '--min-api', '24', '--lib', android, '--output', dex, profile.zxing,
+    ...sources.map(name => path.join(classes, name))]);
+  fs.renameSync(path.join(dex, 'classes.dex'), path.join(dex, 'classes2.dex'));
+  execute(path.join(profile.tools, 'aapt' + exe), ['add', apk, 'classes2.dex'], process.env, dex);
+  console.log('NOVA-Android camera bridge compiled and QR decoding tested.');
 }
 
 function signer(profile, args) {
@@ -173,7 +218,9 @@ function verifySignature(profile, apk) {
 function exportApk(pkg, run, work, font, profile) {
   const legal = path.join(work, 'android-project', 'legal');
   fs.mkdirSync(legal);
-  const files = [...notices, 'GODOT_NOTICES.txt', 'NotoSansSC-OFL.txt'];
+  // Both QR libraries use the unmodified Apache 2.0 license text.
+  fs.copyFileSync(path.join(__dirname, '../mobile/vendor/jsQR-LICENSE.txt'), path.join(work, 'ZXing-LICENSE.txt'));
+  const files = [...notices, 'GODOT_NOTICES.txt', 'NotoSansSC-OFL.txt', 'ZXing-LICENSE.txt'];
   for (const name of files) {
     const source = name === 'NotoSansSC-OFL.txt' ? font.ofl : path.join(notices.includes(name) ? root : work, name);
     fs.copyFileSync(source, path.join(pkg, name));
@@ -185,6 +232,7 @@ function exportApk(pkg, run, work, font, profile) {
   const aligned = path.join(work, 'aligned.apk');
   const apk = path.join(pkg, apkName);
   run('export', '--export-release', 'NOVA-Android', raw);
+  addScanner(profile, work, raw);
   execute(path.join(profile.tools, 'zipalign' + exe), ['-P', '16', '4', raw, aligned]);
   if (profile.local && !fs.existsSync(profile.key)) {
     execute(profile.keytool, ['-genkeypair', '-noprompt', '-keystore', profile.key, '-alias', profile.alias,
@@ -212,14 +260,16 @@ function verify(folder, profile) {
   if (!xml.includes('package="' + profile.id + '"') || Number(code) !== profile.code ||
       !xml.includes('android.intent.category.LAUNCHER') || !xml.includes('android.intent.action.MAIN') ||
       !/android:allowBackup\([^)]+\)=\(type 0x12\)0x0\b/.test(xml) ||
-      /android\.permission\.(INTERNET|MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)/.test(xml) ||
-      !['lib/arm64-v8a/libgodot_android.so', 'lib/x86_64/libgodot_android.so', 'assets/project.binary',
+      !xml.includes('"android.permission.INTERNET"') || !xml.includes('"android.permission.CAMERA"') ||
+      /android\.permission\.(MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)/.test(xml) ||
+      !['classes.dex', 'classes2.dex', 'assets/legal/ZXing-LICENSE.txt',
+        'lib/arm64-v8a/libgodot_android.so', 'lib/x86_64/libgodot_android.so', 'assets/project.binary',
         'assets/legal/THIRD_PARTY_NOTICES.txt', 'assets/legal/ASSET_LICENSES.txt',
         'assets/legal/LICENSE.txt', 'assets/legal/NotoSansSC-OFL.txt', 'assets/legal/GODOT_NOTICES.txt'].every(f => files.has(f))) {
     throw Error('Unexpected Android manifest, architecture or assets.');
   }
-  console.log('NOVA-Android signature, alignment, offline manifest and resources verified (' + profile.id + ').');
+  console.log('NOVA-Android signature, alignment, scanner, permissions and resources verified (' + profile.id + ').');
 }
 
-module.exports = { settings, takePasswords, signingProfile, configure, exportApk, verify,
+module.exports = { settings, takePasswords, signingProfile, configure, scannerDependency, exportApk, verify,
   releaseCode, certificateHash, releaseCertificate };

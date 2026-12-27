@@ -271,7 +271,10 @@ async function buildReleases(source, targets, fetchTemplate) {
     const templates = {};
     for (const target of desktop) templates[target] = await resolveTemplate(target, work, fetchTemplate, cache);
     if (browsers.length) templates.web = await resolveTemplate('web', work, fetchTemplate, cache);
-    if (droid) templates.android = await resolveTemplate('android', work, fetchTemplate, cache);
+    if (droid) {
+      templates.android = await resolveTemplate('android', work, fetchTemplate, cache);
+      droid.zxing = await android.scannerDependency(cache, fetchTemplate);
+    }
     const font = (browsers.length || droid) && await web.fontAssets(cache, fetchTemplate);
 
     // Share a single editor, revision and template cache. Each rendering profile

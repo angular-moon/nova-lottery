@@ -14,7 +14,7 @@ const { buildInfo } = require('../tools/release');
 const { parseCommand } = require('../nova');
 const { verify } = require('../tools/web/build');
 const { signingProfile, configure: configureAndroid, releaseCode, certificateHash,
-  releaseCertificate } = require('../tools/android/build');
+  releaseCertificate, scannerDependency } = require('../tools/android/build');
 
 test('Android release signing fails closed on missing credentials, dirty builds or mismatched tags', () => {
   const info = { version: '1.0.0', tag: 'v1.0.0', dirty: false, commit: 'a'.repeat(40) };
@@ -59,6 +59,13 @@ test('Android keeps local installs apart from release builds and requires comple
   }
 });
 
+test('Android scanner rejects missing or tampered dependencies before compilation', async t => {
+  const { work } = releaseFixture(t);
+  await assert.rejects(scannerDependency(work, false), /--fetch-template/);
+  fs.writeFileSync(path.join(work, 'zxing-core-3.5.3.jar'), 'tampered');
+  await assert.rejects(scannerDependency(work, false), /SHA-256/);
+});
+
 test('Android staging keeps native storage and touch input without loading the browser bridge', t => {
   const { work } = releaseFixture(t);
   const at = name => path.join(work, name);
@@ -81,7 +88,9 @@ test('Android staging keeps native storage and touch input without loading the b
   assert.match(read('scripts/app.gd'), /DisplayServer\.file_dialog_show/);
   const preset = read('export_presets.cfg');
   assert.match(preset, /package\/unique_name="org\.novalottery\.app\.local"/);
-  assert.match(preset, /permissions\/internet=false/);
+  assert.match(preset, /permissions\/internet=true/);
+  assert.match(preset, /permissions\/camera=true/);
+  assert.match(preset, /permissions\/manage_external_storage=false/);
   assert.match(preset, /user_data_backup\/allow=false/);
   assert.doesNotMatch(preset, /keystore|password/i);
 });
