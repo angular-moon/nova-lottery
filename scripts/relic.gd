@@ -4,6 +4,7 @@ const Grades = preload("res://scripts/grades.gd")
 const METALS = Grades.METALS
 const BASES = Grades.BASES
 var actor := -1
+var _serial := 0.
 const ENGRAVING := preload("res://shaders/foil.gdshader")
 const FIGURE := preload("res://shaders/portrait.gdshader")
 const ENAMEL := preload("res://shaders/gilding.gdshader")
@@ -49,11 +50,10 @@ func setup(font_: Font, art: Texture2D):
 
 func variant_art(library, number:int, role:int):
 	actor = role
+	_serial = float(number)
 	var uv:Rect2 = library.bounds(role)
 	surfaces[1].set_shader_parameter("heroes",library.sheets[role/4])
 	surfaces[1].set_shader_parameter("cell_rect",Vector4(uv.position.x,uv.position.y,uv.size.x,uv.size.y))
-	for mat in surfaces:
-		mat.set_shader_parameter("serial",float(number))
 
 func inscribe():
 	if tier<0:
@@ -79,6 +79,8 @@ func engrave(rank:int, name_:String, subtitle_:String):
 func update_surface(t:float, front:bool, alpha:float=1.):
 	face_up = front
 	for mat in surfaces:
+		# The foil pattern must be identical on every unrevealed back.
+		mat.set_shader_parameter("serial",_serial if front else 0.)
 		mat.set_shader_parameter("tilt",lean)
 		mat.set_shader_parameter("clock",t)
 		mat.set_shader_parameter("opacity",alpha)

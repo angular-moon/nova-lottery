@@ -11,12 +11,12 @@ var rank := -1:
 			accent=Color(Grades.BASES[rank]).srgb_to_linear().lerp(Color(Grades.METALS[rank]).srgb_to_linear(),.17)
 			materials.black_hole.set_shader_parameter("grade",accent)
 			materials.dust.set_shader_parameter("accent",accent)
-			for badge in selected_cards:
-				badge.material_override.set_shader_parameter("gather",rank==3)
+			materials.cards.set_shader_parameter("gather",rank==3)
+			materials.cards.set_shader_parameter("selected_tint",Color(Grades.METALS[rank]).srgb_to_linear())
 var accent: Color
 var selected_cards: Array[MeshInstance3D] = []
-var _selected_ids := Vector4(-1.,-1.,-1.,-1.)
 var _selected_count := 0
+var _center_side := 1.
 var portrait_library
 var assets:Assets
 var _cancelled:=false
@@ -99,9 +99,8 @@ func make_atlas(people: Array, font: Font):
 	_bind_badges(badges_tex,grid)
 
 func _bind_badges(badges_tex:ImageTexture,grid:Vector2i):
-	for card in selected_cards:
-		card.material_override.set_shader_parameter("badges",badges_tex)
-		card.material_override.set_shader_parameter("badge_grid",Vector2(grid))
+	materials.cards.set_shader_parameter("badges",badges_tex)
+	materials.cards.set_shader_parameter("badge_grid",Vector2(grid))
 	ready_for_show = true
 
 func setup(people: Array, font: Font, library):
@@ -147,14 +146,9 @@ func setup(people: Array, font: Font, library):
 	var mat := material("cards",1)
 	var chosen := QuadMesh.new()
 	chosen.size=Vector2(1.24,1.536)
-	# Shared shader, separate high-resolution portrait and crop for each seat.
+	# All seats use the same seal. Only position and opacity vary by seat.
 	for i in 4:
-		var portrait:=mat
-		if i>0:
-			portrait=ShaderMaterial.new()
-			portrait.shader=mat.shader
-			portrait.render_priority=mat.render_priority
-		var badge:=model(camera,chosen,portrait)
+		var badge:=model(camera,chosen,mat)
 		badge.visible=false
 		selected_cards.append(badge)
 	add_child(streams)
@@ -251,25 +245,16 @@ func make_dust():
 			mesh.set_instance_transform(j,Transform3D.IDENTITY)
 			mesh.set_instance_custom_data(j,Color(rng.randf()*TAU,radius,height,k+rng.randf()*.999))
 
-func _set_portrait(index:int,actor:int):
-	var crop:Rect2=portrait_library.face(actor)
-	var mat:ShaderMaterial=selected_cards[index].material_override
-	mat.set_shader_parameter("face_tex",portrait_library.sheets[actor/4])
-	mat.set_shader_parameter("crop",Vector4(crop.position.x,crop.position.y,crop.size.x,crop.size.y))
-
-func select_group(group:Array):
-	_selected_ids=Vector4(-1.,-1.,-1.,-1.)
-	_selected_count=mini(group.size(),selected_cards.size())
-	for i in _selected_count:
-		_selected_ids[i]=float(group[i].id)
-		_set_portrait(i,group[i].actor)
-	materials.cards.set_shader_parameter("winners",_selected_ids)
+func select_group(count:int):
+	_selected_count=mini(count,selected_cards.size())
+	# Pick once per flight, independently of the draw and the roster order.
+	_center_side=-1. if randf()<.5 else 1.
 
 # Correct for perspective so the short SR moves ease in screen space.
 func _depth_progress(t:float, from_depth:float, to_depth:float) -> float:
 	return t*from_depth/lerpf(to_depth,from_depth,t)
 
-# Form each SR portrait near its own seat. Keep the four paths small enough
+# Form each SR seal near its own seat. Keep the four paths small enough
 # that even the outside pair stays on screen while the roster fades away.
 func _gather_sr(badge:MeshInstance3D, lane:float, side:float, target:float, t:float):
 	var settle:=smoothstep(.035,.46,t)
@@ -307,23 +292,20 @@ func lock_badge(progress:float):
 		selected_cards[i].visible=locking and i<_selected_count
 	if not locking:
 		return
-	var tint:=Color(Grades.METALS[rank]).srgb_to_linear()
 	var target:float=[4.8,4.8,5.1,5.6,6.3][_selected_count]
 	var exit := smoothstep(.54,end,progress)
 	if rank==3:
 		exit=_depth_progress(exit,target,target+RETREAT)
 	for i in _selected_count:
 		var badge:=selected_cards[i]
-		var employee:=int(_selected_ids[i])
 		var offset:=i-(_selected_count-1)*.5
-		var side:float=-1. if offset<0. or (offset==0. and employee%2==0) else 1.
+		var side:=_center_side if offset==0. else signf(offset)
 		var lane := offset*1.58
 		var delay:=.025*absf(offset)
 		var opacity := smoothstep(.045,.245,progress-delay) if rank==3 else smoothstep(.0,.20,progress)
 		opacity*=1.-smoothstep(.25,.94,exit)
-		badge.set_instance_shader_parameter("badge_data",Vector4(employee,(employee%19)/18.,1.,opacity))
+		badge.set_instance_shader_parameter("badge_data",Vector4(0.,0.,1.,opacity))
 		badge.set_instance_shader_parameter("charging",progress)
-		badge.material_override.set_shader_parameter("selected_tint",tint)
 		# All seats have settled before the shared retreat starts at .54.
 		if rank==3 and exit==0.:
 			_gather_sr(badge,lane,side,target,progress-delay)

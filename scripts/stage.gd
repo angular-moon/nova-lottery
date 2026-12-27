@@ -66,7 +66,14 @@ func _ready():
 	galaxy.atlas_failed.connect(loading_failed)
 	galaxy.setup(pool.people,font,library)
 	galaxy.set_motion(motion)
-	galaxy.assign_cards(pool.remaining)
+	# A restored pool already excludes this round. Replay the same full field
+	# as a live draw so a missing badge cannot give away a winner.
+	var backdrop:=pool.remaining
+	if pending_replay:
+		backdrop=backdrop.duplicate()
+		for record in session.current:
+			backdrop.append(record.id)
+	galaxy.assign_cards(backdrop)
 	galaxy.camera.add_child(regalia)
 	add_child(sound)
 	add_child(collection)
@@ -144,7 +151,7 @@ func reveal():
 	var group:Array=session.current if session else [pool.records[0]]
 	collection.motion=motion
 	collection.prepare(group)
-	galaxy.select_group(group)
+	galaxy.select_group(group.size())
 	sound.set_grade(pool.tier)
 	var gold := Color(collection.prize.METALS[pool.tier]).srgb_to_linear()
 	crystals.mat.set_shader_parameter("tint",gold)

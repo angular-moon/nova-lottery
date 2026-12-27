@@ -87,6 +87,11 @@ func check_tracks(stage:Stage,index:int):
 			else:
 				assert(seen.size()>=4)
 
+func check_sealed_badge(badge:MeshInstance3D):
+	var data:Vector4=badge.get_instance_shader_parameter("badge_data")
+	assert(data==Vector4(0.,0.,1.,data.w))
+	assert(data.w>=0. and data.w<=1.)
+
 func check_sr_gather(stage:Stage):
 	var galaxy:=stage.galaxy
 	assert(galaxy.rank==3)
@@ -94,12 +99,14 @@ func check_sr_gather(stage:Stage):
 	for motion in Stage.Motion.NAMES.size():
 		galaxy.set_motion(motion)
 		for count in range(1,5):
-			galaxy.select_group(stage.pool.records.slice(0,count))
+			galaxy.select_group(count)
 			var previous:Array[Vector2]=[]
 			for frame in range(1,33):
 				galaxy.lock_badge(frame/60.)
 				for i in count:
 					var badge:=galaxy.selected_cards[i]
+					assert(badge.visible)
+					check_sealed_badge(badge)
 					var point:=galaxy.camera.unproject_position(badge.global_position)
 					assert(root.get_visible_rect().has_point(point))
 					if frame==1:
@@ -235,17 +242,17 @@ func test():
 			if stage.phase>1.7:
 				assert(stage.galaxy.burst_layers[1].visible==(rank<2))
 			if selected.visible:
-				var mat:ShaderMaterial=stage.galaxy.materials.cards
-				assert(mat.get_shader_parameter("face_tex")==stage.library.sheets[expected.actor/4])
-				assert(mat.get_shader_parameter("crop").is_equal_approx(uv(Portraits.face(expected.actor))))
-				assert(selected.get_instance_shader_parameter("badge_data").x==pool.winner)
+				check_sealed_badge(selected)
 				locked=true
-			if stage.phase<Grades.FLIP:
-				assert(not gallery.prize.face_up)
-				if stage.phase>.58:
-					back_seen=gallery.prize.visible
-			else:
-				face_seen=gallery.prize.face_up
+			var front:=stage.phase>=Grades.FLIP
+			for surface in gallery.prize.surfaces:
+				assert(surface.get_shader_parameter("revealed")==front)
+				assert(surface.get_shader_parameter("serial")==float(pool.winner+1 if front else 0))
+			assert(gallery.prize.face_up==front)
+			if front:
+				face_seen=true
+			elif stage.phase>.58:
+				back_seen=gallery.prize.visible
 			await process_frame
 		assert(locked and back_seen and face_seen)
 		stage.command("motion_back")

@@ -123,10 +123,21 @@ func ready_stage():
 	await process_frame
 
 func check_locked_group(stage:Stage):
-	var ids:Vector4=stage.galaxy.materials.cards.get_shader_parameter("winners")
 	var group:=stage.session.current
-	for i in stage.galaxy.selected_cards.size():
-		assert(ids[i]==(group[i].id if i<group.size() else -1))
+	assert(stage.galaxy._selected_count==group.size())
+	# The visible roster must stay intact even when replaying a saved lock.
+	assert(stage.galaxy.roster.size()==stage.pool.remaining.size()+group.size())
+	for i in group.size():
+		assert(stage.galaxy.roster.has(group[i].id) and not stage.pool.remaining.has(group[i].id))
+		var badge:=stage.galaxy.selected_cards[i]
+		if badge.visible:
+			var data:Vector4=badge.get_instance_shader_parameter("badge_data")
+			assert(data==Vector4(0.,0.,1.,data.w))
+		if stage.done():
+			var card:=stage.collection.active_cards[i]
+			var person:Dictionary=stage.pool.people[group[i].id]
+			assert(card.face_up and card.actor==person.actor and card.title==person.title)
+			assert(card.surfaces[0].get_shader_parameter("serial")==float(group[i].id+1))
 
 func customization(d:App.Desk):
 	d.customize()
@@ -402,14 +413,13 @@ func run():
 	assert(s.collection.active_cards.size()==4)
 	check_locked_group(s)
 	while not s.done():
-		if s.phase<1.6:
+		if s.phase<Stage.Grades.FLIP:
 			for card in s.collection.active_cards:
 				assert(not card.face_up)
+				assert(card.surfaces[0].get_shader_parameter("serial")==0.)
 		await process_frame
-	for i in 4:
-		var p:Dictionary=s.pool.people[ids[i]]
-		var card=s.collection.active_cards[i]
-		assert(card.actor==p.actor and card.title==p.title and card.face_up)
+	assert(s.session.current.map(func(r):return r.id)==ids)
+	check_locked_group(s)
 	await snap("winners")
 	await press(KEY_H)
 	for i in 16:

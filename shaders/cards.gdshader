@@ -6,12 +6,9 @@ uniform float clock;
 instance uniform vec4 badge_data;
 instance uniform float charging=0.;
 uniform vec3 selected_tint;
-uniform sampler2D face_tex : source_color,filter_linear_mipmap,repeat_disable;
-uniform vec4 crop;
 uniform float lock;
 uniform bool gather;
 uniform float drain;
-uniform vec4 winners=vec4(-1.);
 
 // Distances on the face are in card-width units. Keep a subpixel inlay
 // from growing into a solid luminous band as the card recedes.
@@ -28,31 +25,37 @@ vec3 sealed_badge(vec2 p, float edge, float aa){
     float sheen=.5+.5*cos(9.*p.y+4.*p.x-3.*settled);
     vec3 bevel=metal*(.43+.47*sheen)+sweep*(metal+.42);
 
-    // Never sample the name atlas during the lock, even at coarse mip levels.
-    vec2 face=p+vec2(0.,.119);
-    float r=length(face);
-    vec4 hd=texture(face_tex,crop.xy+crop.zw*clamp(.5+face/.742,0.,1.));
-    // In SR the plate shields the portrait from the bright disk as it forms.
-    if(gather) hd.a*=smoothstep(.14,.34,charging);
-    vec3 plate=cold+selected_tint*(.012+.085*exp(-abs(r-.388)*19.));
-    vec3 pic=mix(plate,mix(cold,hd.rgb,hd.a),1.-smoothstep(.369-aa,.369+aa,r));
+    // A compass star echoes the award back without sampling any roster art.
+    vec2 c=p+vec2(0.,.102);
+    vec2 v=abs(c);
+    float r=length(c);
+    vec3 pic=cold+selected_tint*(.012+.085*exp(-abs(r-.388)*19.)+.23*exp(-r*8.));
+    float angle=atan(c.y,c.x+.00001);
+    float ticks=smoothstep(.85,.99,cos(32.*angle));
+    pic+=bevel*(stroke(r-.325,.002,aa)+ticks*stroke(r-.344,.012,aa));
+    vec2 orbit=vec2(c.x*.94-c.y*.34,c.x*.34+c.y*.94);
+    pic+=metal*.71*stroke(length(orbit*vec2(1.,3.2))-.349,.004,aa*2.);
+    float compass=min(v.x+.30*v.y,v.y+.30*v.x);
+    float star=1.-smoothstep(.084-aa,.084+aa,compass);
+    float facet=step(0.,c.x*c.y);
+    pic+=bevel*stroke(v.x+v.y-.222,.004,aa);
+    pic=mix(pic,metal*(.68+.63*facet+.45*sweep),star);
+    pic+=vec3(1.,.93,.81)*1.7*exp(-r*38.);
     pic+=bevel*(stroke(r-.375,.0045,aa)+.52*stroke(r-.393,.002,aa));
-    pic+=selected_tint*.84*stroke(r-.405,.005,aa)*smoothstep(.31,.389,abs(face.x));
+    pic+=selected_tint*.84*stroke(r-.405,.005,aa)*smoothstep(.31,.389,v.x);
     pic+=sweep*metal*.19;
 
-    // A small star seal and tapered engraving occupy the nameplate.
-    vec2 q=abs(p-vec2(0.,.416));
-    float star=q.x+q.y*.74+68.*q.x*q.y;
-    float seal=1.-smoothstep(.078-aa,.078+aa,star);
-    float diamond=stroke(q.x+q.y*.83-.099,.0028,aa);
-    float wing=stroke(q.y,.0037,aa)*smoothstep(.11,.14,q.x)*(1.-smoothstep(.18,.374,q.x));
+    // A small diamond and tapered engraving occupy the nameplate.
+    vec2 q=abs(p-vec2(0.,.436));
+    float diamond=stroke(q.x+q.y*.83-.057,.004,aa);
+    float wing=stroke(q.y,.0037,aa)*smoothstep(.08,.11,q.x)*(1.-smoothstep(.18,.374,q.x));
     float points=1.-smoothstep(.015-aa,.015+aa,abs(q.x-.213)+q.y);
-    pic+=bevel*(diamond*.7+wing+points)+metal*(seal*1.23+.23*exp(-length(q)*19.));
+    pic+=bevel*(diamond+wing+points)+metal*.36*exp(-length(q)*25.);
 
     // Two narrow rails, with four inset facets catching the same reflection.
     vec2 corner=abs(p)-vec2(.41,.55);
-    float facet=1.-smoothstep(.023-aa,.023+aa,abs(corner.x)+abs(corner.y));
-    pic+=bevel*(stroke(edge+.010,.0065,aa)+.57*stroke(edge+.034,.0028,aa)+facet);
+    float stud=1.-smoothstep(.023-aa,.023+aa,abs(corner.x)+abs(corner.y));
+    pic+=bevel*(stroke(edge+.010,.0065,aa)+.57*stroke(edge+.034,.0028,aa)+stud);
     return pic;
 }
 
@@ -78,9 +81,8 @@ void fragment(){
         vec3 glass=pic+tint*(.02+.07*highlight)+(.02+highlight*.04)*max(0.,-st.y);
         color=mix(tint*1.22,glass+rim*(tint*1.22+.11)*(1.+.66*highlight),body);
         a=mix(exp(-max(0.,edge)*34.)*.35,1.,body);
-        // Fade the whole roster together during the SR handoff.
+        // Every badge follows the same fade, including the winners.
         if(gather) a*=1.-smoothstep(.0,.28,lock);
-        else if(lock>=0. && any(lessThan(abs(winners-vec4(badge_data.x)),vec4(.1)))) a=0.;
         color=mix(color,vec3(dot(color,vec3(.21,.71,.08)))*.3,drain);
         a*=1.-.71*smoothstep(.16,.47,lock);
     }
