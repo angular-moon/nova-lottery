@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Files = preload("res://scripts/event_files.gd")
+const Xlsx = preload("res://scripts/roster_xlsx.gd")
 const Paths = preload("res://tests/paths.gd")
 var base := Paths.temp("event-files") + "-"
 var csv := base + "roster.csv"
@@ -8,7 +9,7 @@ var xlsx := base + "roster.xlsx"
 var results := base + "records.csv"
 
 func _initialize():
-	var ok := check_csv() and check_workbook() and check_results() and check_exported_ids()
+	var ok := check_csv() and check_edits() and check_workbook() and check_roster_xlsx() and check_results() and check_exported_ids()
 	for path in [csv, xlsx, results]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	if ok:
@@ -21,6 +22,30 @@ func write_csv(text:String) -> Dictionary:
 	file.store_string(text)
 	file.close()
 	return Files.read_roster(csv)
+
+func check_edits() -> bool:
+	var original := write_csv("工号,姓名,部门,性别,角色编号\n0001,叶清,设计,女,05\n0003,张辰,,,").people as Array
+	var added := Files.edit_person(original, 2, {"title":"  叶清 "})
+	assert(not added.issue and added.people[2].code == "0002" and added.people[2].title == "叶清")
+	var entry := {"title":"叶星", "code":"0001", "team":" 运营 ", "sex":"女", "role":"05"}
+	var edited := Files.edit_person(original, 0, entry)
+	assert(not edited.issue and edited.people[0].actor == 4 and edited.people[0].team == "运营")
+	assert(edited.people[1] == original[1] and original.size() == 2 and original[0].title == "叶清")
+	assert(Files.edit_person(original, 1, entry).issue.contains("重复"))
+	for change in [{"title":" "}, {"code":""}, {"role":"01"}, {"role":"49"}, {"team":"多\n行"}, {"sex":"x"}, {"code":"a".repeat(65)}]:
+		var invalid := Files.edit_person(original, 0, entry.merged(change, true))
+		assert(invalid.issue and invalid.people.is_empty())
+	var names := Files.paste_roster("叶清\r\n\n张辰", original)
+	assert(names.people[2].code == "0002" and names.people[3].code == "0004")
+	var header := "工号\t姓名\t部门\n"
+	assert(Files.paste_roster(header + "009\t宋清\t产品", original).people[2].team == "产品")
+	assert(Files.paste_roster(header + "009\t宋清\n0001\t小星", original).issue.contains("重复"))
+	assert(original.size() == 2 and Files.paste_roster(" \n", original).issue)
+	var full:Array = Files.paste_roster("员工\n".repeat(Files.MAX_PEOPLE)).people
+	assert(Files.edit_person(full, full.size(), {"title":"超员"}).issue.contains("1024"))
+	assert(Files.paste_roster("超员", full).issue.contains("1024"))
+	assert(not Files.edit_person(full, 0, entry).issue)
+	return true
 
 func check_csv() -> bool:
 	assert(Files.write_template(csv) == "")
@@ -44,6 +69,14 @@ func check_csv() -> bool:
 	assert(write_csv("姓名,工号,工号\na,1,2").issue.contains("重复"))
 	assert(write_csv("姓名\n张三").issue.contains("缺少"))
 	assert(not write_csv("工号,姓名\r\n").issue.is_empty())
+	var sample := '\ufeff工号,姓名,部门,性别,角色编号\r\n\r\n0007,"林,夏","产品""部",女,05'
+	var memory := Files.read_csv_bytes(sample.to_utf8_buffer())
+	assert(not memory.issue and memory == write_csv(sample))
+	assert(memory.people[0] == {"code":"0007","title":"林,夏","team":'产品"部',"sex":"女","actor":4})
+	var invalid_csv := Files.read_csv_bytes((sample + "\r\n0007,重复").to_utf8_buffer())
+	assert(invalid_csv.issue.contains("第 4 行") and not invalid_csv.people)
+	assert(Files.read_csv_bytes(PackedByteArray()).issue)
+	assert(Files.read_csv_bytes(PackedByteArray([65, 0, 66])).issue.contains("UTF-8"))
 	var names := "工号,姓名\n"
 	for i in 1024:
 		names += "%04d,员工%d\n" % [i, i]
@@ -52,13 +85,13 @@ func check_csv() -> bool:
 	assert(Files.read_roster(base + "no.xlsx").people.is_empty())
 	return true
 
-func workbook(sheet_data:String, with_sst := true) -> Dictionary:
+func workbook(sheet_data:String, with_sst := true, other := "") -> Dictionary:
 	var package := ZIPPacker.new()
 	assert(package.open(xlsx) == OK)
 	var parts := {
 		"xl/workbook.xml": '<workbook xmlns:r="rel"><sheets><sheet name="名单" r:id="rId2"/><sheet name="另表" r:id="rId1"/></sheets></workbook>',
 		"xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>',
-		"xl/worksheets/sheet1.xml": '<worksheet><sheetData/></worksheet>',
+		"xl/worksheets/sheet1.xml": '<worksheet><sheetData>' + other + '</sheetData></worksheet>',
 		"xl/worksheets/sheet2.xml": '<worksheet><sheetData>' + sheet_data + '</sheetData></worksheet>',
 		"xl/styles.xml": '<styleSheet><numFmts><numFmt numFmtId="167" formatCode="00000"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="167"/></cellXfs></styleSheet>',
 	}
@@ -80,6 +113,15 @@ func check_workbook() -> bool:
 	assert(roster.people.size() == 2)
 	assert(roster.people[0].code == "00073" and roster.people[0].title == "宋清")
 	assert(roster.people[1].code == "0045" and roster.people[1].title == "林沐&杨")
+	assert(not workbook(header + second, true, header + first).issue)
+	var sheets := Xlsx.decode(FileAccess.get_file_as_bytes(xlsx))
+	assert(not sheets.issue and sheets.rosters.size() == 2)
+	assert(sheets.rosters[0].title == "名单" and sheets.rosters[0].people == [roster.people[1]])
+	assert(sheets.rosters[1].title == "另表" and sheets.rosters[1].people == [roster.people[0]])
+	# A formula in the last tab blocks the entire library import, but not the draft.
+	assert(not workbook(header + second, true, header + first.replace("<v>73", "<f>11+62</f><v>73")).issue)
+	var failed := Xlsx.decode(FileAccess.get_file_as_bytes(xlsx))
+	assert(failed.issue.contains("另表") and failed.issue.contains("公式") and not failed.rosters)
 	var inline_header := '<row><c r="A1" t="inlineStr"><is><t>&#24037;&#21495;</t></is></c><c r="D1" t="inlineStr"><is><t>姓名</t></is></c></row>'
 	assert(workbook(inline_header + second, false).people.size() == 1)
 	assert(workbook(header + first + second.replace("0045", "00073")).issue.contains("第 6 行"))
@@ -90,6 +132,44 @@ func check_workbook() -> bool:
 	file.store_string("invalid")
 	file.close()
 	assert(not Files.read_roster(xlsx).issue.is_empty())
+	return true
+
+func check_roster_xlsx() -> bool:
+	var people := [{"code":"0007","title":"林<夏>","team":"运营 & 设计","sex":"男","actor":0},
+		{"code":"=1+2","title":"@叶清","team":"","sex":"","actor":47},
+		{"code":"00012345678901234567890","title":"=A1","team":"市场","sex":"女","actor":4}]
+	var rosters := [{"title":"产品组","people":people}]
+	var single := Xlsx.encode(rosters)
+	assert(not single.issue, single.issue)
+	assert(Xlsx.decode(single.bytes).rosters == rosters)
+	for name in ["研/发", "研·发", "周年".repeat(16), "O'Neil & 合作方", "History", "'[A]:?*\\'", "ABC", "abc"]:
+		rosters.append({"title":name,"people":[people[1]]})
+	var output := Xlsx.encode(rosters)
+	assert(not output.issue, output.issue)
+	var path := "res://.tmp/tests/roster-sample.xlsx" if "--xlsx-sample" in OS.get_cmdline_user_args() else xlsx
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	assert(file and file.store_buffer(output.bytes))
+	file.close()
+	assert(Files.read_roster(path).people == people)
+	var zip := ZIPReader.new()
+	assert(zip.open(path) == OK)
+	var sheet := zip.read_file("xl/worksheets/sheet1.xml").get_string_from_utf8()
+	assert('state="frozen"' in sheet and 't="inlineStr"' in sheet and "<f>" not in sheet)
+	zip.close()
+	var decoded := Xlsx.decode(output.bytes)
+	assert(not decoded.issue, decoded.issue)
+	assert(decoded.rosters == rosters, str(decoded.rosters))
+	assert(Xlsx.encode([]).issue and Xlsx.decode("not xlsx".to_utf8_buffer()).issue)
+	var many := []
+	for i in 128:
+		many.append({"title":"第 %d 组" % i, "people":[people[0]]})
+	assert(Xlsx.decode(Xlsx.encode(many).bytes).rosters == many)
+	many.append(rosters[0])
+	assert(Xlsx.encode(many).issue)
+	many.resize(33)
+	many.fill({"title":"全员","people":Files.paste_roster("员工\n".repeat(1024)).people})
+	assert(Xlsx.encode(many).issue)
+	print("PASS Excel roster transfers, tab order, original names, literal text, roles and limits")
 	return true
 
 func check_results() -> bool:

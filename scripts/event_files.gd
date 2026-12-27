@@ -16,15 +16,81 @@ static func read_roster(path:String) -> Dictionary:
 	elif file.get_length() > MAX_BYTES:
 		roster.issue = "名单文件超过 8 MB，请只保留员工表，或另存为 UTF-8 CSV"
 	elif ext == "csv":
-		roster.read_csv(file)
+		return read_csv_bytes(file.get_buffer(file.get_length()))
 	elif ext == "xlsx":
 		Workbook.new().read(path, file, roster)
 	else:
 		roster.issue = "请选择 .xlsx 文件或 UTF-8 编码的 .csv 文件"
-	if roster.issue.is_empty() and roster.people.is_empty():
-		roster.issue = "请在首行写工号和姓名，在下方填写 1 至 1024 人"
-	# Never return the valid prefix of an invalid roster.
-	return {"people": roster.people if roster.issue.is_empty() else [], "issue": roster.issue}
+	return roster.result()
+
+static func read_csv_bytes(data:PackedByteArray) -> Dictionary:
+	var roster := Roster.new()
+	if data.is_empty():
+		roster.issue = "名单文件为空"
+	elif data.size() > MAX_BYTES:
+		roster.issue = "名单文件超过 8 MB，请分批导入"
+	else:
+		roster.read_csv(data)
+	return roster.result()
+
+# A draft edit uses the same validation and portrait assignment as a file row.
+# Keep the original array intact until the entire change has passed validation.
+static func edit_person(people:Array, index:int, values:Dictionary) -> Dictionary:
+	if index < 0 or index > people.size():
+		return {"issue":"未找到要编辑的人员", "people":[]}
+	var roster := Roster.new(people, index)
+	roster.columns = {"工号":"code", "姓名":"title", "部门":"team", "性别":"sex", "角色编号":"role"}
+	var row := values.duplicate()
+	for key in roster.columns.values():
+		if not row.get(key, "") is String:
+			return {"issue":"人员信息格式有误", "people":[]}
+	if not row.get("title", "").strip_edges():
+		return {"issue":"请填写姓名", "people":[]}
+	if not row.get("code", "").strip_edges():
+		if index < people.size():
+			return {"issue":"请填写工号", "people":[]}
+		row.code = roster.next_code()
+	roster.add_row(row, 1)
+	if roster.issue:
+		return {"issue":roster.issue.trim_prefix("第 1 行"), "people":[]}
+	var updated := people.duplicate()
+	if index == people.size():
+		updated.append(roster.people[0])
+	else:
+		updated[index] = roster.people[0]
+	return {"issue":"", "people":updated}
+
+static func paste_roster(text:String, existing:=[]) -> Dictionary:
+	if text.length() > MAX_BYTES or text.to_utf8_buffer().size() > MAX_BYTES:
+		return {"issue":"名单超过 8 MB，请只粘贴员工名单"}
+	var roster := Roster.new(existing)
+	var index := 0
+	var width := 0
+	for line in text.replace("\r\n","\n").replace("\r","\n").split("\n"):
+		index += 1
+		if line.strip_edges().is_empty():
+			continue
+		if not width:
+			width = line.count("\t") + 1
+			if width == 1:
+				roster.add_row({0:"工号", 1:"姓名"}, 0)
+		var values := {}
+		if width > 1:
+			if width > 16384 or line.count("\t") >= width:
+				return {"issue":"第 %d 行列数超过表头或表格上限" % index}
+			var cells := line.split("\t")
+			for i in cells.size():
+				values[i] = cells[i]
+		else:
+			if line.contains("\t"):
+				return {"issue":"多列名单需要在首行填写工号和姓名表头"}
+			values = {0:roster.next_code(), 1:line}
+		roster.add_row(values, index)
+		if roster.issue:
+			return {"issue":roster.issue}
+	if roster.people.is_empty():
+		return {"issue":"请每行填写一位参与人的姓名"}
+	return {"issue":"", "people":existing + roster.people}
 
 static func write_template(path:String) -> String:
 	return _save(path, [
@@ -90,20 +156,43 @@ class Roster:
 	var people := []
 	var issue := ""
 	var used := {}
+	var _next := 1
 
-	func read_csv(file:FileAccess):
-		var data := file.get_buffer(file.get_length())
-		var bom := 3 if data.slice(0, 3) == PackedByteArray([239, 187, 191]) else 0
-		var bytes := data.slice(bom)
-		if bytes.has(0) or bytes.get_string_from_utf8().to_utf8_buffer() != bytes:
+	func _init(existing:=[], exclude:=-1):
+		for i in existing.size():
+			if i != exclude:
+				used[existing[i].code] = 0
+
+	func next_code() -> String:
+		while used.has("%04d" % _next):
+			_next += 1
+		return "%04d" % _next
+
+	func result() -> Dictionary:
+		if not issue and people.is_empty():
+			issue = "请在首行写工号和姓名，在下方填写 1 至 1024 人"
+		# Never return the valid prefix of an invalid roster.
+		return {"people":[] if issue else people, "issue":issue}
+
+	func read_csv(bytes:PackedByteArray):
+		if bytes.slice(0, 3) == PackedByteArray([239, 187, 191]):
+			bytes = bytes.slice(3)
+		var text := "" if bytes.has(0) else bytes.get_string_from_utf8()
+		if text.to_utf8_buffer() != bytes:
 			issue = "CSV 编码不正确，请在 Excel 中另存为 CSV UTF-8（逗号分隔）"
 			return
-		file.seek(bom)
+		# Scan in place instead of allocating an array for every blank line.
+		var start := 0
 		var index := 0
 		var width := 0
-		while file.get_position() < file.get_length() and not issue:
+		while start < text.length() and not issue:
 			index += 1
-			var cells := _csv_row(file.get_line(), index)
+			var end := text.find("\n", start)
+			if end < 0:
+				end = text.length()
+			var line := text.substr(start, end - start).trim_suffix("\r")
+			start = end + 1
+			var cells := _csv_row(line, index)
 			if issue:
 				return
 			var row := {}
@@ -163,7 +252,7 @@ class Roster:
 			if not columns.has("工号") or not columns.has("姓名"):
 				issue = "第 %d 行缺少工号或姓名列，请使用名单模板" % index
 			return
-		if people.size() >= MAX_PEOPLE:
+		if used.size() >= MAX_PEOPLE:
 			issue = "第 %d 行超出上限，名单最多支持 1024 人" % index
 			return
 		var fields := {}
@@ -185,7 +274,7 @@ class Roster:
 			issue = "第 %d 行内容过长，工号和姓名各限 64 字，部门限 128 字" % index
 			return
 		if used.has(code):
-			issue = "第 %d 行工号与第 %d 行重复" % [index, used[code]]
+			issue = "第 %d 行工号与第 %d 行重复" % [index, used[code]] if used[code] else "第 %d 行工号与现有名单重复" % index
 			return
 		if sex not in ["男", "女", ""]:
 			issue = "第 %d 行性别请填写男、女或留空" % index
@@ -202,15 +291,18 @@ class Roster:
 		used[code] = index
 		people.append({"code":code, "title":title, "team":team, "sex":sex, "actor":actor})
 
-# A small OOXML reader for the first worksheet. No macros, evaluation or
-# external relationships are needed for reading literal employee records.
+# Draft import reads the first tab. Library transfers use the same workbook,
+# shared strings and number formats, with an independent Roster for each tab.
 class Workbook:
+	const MAX_SHEETS := 128
+	const MAX_UNPACKED := 32 * 1024 * 1024
 	var archive := ZIPReader.new()
 	var roster: Roster
 	var strings := PackedStringArray()
 	var widths := {}
-	var sheet_id := ""
-	var sheet_path := ""
+	var sheets := []
+	var _all_sheets := false
+	var _paths := {}
 	var formats := {}
 	var style := 0
 	var line := 0
@@ -222,25 +314,47 @@ class Workbook:
 	var formula := false
 
 	func read(path:String, file:FileAccess, target:Roster):
+		if open(path, file.get_buffer(file.get_length()), target):
+			read_sheet(sheets[0], target)
+			archive.close()
+
+	func open(path:String, data:PackedByteArray, target:Roster, all_sheets := false) -> bool:
 		roster = target
-		if not _check_size(file) or archive.open(path) != OK:
+		_all_sheets = all_sheets
+		if not _check_size(data) or archive.open(path) != OK:
 			roster.issue = "无法读取 Excel 文件，请移除加密、精简工作簿或另存为 UTF-8 CSV"
-			return
+			return false
 		_parse("xl/workbook.xml", "workbook")
 		_parse("xl/_rels/workbook.xml.rels", "Relationships")
+		if not roster.issue and sheets.is_empty():
+			roster.issue = "Excel 文件中没有工作表"
+		var seen := {}
+		for sheet in sheets:
+			if roster.issue:
+				break
+			var part:String = _paths.get(sheet.id, "")
+			if not part.begins_with("xl/worksheets/") or ".." in part.split("/") or seen.has(part):
+				roster.issue = "Excel 工作表引用有误，请核对「%s」" % sheet.title
+				break
+			sheet.path = part
+			seen[part] = true
 		if archive.file_exists("xl/sharedStrings.xml"):
 			_parse("xl/sharedStrings.xml", "sst")
 		if archive.file_exists("xl/styles.xml"):
 			_parse("xl/styles.xml", "styleSheet")
-		if not roster.issue and not sheet_path.begins_with("xl/worksheets/"):
-			roster.issue = "Excel 的第一个标签页需要是员工工作表"
-		_parse(sheet_path, "worksheet")
-		archive.close()
+		if roster.issue:
+			archive.close()
+			return false
+		return true
+
+	func read_sheet(sheet:Dictionary, target:Roster):
+		roster = target
+		line = 0
+		_parse(sheet.path, "worksheet")
 
 	# ZIPReader.read_file allocates the full entry. Inspect central directory
 	# sizes before decompression, excluding multipart, ZIP64 and encrypted ZIPs.
-	func _check_size(file:FileAccess) -> bool:
-		var data := file.get_buffer(file.get_length())
+	func _check_size(data:PackedByteArray) -> bool:
 		var end := data.size() - 22
 		while end >= maxi(0, data.size() - 65557) and data.decode_u32(end) != 0x06054b50:
 			end -= 1
@@ -256,7 +370,7 @@ class Workbook:
 				return false
 			var length := data.decode_u32(offset + 24)
 			total += length
-			if data.decode_u16(offset + 8) & 1 or length > 12 * 1024 * 1024 or total > 32 * 1024 * 1024:
+			if data.decode_u16(offset + 8) & 1 or length > 12 * 1024 * 1024 or total > MAX_UNPACKED:
 				return false
 			offset += 46 + data.decode_u16(offset + 28) + data.decode_u16(offset + 30) + data.decode_u16(offset + 32)
 		return offset == end
@@ -279,7 +393,7 @@ class Workbook:
 					if closed or tags.size() > 48 or (not tags and tag != root):
 						break
 					var parent := tags.back() as String if tags else ""
-					_start(tag, parent, parser)
+					_start(tag, parent, parser, root)
 					if parser.is_empty():
 						_finish(tag, parent)
 						if not tags:
@@ -299,12 +413,25 @@ class Workbook:
 		if not roster.issue and not closed:
 			roster.issue = "Excel 文件格式有误，请重新保存工作簿"
 
-	func _start(tag:String, parent:String, xml:XMLParser):
-		if tag == "sheet" and parent == "sheets" and not sheet_id:
-			sheet_id = xml.get_named_attribute_value_safe("r:id")
-		elif tag == "Relationship" and xml.get_named_attribute_value_safe("Id") == sheet_id:
+	func _start(tag:String, parent:String, xml:XMLParser, root:String):
+		if root == "workbook" and tag == "sheet" and parent == "sheets" and (_all_sheets or sheets.is_empty()):
+			if sheets.size() >= MAX_SHEETS:
+				roster.issue = "Excel 文件最多支持 128 个工作表"
+				return
+			var id := xml.get_named_attribute_value_safe("r:id")
+			if not id:
+				for i in xml.get_attribute_count():
+					if xml.get_attribute_name(i).ends_with(":id"):
+						id = xml.get_attribute_value(i)
+						break
+			sheets.append({"id":id, "title":xml.get_named_attribute_value_safe("name")})
+			_paths[id] = ""
+		elif root == "Relationships" and tag == "Relationship" and parent == "Relationships":
+			var id := xml.get_named_attribute_value_safe("Id")
+			if not id or not _paths.has(id) or xml.get_named_attribute_value_safe("TargetMode") == "External":
+				return
 			var target := xml.get_named_attribute_value_safe("Target")
-			sheet_path = target.trim_prefix("/") if target.begins_with("/") else "xl/" + target
+			_paths[id] = target.trim_prefix("/") if target.begins_with("/") else "xl/" + target
 		elif tag == "numFmt" and parent == "numFmts":
 			var fmt := xml.get_named_attribute_value_safe("formatCode").get_slice(";", 0)
 			if fmt.length() <= 64 and not fmt.replace("0", ""):
