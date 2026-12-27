@@ -25,6 +25,9 @@ func folder() -> String:
 func _id() -> String:
 	return Crypto.new().generate_random_bytes(16).hex_encode()
 
+func _new_key(_event: Dictionary) -> String:
+	return _id()
+
 func _valid_key(key: String) -> bool:
 	if key.length() != 32:
 		return false
@@ -369,7 +372,7 @@ func save(event: Dictionary) -> String:
 	if fresh != (version == 0):
 		return "活动编号与版本不匹配"
 	if fresh:
-		key = _id()
+		key = _new_key(event)
 		if not _valid_key(key):
 			return "无法创建活动编号"
 	else:

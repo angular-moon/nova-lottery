@@ -64,7 +64,7 @@ static func config_error(title:String, people:Array, prizes:Array, default_motio
 	if not Motion.valid(default_motion):
 		return "默认动画设置有误"
 	if people.is_empty() or people.size()>1024:
-		return "请先导入 1 至 1,024 位参与人"
+		return "参与名单需有 1 至 1,024 人"
 	var used:={}
 	for p in people:
 		if not p is Dictionary or not p.get("actor") is int or p.actor<0 or p.actor>=Portraits.TOTAL:

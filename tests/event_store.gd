@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Store = preload("res://scripts/event_store.gd")
+const Library = preload("res://scripts/roster_library.gd")
 const Paths = preload("res://tests/paths.gd")
 
 # Force both OS processes to stage the same revision before either publishes.
@@ -23,6 +24,13 @@ class FullDisk extends Store:
 		if path.ends_with(BACKUP):
 			return false
 		return super._write(path, bytes)
+
+class InterruptedImport extends Library:
+	var writes := 0
+
+	func _publish(pending: String, destination: String) -> Error:
+		writes += 1
+		return ERR_CANT_CREATE if writes == 2 else super._publish(pending, destination)
 
 class FailMarker extends Store:
 	func _write(path: String, bytes: PackedByteArray) -> bool:
@@ -48,10 +56,178 @@ func _initialize():
 	var root_dir := ProjectSettings.globalize_path(Paths.temp("store-test", token))
 	assert(not DirAccess.dir_exists_absolute(root_dir))
 	var ok := _test(root_dir, token) and _commit_faults(root_dir) and _deletion_faults(root_dir) and _staging_faults(root_dir)
+	ok = ok and _rosters(root_dir.path_join("library-test"))
+	ok = ok and _roster_transfer(root_dir.path_join("transfer-test"))
+	ok = ok and _csv_transfer(root_dir.path_join("csv-test"))
 	Paths.cleanup(root_dir)
 	if ok:
 		print("NOVA_TEST_DONE event_store")
 	quit(0 if ok else 1)
+
+func _rosters(path:String) -> bool:
+	var library := Library.new(path)
+	var events := Store.new(path)
+	var original:Array = Library.Files.read_roster("res://employees.example.csv").people
+	var name := "运营 / 年会"
+	var event := {"title":name, "people":original, "records":[{"id":1}]}
+	assert(not events.save(event))
+	assert(library.list_rosters().entries.is_empty())
+	for bad in ["", "  ", "A\nB", "长".repeat(33)]:
+		assert(library.save_roster(bad, original).issue)
+	assert(library.save_roster(name, []).issue)
+	assert(library.save_roster(name, [original[0],original[0]]).issue)
+	assert(not library.save_roster(name, original).issue)
+	assert(events.list_events().size() == 1)
+	var reopened := Library.new(path)
+	var item:Dictionary = reopened.list_rosters().entries[0]
+	assert(item.title == name and item.count == 4 and item.updated)
+	var copy:Array = reopened.load_roster(name, item.version).people
+	assert(copy == original)
+	copy[0].title = "草稿修改"
+	assert(library.load_roster(name, item.version).people == original)
+	assert(reopened.save_roster(name, copy).existing.version == item.version)
+	assert(not library.save_roster(name, copy, item.version).issue)
+	assert(reopened.save_roster(name, original, item.version).issue)
+	assert(reopened.load_roster(name, item.version).issue)
+	assert(reopened.delete_roster(name, item.version))
+	var newer:Dictionary = reopened.list_rosters().entries[0]
+	assert(reopened.load_roster(name, newer.version).people == copy)
+	assert(not reopened.delete_roster(name, newer.version))
+	assert(not reopened.save_roster(name, original).issue)
+	assert(library.delete_roster(name, item.version))
+	assert(events.load_event(event.key).event == event)
+	assert(not events.delete_event(event.key, event.revision))
+	assert(events.list_events().is_empty() and library.list_rosters().entries.size() == 1)
+	var full:Array = Library.Files.paste_roster("员工\n".repeat(1024)).people
+	assert(not library.save_roster("全员", full).issue)
+	var large:Dictionary = reopened.list_rosters().entries.filter(func(row):return row.title=="全员")[0]
+	assert(reopened.load_roster("全员", large.version).people == full)
+	var slot := library._slot(library._home(library._new_key({"title":name})), 1)
+	var broken := FileAccess.open(slot.path_join(Store.FILE), FileAccess.WRITE)
+	broken.store_string("broken")
+	broken.close()
+	var listing := reopened.list_rosters()
+	assert(listing.issue and listing.entries.size() == 1 and listing.entries[0].title == "全员")
+	assert(reopened.save_roster(name, original).issue)
+	assert(reopened.load_roster(name, item.version).people.is_empty())
+	assert(Library.new(slot.path_join(Store.FILE)).save_roster(name, original).issue)
+	print("PASS roster library, restart, isolation, stale update/delete, recreation, corruption and 1024 people")
+	return true
+
+func _roster_transfer(path:String) -> bool:
+	var source := Library.new(path)
+	var events := Store.new(path)
+	var target_path := path.path_join("other")
+	var target := Library.new(target_path)
+	var name := "年会".repeat(16)
+	var people := [{"code":"0007","title":"林,夏","team":"研发","sex":"男","actor":0},
+		{"code":"A-09","title":"林,夏","team":"","sex":"","actor":47}]
+	var local := [people[1]]
+	var event := {"title":name, "people":people, "records":[{"id":1}], "prizes":[{"name":"抽奖专用"}]}
+	assert(not events.save(event) and not source.save_roster(name, people).issue)
+	var first:Dictionary = source.list_rosters().entries[0]
+	assert(not source.save_roster("运营 / 一组", local).issue)
+	var single := source.export_transfer([first])
+	assert(not single.issue and single.filename and single.bytes.slice(0,3) != PackedByteArray([239,187,191]))
+	var packet:Dictionary = JSON.parse_string(single.bytes.get_string_from_utf8())
+	assert(packet.size() == 3 and packet.format == "nova-rosters" and packet.version == 1)
+	assert(packet.rosters.size() == 1 and packet.rosters[0].size() == 2 and packet.rosters[0].title == name)
+	var decoded := Library.decode_transfer(single.bytes)
+	assert(not decoded.issue and decoded.rosters[0].people == people and decoded.rosters[0].people[1].actor is int)
+	assert(target.prepare_import(single.bytes).rosters == decoded.rosters)
+	var aliases := Library.import_titles(decoded.rosters + decoded.rosters, [name])
+	assert(aliases.size() == 2 and name not in aliases and aliases[0] != aliases[1])
+	assert(aliases[0].length() <= 32 and aliases[1].length() <= 32)
+	var bundle := source.export_transfer(source.list_rosters().entries)
+	assert(not bundle.issue and bundle.filename and source.export_transfer([]).issue)
+	var excess := []
+	for i in Library.TRANSFER_MAX_ROSTERS + 1:
+		excess.append({"title":str(i), "people":local})
+	assert(Library.encode_transfer(excess).issue)
+	var bom := PackedByteArray([239, 187, 191])
+	assert(target.prepare_import(bom + single.bytes).rosters == decoded.rosters)
+	assert(not source.save_roster(name, local, first.version).issue and source.export_transfer([first]).issue)
+
+	# A bad second roster must not install the valid first one, even if submitted directly.
+	var invalid:Array = decoded.rosters.duplicate(true)
+	invalid.append({"title":"另一组","people":[people[0],people[0]]})
+	assert(Library.encode_transfer(invalid).issue and target.import_rosters(invalid).issue)
+	for bad in [[], invalid, [{"title":name,"people":[]}]]:
+		assert(target.prepare_import(JSON.stringify(packet.merged({"rosters":bad},true)).to_utf8_buffer()).issue)
+	for actor in [-1, 48, 1.5, "0", true, 1]:
+		var changed := packet.duplicate(true)
+		changed.rosters[0].people[0].actor = actor
+		assert(target.prepare_import(JSON.stringify(changed).to_utf8_buffer()).issue)
+	for patch in [{"version":2}, {"format":"activity"}]:
+		assert(target.prepare_import(JSON.stringify(packet.merged(patch,true)).to_utf8_buffer()).issue)
+	var large := PackedByteArray()
+	large.resize(Library.TRANSFER_LIMIT + 1 - single.bytes.size())
+	large.fill(32)
+	large.append_array(single.bytes)
+	assert(target.prepare_import(large).issue and target.prepare_import("[".to_utf8_buffer()).issue)
+	assert(target.list_rosters().entries.is_empty())
+
+	assert(not target.save_roster(name, local).issue)
+	var original:Dictionary = target.list_rosters().entries[0]
+	var plan := target.prepare_import(bundle.bytes)
+	assert(not plan.issue and plan.preview and plan.rosters.size() == 2)
+	# Another window claims the last proposed name after preview.
+	var other := Library.new(target_path)
+	assert(not other.save_roster(plan.rosters[1].title, people).issue)
+	var before := other.list_rosters()
+	var conflict := target.import_rosters(plan.rosters)
+	assert(conflict.issue and conflict.count == 0 and other.list_rosters() == before)
+	plan = target.prepare_import(bundle.bytes)
+	# If a later snapshot cannot be published, only roll back this batch.
+	var interrupted := InterruptedImport.new(target_path)
+	var failure := interrupted.import_rosters(plan.rosters)
+	assert(interrupted.writes == 2 and failure.issue and failure.count == 0)
+	assert(other.list_rosters() == before)
+	var result := target.import_rosters(plan.rosters)
+	var saved := {}
+	for item in other.list_rosters().entries:
+		saved[item.title] = other.load_roster(item.title, item.version).people
+	assert(not result.issue and result.count == 2 and saved.size() == 4)
+	assert(other.load_roster(name, original.version).people == local)
+	var imported := []
+	for row in plan.rosters:
+		assert(row.title != name and row.title.length() <= 32)
+		assert(saved[row.title] == row.people)
+		imported.append(row.people)
+	assert(imported.has(people) and imported.has(local))
+	assert(Store.new(target_path).list_events().is_empty() and events.load_event(event.key).event == event)
+	print("PASS roster JSON transfer, validation, collision handling, concurrent imports and event isolation")
+	return true
+
+func _csv_transfer(path:String) -> bool:
+	var library := Library.new(path)
+	var csv := '\ufeff姓名,工号,性别,角色编号,部门\r\n"林,夏",0007,女,05,运营'.to_utf8_buffer()
+	var people := [{"title":"林,夏","code":"0007","sex":"女","actor":4,"team":"运营"}]
+	assert(Library.decode_transfer(csv).issue and Library.decode_json_transfer(csv).issue)
+	var names := {
+		"C:\\部门\\年会.一组.CSV":"年会.一组", "123.csv":"123", "166":"导入名单",
+		"content://provider/document/8821":"导入名单",
+		"content://provider/document/primary%3ADownload%2F%E8%BF%90%E8%90%A5.csv?x=1":"运营",
+		"运\n营.csv":"运营", "长".repeat(40)+".csv":"长".repeat(32)
+	}
+	for filename in names:
+		var result := Library.decode_transfer(csv, filename)
+		assert(not result.issue and result.rosters == [{"title":names[filename],"people":people}])
+	var bad := library.prepare_import(csv + "\n小何,0007".to_utf8_buffer(), "年会.csv")
+	assert(bad.issue.contains("重复") and not bad.rosters)
+	var plan := library.prepare_import(csv, "年会.csv")
+	assert(not plan.issue and plan.preview.contains("只保存到名单库") and not library.list_rosters().entries)
+	assert(library.import_rosters(plan.rosters).count == 1)
+	var again := library.prepare_import(csv, "年会.csv")
+	assert(again.preview.contains("同名名单") and again.rosters[0].title != "年会")
+	assert(library.import_rosters(again.rosters).count == 1 and library.list_rosters().entries.size() == 2)
+	var json := Library.encode_transfer(plan.rosters)
+	var excel := Library.encode_transfer(plan.rosters + again.rosters, true)
+	assert(Library.decode_transfer(json.bytes, "166").rosters == plan.rosters)
+	assert(Library.decode_transfer(excel.bytes, "166").rosters == plan.rosters + again.rosters)
+	assert(Library.decode_json_transfer(excel.bytes).issue and Store.new(path).list_events().is_empty())
+	print("PASS named CSV transfers, provider URIs, safe preview, duplicate names and JSON-only scans")
+	return true
 
 func _race_child(token: String, key: String, side: String):
 	assert(token.length() == 24 and token.is_valid_hex_number(false))

@@ -29,6 +29,7 @@
 # 员工名单、导出明细和活动存档
 *.csv
 *.xlsx
+NOVA-名单*.json
 !/employees.example.csv
 *.nova/
 .pending-*/
