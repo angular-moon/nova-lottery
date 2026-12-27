@@ -30,7 +30,8 @@ async function main() {
   try {
     const virtualDisplay = software && process.platform === 'linux' && !!process.env.DISPLAY;
     const args = virtualDisplay ? ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=gl'] : ['--enable-gpu'];
-    browser = await (iphone ? pw.webkit.launch({headless:!virtualDisplay}) :
+    // Xvfb has no window manager to resize WebKit's native GTK window on rotation.
+    browser = await (iphone ? pw.webkit.launch() :
       pw.chromium.launch({channel:'chrome',args,headless:!virtualDisplay}));
     const recordVideo=record ? {dir:path.join(scratch,'recordings'), size:{
       width:profile.viewport.width + profile.viewport.width % 2, height:profile.viewport.height + profile.viewport.height % 2
@@ -57,6 +58,10 @@ async function main() {
     page.on('pageerror',e=>{errors.push(e.message);if(errors.length<6)console.error(e.message)});
     page.on('crash',()=>console.error('page crashed'));
     const btn = (a,i)=>page.locator('[data-action="'+a+'"]'+(i==null?'':'[data-i="'+i+'"]'));
+    const rotate = async viewport=>{
+      await page.setViewportSize(viewport);
+      await page.waitForFunction(({width,height})=>innerWidth===width && innerHeight===height,viewport);
+    };
     const tap = (a,i)=>btn(a,i).tap();
     const submit = ()=>page.locator('#submitBar button').tap();
     const phase = async name=>{
@@ -171,14 +176,14 @@ async function main() {
       catch(e) { return e.message.includes('另一页面更新'); }
     });
     assert.ok(stale,'Refuse a stale tab writing the same revision twice');
-    await page.setViewportSize({width:844,height:390});
+    await rotate({width:844,height:390});
     await tap('resume');
     await phase('win');
     await page.waitForTimeout(1800);
     await snap('replay');
     assert.deepEqual(await page.locator('.winlist strong').allTextContents(),winners);
     await tap('exit');
-    await page.setViewportSize(profile.viewport);
+    await rotate(profile.viewport);
     await btn('resume').waitFor();
     await snap('summary');
     const confirmed=await csv(false);

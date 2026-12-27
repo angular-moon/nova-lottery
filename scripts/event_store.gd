@@ -254,16 +254,16 @@ func delete_event(key: String, revision: int) -> String:
 		# stale deletion must never be published as a confirmed cleanup task.
 		var checking := trash + "-" + _id()
 		var held := _root.path_join(checking)
-		if DirAccess.rename_absolute(home, held) != OK:
+		if _move(home, held) != OK:
 			return "无法删除，请检查存档是否存在、被占用或缺少权限"
 		if _read_snapshot(key, held).event.get("revision", 0) != revision:
 			issue = CONFLICT
 		if not issue:
 			issue = _targets(checking, PackedStringArray())
-		if not issue and DirAccess.rename_absolute(held, pending) != OK:
+		if not issue and _move(held, pending) != OK:
 			issue = "无法隔离存档，请检查写入权限"
 		if issue:
-			if DirAccess.rename_absolute(held, home) != OK:
+			if _move(held, home) != OK:
 				return "删除未执行，请打开存档目录检查 " + checking
 			return issue
 	# Once removal starts, even a partially emptied archive stays quarantined.
@@ -350,7 +350,8 @@ func _publish(pending: String, destination: String) -> Error:
 
 func _move(pending: String, destination: String) -> Error:
 	# A short-lived handle on Windows can block a rename even after the
-	# contents have been flushed. Only retry this exact, already drawn round.
+	# contents have been flushed. Retry only the same move, never the operation
+	# that chose the winners or requested deletion.
 	var result := DirAccess.rename_absolute(pending, destination)
 	for delay in [8, 20, 45, 85]:
 		if result == OK or DirAccess.dir_exists_absolute(destination) or not DirAccess.dir_exists_absolute(pending):
