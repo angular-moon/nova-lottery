@@ -1,5 +1,6 @@
 extends Node3D
 
+const Portraits=preload("res://scripts/portraits.gd")
 const Grades = preload("res://scripts/grades.gd")
 const METALS = Grades.METALS
 const BASES = Grades.BASES
@@ -15,6 +16,7 @@ var title := ""
 var subtitle := ""
 var tier := -1
 var font: Font
+var brush: Font
 var lean := Vector2.ZERO
 var lift := 0.
 var face_up := false
@@ -34,7 +36,7 @@ func layer(shader: Shader, depth: float, order: int) -> ShaderMaterial:
 	surfaces.append(mat)
 	return mat
 
-func setup(font_: Font, art: Texture2D):
+func setup(font_: Font, library: Portraits):
 	font = font_
 	caption.disable_3d = true
 	caption.transparent_bg = true
@@ -43,22 +45,38 @@ func setup(font_: Font, art: Texture2D):
 	add_child(caption)
 	caption.add_child(letters)
 	letters.draw.connect(inscribe)
-	layer(ENGRAVING,0.,4)
-	layer(FIGURE,.032,5).set_shader_parameter("heroes",art)
-	layer(ENAMEL,.023,6).set_shader_parameter("caption",caption.get_texture())
+	if library.fanren:
+		brush=library.calligraphy
+		layer(preload("res://shaders/fanren_frame.gdshader"),0.,4).set_shader_parameter("panel",load("res://art/fanren_jade.png"))
+		layer(preload("res://shaders/fanren_portrait.gdshader"),.032,5).set_shader_parameter("green_cutout",load("res://art/fanren_mupeiling_green.png"))
+		layer(preload("res://shaders/fanren_caption.gdshader"),.023,6)
+	else:
+		layer(ENGRAVING,0.,4)
+		layer(FIGURE,.032,5)
+		layer(ENAMEL,.023,6)
+	surfaces[1].set_shader_parameter("heroes",library.sheets[0])
+	surfaces[2].set_shader_parameter("caption",caption.get_texture())
 	visible = false
 
 func variant_art(library, number:int, role:int):
 	actor = role
 	_serial = float(number)
 	var uv:Rect2 = library.bounds(role)
-	surfaces[1].set_shader_parameter("heroes",library.sheets[role/4])
+	surfaces[1].set_shader_parameter("heroes",library.texture(role))
 	surfaces[1].set_shader_parameter("cell_rect",Vector4(uv.position.x,uv.position.y,uv.size.x,uv.size.y))
+	if library.fanren:
+		surfaces[1].set_shader_parameter("role_number",role+1)
 
 func inscribe():
 	if tier<0:
 		return
 	var fg := Color(METALS[tier]).lightened(.27)
+	# Only gallery cards carry a role name. During a draw and in history the
+	# same surface shows the employee, their department and their ID.
+	if brush and subtitle.is_empty():
+		var point:=mini(183,862/maxi(1,title.length()))
+		letters.draw_string(brush,Vector2(0,146+point*.39),title,HORIZONTAL_ALIGNMENT_CENTER,900,point,Color("fff0ce"))
+		return
 	var size := mini(147,860/maxi(1,title.length()))
 	letters.draw_string(font,Vector2(0,178),title,HORIZONTAL_ALIGNMENT_CENTER,900,size,Color("fff7e2"))
 	letters.draw_string(font,Vector2(0,281),subtitle,HORIZONTAL_ALIGNMENT_CENTER,900,mini(53,870/maxi(1,subtitle.length())),fg)

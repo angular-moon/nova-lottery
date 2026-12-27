@@ -57,6 +57,9 @@ func _ready():
 	demo = "--demo" in OS.get_cmdline_user_args()
 	if session:
 		pool=session.pool
+		if session.data.role_theme==Session.Portraits.FANREN:
+			# The shared NOVA library can still be warming on the desk.
+			library=Session.Portraits.new(Session.Portraits.FANREN)
 		motion=session.motion_for(pool.prize)
 		pending_replay=session.data.pending
 	else:
@@ -74,6 +77,7 @@ func _ready():
 		for record in session.current:
 			backdrop.append(record.id)
 	galaxy.assign_cards(backdrop)
+	regalia.fanren=library.fanren
 	galaxy.camera.add_child(regalia)
 	add_child(sound)
 	add_child(collection)
@@ -82,6 +86,7 @@ func _ready():
 	var overlay := CanvasLayer.new()
 	add_child(overlay)
 	lens.shader = preload("res://shaders/lens.gdshader")
+	lens.set_shader_parameter("fanren",library.fanren)
 	lens_rect.material = lens
 	overlay.add_child(lens_rect)
 	overlay.add_child(hud)
@@ -151,6 +156,7 @@ func reveal():
 	var group:Array=session.current if session else [pool.records[0]]
 	collection.motion=motion
 	collection.prepare(group)
+	regalia.seats=group.size()
 	galaxy.select_group(group.size())
 	sound.set_grade(pool.tier)
 	var gold := Color(collection.prize.METALS[pool.tier]).srgb_to_linear()
@@ -437,6 +443,7 @@ func _process(frame_delta:float):
 	var pace := 1.
 	var blast := -1.
 	var rank := pool.tier
+	var sword_array:=library.fanren and rank==0
 	phase = -1.
 	hud.fade=1.
 	if collection.gallery:
@@ -470,7 +477,7 @@ func _process(frame_delta:float):
 					enter(Mode.BURST)
 					age=excess
 					action_age=0.
-					sound.play("burst")
+					sound.play("flyby" if sword_array else "burst")
 			Mode.BURST:
 				# Keep the back and face keyed to a common edge-on angle at
 				# every speed. UI/audio use real seconds, physics has its own ramp.
@@ -484,9 +491,16 @@ func _process(frame_delta:float):
 				action_age+=dt*pace*rate
 				blast=action_age
 				victory=smoothstep(.36,1.88,phase)
-				collection.emerge(phase,elapsed)
+				# Hold the backs inside the array until the blades are in place.
+				# Rejoin the regular card animation before the flip cue.
+				var card_phase:=phase
+				if sword_array:
+					card_phase*=smoothstep(1.13,1.49,phase)
+				collection.emerge(card_phase,elapsed)
 				if rank<3 and phase>=Grades.BRAKE and previous_phase<Grades.BRAKE:
 					sound.play("brake")
+					if sword_array:
+						sound.play("burst")
 				if phase>=Grades.FLIP and previous_phase<Grades.FLIP:
 					sound.play("flip")
 				hud.fade=smoothstep(1.78,2.19,phase)
@@ -522,9 +536,9 @@ func _process(frame_delta:float):
 		particle_phase=Grades.FINISH+hold_time+age
 		blast=action_age+hold_time+age
 		opacity=1.-smoothstep(.0,.43,age)
-	galaxy.sparks(particle_phase,blast,opacity)
-	crystals.advance(particle_phase if rank<3 else -1.,blast,opacity)
-	var unfold:=smoothstep(.52,1.67,phase)
+	galaxy.sparks(particle_phase,blast,0. if sword_array else opacity)
+	crystals.advance(particle_phase if rank<3 and not sword_array else -1.,blast,opacity)
+	var unfold:=smoothstep(.0,.095,phase) if sword_array else smoothstep(.52,1.67,phase)
 	var folding:=0.
 	if state==Mode.RESET:
 		folding=smoothstep(.01,.63,age)

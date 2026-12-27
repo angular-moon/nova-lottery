@@ -74,6 +74,13 @@ func _ready():
 	operator_layer.add_child(music_setup)
 	if music.library.issue:
 		desk.notify(music.library.issue)
+	# A preview launch always starts a fresh, unsaved virtual rehearsal.
+	if "--preview-fanren" in OS.get_cmdline_user_args():
+		desk.new_draft()
+		desk.set_role_theme(Desk.Portraits.FANREN)
+		desk.request_start(true)
+		if stage:
+			stage.collection.open()
 
 func _keep_active_roster(_title:String,_brand:Dictionary):
 	var roster:Array=desk.current.data.people if desk.current else desk.people

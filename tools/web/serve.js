@@ -13,6 +13,9 @@ const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=
   txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8' };
 
 const maxPayload = 2 * 1024 * 1024;
+// Portable rosters store zero-based IDs, 0–47 for NOVA and 48–106 for Fanren.
+const firstFanren = 48;
+const validActor = actor => Number.isInteger(actor) && actor >= 0 && actor <= 106;
 const lifetime = 120_000;
 const codePattern = /^[A-Za-z0-9_-]{12}$/;
 const jsonType = 'application/json; charset=utf-8';
@@ -56,10 +59,14 @@ function validRoster(payload) {
       !Array.isArray(item.people) || !item.people.length || item.people.length > 1024) return false;
   const codes = new Set();
   for (const person of item.people) {
-    if (!person?.code || !person.title || Object.keys(person).length !== 5 ||
+    if (!person?.code || !person.title) return false;
+    const alternate = Object.hasOwn(person, 'other_actor');
+    if (Object.keys(person).length !== (alternate ? 6 : 5) ||
         !field(person.code, 64) || codes.has(person.code) || !field(person.title, 64) ||
         !field(person.team, 128) || !['', '男', '女'].includes(person.sex) ||
-        !Number.isInteger(person.actor) || person.actor < 0 || person.actor > 47) return false;
+        !validActor(person.actor)) return false;
+    if (alternate && (!validActor(person.other_actor) ||
+        (person.actor < firstFanren) === (person.other_actor < firstFanren))) return false;
     codes.add(person.code);
   }
   return true;

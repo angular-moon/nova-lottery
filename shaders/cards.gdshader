@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, blend_mix, depth_draw_never, fog_disabled;
 uniform sampler2D badges : source_color,filter_linear_mipmap_anisotropic,repeat_disable;
+uniform bool fanren=false;
 uniform vec2 badge_grid=vec2(1.);
 uniform float clock;
 instance uniform vec4 badge_data;
@@ -76,6 +77,13 @@ void fragment(){
         vec3 pic=texture(badges,(coords+clamp(st+.5,.005,.995))/badge_grid).rgb;
         vec3 tint=mix(vec3(.09,.52,1.),vec3(.66,.23,1.),badge_data.y);
         tint=mix(tint,vec3(1.,.51,.15),step(.88,badge_data.y));
+        if(fanren){
+            tint=mix(vec3(.15,.59,.58),vec3(1.,.67,.25),badge_data.y);
+            // Key only the rim of the circular portrait, above the name and ID.
+            float radius=length(p+vec2(0.,.132));
+            float rim_mask=smoothstep(.205,.317,radius)*(1.-smoothstep(.35,.37,radius));
+            pic=mix(pic,vec3(.013,.032,.04),rim_mask*smoothstep(.78,.97,min(pic.r,min(pic.g,pic.b))));
+        }
         float highlight=pow(max(0.,cos(3.*st.y+st.x-clock+badge_data.x)),16.);
         float rim=exp(-abs(edge+.011)*104.);
         vec3 glass=pic+tint*(.02+.07*highlight)+(.02+highlight*.04)*max(0.,-st.y);

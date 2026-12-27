@@ -57,7 +57,9 @@ static func title_error(title:String) -> String:
 		return "活动名称请填写 1 至 32 个字"
 	return ""
 
-static func config_error(title:String, people:Array, prizes:Array, default_motion:Variant=Motion.ORBIT, check_overlap:=true) -> String:
+static func config_error(title:String, people:Array, prizes:Array, default_motion:Variant=Motion.ORBIT, check_overlap:=true, role_theme:Variant=Portraits.NOVA) -> String:
+	if not role_theme is String or not Portraits.THEME_NAMES.has(role_theme):
+		return "角色主题设置有误"
 	var issue:=title_error(title)
 	if issue:
 		return issue
@@ -67,13 +69,17 @@ static func config_error(title:String, people:Array, prizes:Array, default_motio
 		return "参与名单需有 1 至 1,024 人"
 	var used:={}
 	for p in people:
-		if not p is Dictionary or not p.get("actor") is int or p.actor<0 or p.actor>=Portraits.TOTAL:
+		if not p is Dictionary or not p.get("actor") is int or not Portraits.matches(p.actor,role_theme):
 			return "名单角色数据异常"
 		for field in ["title","code","team","sex"]:
 			if not p.get(field) is String or p[field].length()>(128 if field=="team" else 64):
 				return "名单信息不完整，请重新导入"
 		if not p.title or not p.code or used.has(p.code) or (p.sex and p.sex!=Portraits.gender(p.actor)):
 			return "请检查工号、姓名及角色与性别的匹配"
+		if p.has("other_actor"):
+			var other:=Portraits.NOVA if role_theme==Portraits.FANREN else Portraits.FANREN
+			if not p.other_actor is int or not Portraits.matches(p.other_actor,other) or (p.sex and p.sex!=Portraits.gender(p.other_actor)):
+				return "备用角色与名单不匹配"
 		used[p.code]=true
 	return prize_error(people,prizes,{},check_overlap)
 
@@ -168,14 +174,14 @@ static func order_hint(people:Array,prizes:Array) -> String:
 	var advice:="先抽范围小的奖项" if scope and scope.size()<sizes.size() else "先抽不复中奖项"
 	return "「%s」候选可能被其他奖项抽走，建议%s"%[target.name,advice]
 
-func create(title:String,people:Array,prizes:Array,practice:bool,brand:Dictionary=Brand.defaults(),default_motion:int=Motion.ORBIT) -> String:
-	var error:=config_error(title,people,prizes,default_motion)
+func create(title:String,people:Array,prizes:Array,practice:bool,brand:Dictionary=Brand.defaults(),default_motion:int=Motion.ORBIT,role_theme:=Portraits.NOVA) -> String:
+	var error:=config_error(title,people,prizes,default_motion,true,role_theme)
 	if not error:
 		error=Brand.validate(brand)
 	if error:
 		return error
 	var draft:={"schema":1,"title":title,"people":people.duplicate(true),"prizes":prizes.duplicate(true),
-		"brand":brand.duplicate(true),"default_motion":default_motion,"records":[],"pending":false,"key":"","revision":0,"updated":""}
+		"brand":brand.duplicate(true),"role_theme":role_theme,"default_motion":default_motion,"records":[],"pending":false,"key":"","revision":0,"updated":""}
 	if not practice:
 		error=store.save(draft)
 		if error:
@@ -195,7 +201,9 @@ func restore(key:String) -> String:
 		event.default_motion=Motion.ORBIT
 	# Older events may have impossible combined quotas. Preserve access to
 	# their results and still validate every actual award below.
-	var error:=config_error(event.title,event.people,event.prizes,event.default_motion,false)
+	if not event.has("role_theme"):
+		event.role_theme=Portraits.NOVA
+	var error:=config_error(event.title,event.people,event.prizes,event.default_motion,false,event.role_theme)
 	if not event.has("brand"):
 		event.brand=Brand.defaults()
 	if not error:

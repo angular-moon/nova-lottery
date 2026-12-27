@@ -2,14 +2,30 @@
 
 [MIT 许可证](LICENSE) 适用于本项目的源码，包括脚本和着色器。分发时请保留版权及许可声明。下列媒体单独记录，第三方内容沿用各自的许可。
 
+## 第三方使用说明
+
+《凡人修仙传》相关角色及参考图的知识产权归原权利人所有，不在本项目 MIT 许可范围内。
+
+Fork 项目的维护者及其他第三方如需转载、再分发或在其他项目中使用这些素材，请自行确认相关授权及署名要求。
+
+## 素材清单
+
 | 路径 | 来源与用途 | 授权记录 |
 | --- | --- | --- |
 | `scripts/hud_art.gd` | 以代码绘制的界面图形 | 源码适用 MIT |
 | `art/nova.svg` | NOVA 项目图标 | 仓库未另列图标许可 |
 | `art/knights*.png`、`art/myths*.png`、`art/navigators*.png` | 使用 imagegen 生成的 12 张角色图集，提示词保存在 art 目录 | 仓库未另列图集许可 |
+| `art/fanren_hanli.png`、`art/fanren_nangongwan.png`、`art/fanren_ziling.png`、`art/fanren_yinyue.png` | 用户提供的《凡人修仙传》角色设定图，来源与取景见 [主题说明](docs/fanren.md) | 不在 MIT 许可范围内 |
+| `art/fanren_cast_*.png` | 用户提供的 52 张角色设定图的运行时图集。各编号与文件见[角色对照表](docs/fanren.md) | 不在 MIT 许可范围内 |
+| `art/fanren_zhongshenshi.png` | 基于用户提供的仲神师截图，使用 imagegen 制作透明背景立绘 | 不在 MIT 许可范围内 |
+| `art/fanren_mupeiling_green_ref.png` | 用户提供的绿衣慕沛灵近照，用于 73 号卡面五官和抽奖头像 | 不在 MIT 许可范围内 |
+| `art/fanren_mupeiling_red.png`、`art/fanren_mupeiling_green.png` | 以用户提供的红衣和绿衣慕沛灵单人参考图为基础，使用 imagegen 生成透明背景立绘 | 不在 MIT 许可范围内 |
+| `art/fanren_sword.png` | 使用 imagegen 生成的旧版飞剑概念图。此图不再随应用打包 | 未另列许可 |
+| `scripts/bamboo_swords.gd`、`shaders/bamboo_*.gdshader`（阵盘、剑光与拖尾）、`shaders/fanren_sword.gdshader` | 依据用户提供的飞剑正视图和阵形参考图编写。造型参考链接为 [Emerald Excalibur](https://www.meshy.ai/zh/posts/Emerald-Excalibur-01a08df7-9602-73fd-8f2e-e58b2f7c0784)。运行时程序化建模，未导入或打包网站模型、贴图及动画截图 | 代码适用 MIT 许可，参考图及原作权利不在许可范围内 |
+| `art/fanren_mountains.png`、`art/fanren_jade.png` | 使用 imagegen 生成的山海背景和金边卡底，见 [主题说明](docs/fanren.md) | 未另列许可 |
 | `audio/standby.ogg`、`audio/drawing.ogg`、`audio/victory.ogg` | 待场、抽奖和中奖音乐，共 3 首 | 项目维护者确认由 Codex 生成，随 NOVA 免费发行 |
 | `audio/sfx/*.ogg` | 交互和舞台音效，共 26 个 | 项目维护者确认由 Codex 生成，随 NOVA 免费发行 |
-| `preview/*.png`、`preview/*.mp4` | 界面和演出预览，不进入发行包 | 项目录制内容中的第三方素材及音轨沿用其各自许可 |
+| `preview/*.png`、`preview/*.jpg`、`preview/*.mp4` | 界面和演出预览，不进入发行包 | 项目录制内容中的第三方素材及音轨沿用其各自许可 |
 
 上述音频的来源和随应用发行的范围由项目维护者提供。源码 MIT 许可不涵盖这些音频。此处没有授予单独提取、销售或再许可音频的权利。
 

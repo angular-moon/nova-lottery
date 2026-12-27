@@ -9,7 +9,7 @@ var xlsx := base + "roster.xlsx"
 var results := base + "records.csv"
 
 func _initialize():
-	var ok := check_csv() and check_edits() and check_workbook() and check_roster_xlsx() and check_results() and check_exported_ids()
+	var ok := check_csv() and check_edits() and check_cast() and check_workbook() and check_roster_xlsx() and check_results() and check_exported_ids()
 	for path in [csv, xlsx, results]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	if ok:
@@ -45,6 +45,69 @@ func check_edits() -> bool:
 	assert(Files.edit_person(full, full.size(), {"title":"超员"}).issue.contains("1024"))
 	assert(Files.paste_roster("超员", full).issue.contains("1024"))
 	assert(not Files.edit_person(full, 0, entry).issue)
+	return true
+
+func check_cast() -> bool:
+	const Art=Files.Portraits
+	assert(Files.write_template(csv,Art.FANREN)=="")
+	assert(Files.read_roster(csv).issue)
+	var themed:=Files.read_roster(csv,Art.FANREN)
+	assert(themed.issue=="" and themed.people.size()==4)
+	for i in 4:
+		assert(themed.people[i].actor==Art.TOTAL+i)
+	var rows:=[]
+	for i in 4:
+		rows.append({"id":i,"rank":0,"round":1,"at":"12:00"})
+	assert(Files.write_results(results,{"title":"人界","people":themed.people,"prizes":[{"name":"金奖","gift":""}],"records":rows})=="")
+	var file:=FileAccess.open(results,FileAccess.READ)
+	file.get_csv_line()
+	for i in 4:
+		assert(file.get_csv_line()[8]==str(49+i))
+	file.close()
+	# Import every explicit Fanren ID, including all three slots on the last page.
+	var csv_text:="工号,姓名,性别,角色编号\n"
+	for id in range(49,108):
+		var sex:=Art.gender(id-1)
+		assert(sex in ["男","女"])
+		csv_text+="EMP%d,测试%d,%s,%d\n"%[id,id,sex,id]
+	assert(write_csv(csv_text).issue)
+	var cast:=Files.read_roster(csv,Art.FANREN)
+	assert(cast.issue=="" and cast.people.size()==59)
+	var back:=Art.for_theme(Art.for_theme(cast.people,Art.NOVA),Art.FANREN)
+	rows.clear()
+	for i in cast.people.size():
+		assert(cast.people[i].actor==48+i and back[i].actor==48+i)
+		rows.append({"id":i,"rank":0,"round":i+1,"at":"12:00"})
+	assert(Files.write_results(results,{"title":"人界","people":cast.people,"prizes":[{"name":"金奖","gift":""}],"records":rows})=="")
+	file=FileAccess.open(results,FileAccess.READ)
+	file.get_csv_line()
+	for id in range(49,108):
+		assert(file.get_csv_line()[8]==str(id))
+	file.close()
+	for row in ["1,甲,,108","2,乙,男,50","3,丙,女,49","4,丁,,0"]:
+		write_csv("工号,姓名,性别,角色编号\n"+row)
+		assert(Files.read_roster(csv,Art.FANREN).issue)
+	assert(Files.write_template(csv)=="")
+	var converted:=Files.read_roster(csv,Art.FANREN)
+	assert(converted.issue=="" and converted.people.size()==4)
+	for person in converted.people:
+		assert(Art.matches(person.actor,Art.FANREN))
+		if person.sex:
+			assert(Art.gender(person.actor)==person.sex)
+	var original:=Art.for_theme(converted.people,Art.NOVA)
+	assert(original[0].actor==0 and original[1].actor==4)
+	var edit := {"title":"新姓名", "code":converted.people[0].code, "sex":"男", "role":"49"}
+	var changed := Files.edit_person(converted.people, 0, edit, Art.FANREN)
+	assert(not changed.issue and changed.people[0].actor == 48 and changed.people[0].other_actor == 0)
+	edit.sex = "女"
+	edit.role = "107"
+	changed = Files.edit_person(changed.people, 0, edit, Art.FANREN)
+	assert(not changed.issue and changed.people[0].actor == 106 and not changed.people[0].has("other_actor"))
+	var mixed := Files.paste_roster("工号\t姓名\t角色编号\n1\t甲\t01\n2\t乙\t107", [], Art.FANREN)
+	assert(not mixed.issue and Art.matches(mixed.people[0].actor, Art.FANREN) and mixed.people[0].other_actor == 0)
+	assert(mixed.people[1].actor == 106)
+	assert(Art.matches(Files.paste_roster("丙", mixed.people, Art.FANREN).people[2].actor, Art.FANREN))
+	assert(Files.paste_roster("工号\t姓名\t角色编号\n1\t甲\t108", [], Art.FANREN).issue)
 	return true
 
 func check_csv() -> bool:

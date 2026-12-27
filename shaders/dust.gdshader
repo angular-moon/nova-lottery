@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
 #include "res://shaders/helix.gdshaderinc"
+uniform bool fanren=false;
 uniform float clock;
 uniform float orbit;
 uniform float power;
@@ -169,6 +170,7 @@ void vertex(){
     }
     vec2 local=mat2(tangent,vec2(-tangent.y,tangent.x))*(VERTEX.xy*vec2(streak,1.))*size;
     POSITION=PROJECTION_MATRIX*vec4(view_pos+vec3(local,0.),1.);
+    if(fanren) hue=mix(mix(vec3(.17,.66,.61),vec3(1.,.69,.3),seed),grade,float(lane==2. || lane==4.)*.7);
     tint=vec4(hue*shine*alpha,lane);
 }
 void fragment(){

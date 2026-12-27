@@ -4,6 +4,7 @@ extends SceneTree
 # Android SDK or connected phone is required for this host-side regression.
 const Store=preload("res://scripts/event_store.gd")
 const Session=preload("res://scripts/event_session.gd")
+const Portraits=preload("res://scripts/portraits.gd")
 const Library=preload("res://scripts/music_library.gd")
 const Rosters=preload("res://scripts/roster_library.gd")
 var app
@@ -150,6 +151,7 @@ func run():
 	assert(disk.list_events().size()==1)
 	app.submit.pressed.emit()
 	assert(disk.list_events().is_empty())
+	await check_role_theme()
 	app.queue_free()
 	await process_frame
 	# As in the layout test, the dummy audio mixer releases the last victory
@@ -160,6 +162,86 @@ func run():
 			await process_frame
 	print("NOVA_TEST_DONE android")
 	quit()
+
+func choose_theme(key:String):
+	var picker:OptionButton=app.body.find_child("RoleTheme",true,false)
+	var index:=Portraits.THEME_NAMES.keys().find(key)
+	assert(picker.get_item_text(index)==Portraits.THEME_NAMES[key])
+	picker.select(index)
+	picker.item_selected.emit(index)
+	assert(app.role_theme==key)
+
+func check_role_theme():
+	tap(app.bar,"新建活动")
+	assert(app.role_theme==Portraits.NOVA)
+	choose_theme(Portraits.FANREN)
+	if DisplayServer.get_name()!="headless":
+		# Empty drafts use the virtual roster, never the last live event.
+		app.prizes=[Session.defaults()[0]]
+		tap(app.bar,"进入彩排")
+		var show=app.show
+		assert(app.session.rehearsal and app.session.data.people.size()==1000)
+		assert(show.stage.library.fanren and show.stage.pool.tier==0)
+		while not show.stage.galaxy.ready_for_show:
+			await process_frame
+		show.command("draw")
+		while not show.stage.can_draw():
+			await process_frame
+		show.command("draw")
+		while not show.stage.done() or not show.stage.can_draw():
+			await process_frame
+		assert(show.stage.regalia.swords.is_visible_in_tree())
+		assert(Portraits.matches(show.stage.collection.prize.actor,Portraits.FANREN))
+		app.back()
+		app.submit.pressed.emit()
+		while app.show:
+			await process_frame
+		assert(app.people.is_empty() and disk.list_events().is_empty())
+		assert(app.role_theme==Portraits.FANREN)
+	var paths:=PackedStringArray([root_path.path_join("凡人模板.csv")])
+	tap(app.body,"名单库")
+	app._selected(true,paths,0,"template",-1,PackedByteArray())
+	app._selected(true,paths,0,"library_import",-1,PackedByteArray())
+	tap(app.fields,"导入并选用")
+	assert(app.people.size()==4 and app.people[0].actor==48)
+	tap(app.body,"粘贴名单")
+	app.fields.find_children("*","TextEdit",true,false)[0].text="工号\t姓名\t角色编号\n0099\t小雨\t73"
+	app.submit.pressed.emit()
+	assert(app.people[-1].actor==72)
+	choose_theme(Portraits.NOVA)
+	assert(app.people[-1].actor<Portraits.TOTAL)
+	choose_theme(Portraits.FANREN)
+	assert(app.people[-1].actor==72)
+	app.edit_person(4)
+	app.fields.find_children("*","LineEdit",true,false)[-1].text="107"
+	app.submit.pressed.emit()
+	assert(app.people[-1].actor==106)
+	tap(app.bar,"创建正式活动")
+	assert(app.submit.text=="确认并进入舞台")
+	if DisplayServer.get_name()=="headless":
+		app.back()
+		var live:=Session.new(disk)
+		assert(not live.create(app.title,app.people,app.prizes,false,app.brand,app.motion,app.role_theme))
+	else:
+		app.submit.pressed.emit()
+		while not app.show.stage.galaxy.ready_for_show:
+			await process_frame
+		assert(app.show.stage.library.fanren)
+		app.back()
+		while app.show:
+			await process_frame
+	app.new_draft()
+	assert(app.role_theme==Portraits.NOVA)
+	app.history()
+	tap(app.body,"载入活动")
+	tap(app.head,"复用为新场")
+	assert(app.role_theme==Portraits.FANREN and app.people[-1].actor==106)
+	choose_theme(Portraits.NOVA)
+	assert(app.people[-1].actor<Portraits.TOTAL and app.session.data.people[-1].actor==106)
+	app.history()
+	tap(app.body,"删除")
+	app.submit.pressed.emit()
+	assert(disk.list_events().is_empty())
 
 func check_roster_editor():
 	tap(app.body,"添加人员")

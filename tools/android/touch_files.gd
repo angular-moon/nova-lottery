@@ -84,9 +84,9 @@ func read_document(uri:String,kind:String,brand:Dictionary,music,index:int) -> D
 	DirAccess.remove_absolute(path)
 	return result
 
-func export_csv(uri:String,event:Dictionary) -> String:
+func export_csv(uri:String,event:Dictionary,role_theme:=Files.Portraits.NOVA) -> String:
 	var path:=_path("csv")
-	var issue:=Files.write_template(path) if event.is_empty() else Files.write_results(path,event)
+	var issue:=Files.write_template(path,role_theme) if event.is_empty() else Files.write_results(path,event)
 	if issue:
 		return issue
 	var data:=FileAccess.get_file_as_bytes(path)
@@ -105,5 +105,5 @@ func write_document(uri:String,data:PackedByteArray) -> String:
 	target.close()
 	return "" if ok else "写入失败，请检查可用空间并重试"
 
-static func paste(text:String,existing:=[]) -> Dictionary:
-	return Files.paste_roster(text,existing)
+static func paste(text:String,existing:=[],role_theme:=Files.Portraits.NOVA) -> Dictionary:
+	return Files.paste_roster(text,existing,role_theme)

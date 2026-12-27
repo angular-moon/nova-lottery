@@ -346,7 +346,7 @@ async function testAndroid(source, display) {
     web.afterImport(project);
     const options = display ? ['--audio-driver', 'Dummy', '--fixed-fps', '30'] : ['--headless'];
     const script = path.join(root, 'tests', 'android.gd');
-    runGodot(engine, [...options, '--quit-after', '1800', '--script', script, '--', work],
+    runGodot(engine, [...options, '--quit-after', '2400', '--script', script, '--', work],
       { project, log: path.join(logs, 'android-test.log'), test: 'android' });
     console.log('Android desk and storage' + (display ? ', stage and replay' : '') + ' passed.');
   } finally {

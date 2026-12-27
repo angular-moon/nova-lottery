@@ -2,6 +2,8 @@
 
 「NOVA · 星耀盛典」是用 Godot 开发的年会抽奖程序。桌面版、Android 应用、PC 网页版和手机网页版都可独立[编辑或导入名单](docs/README.md#员工与角色)、设置奖项、彩排、开奖、恢复活动和导出结果。桌面版另支持投影分屏和手机遥控。
 
+新建活动时可选择 NOVA 原版或[凡人修仙传 · 人界篇](docs/fanren.md)。凡人主题包含 [59 套角色造型](preview/fanren-roles.jpg)和特等奖青竹蜂云剑阵。主题只影响形象与演出，详见[素材使用说明](ASSET_LICENSES.md)。
+
 项目源码采用 [MIT 许可证](LICENSE)。内置音乐和音效由 Codex 生成，随 NOVA 免费发行，详见[素材与许可](ASSET_LICENSES.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。参与开发请先阅读[贡献指南](CONTRIBUTING.md)和[安全问题反馈](SECURITY.md)。
 
 桌面版支持 Windows x64、Linux x64 和 macOS（Intel 与 Apple 芯片）。解压对应的 ZIP 即可运行。源码运行可用 Godot 4.8 打开 [project.godot](project.godot) 后按 F5。

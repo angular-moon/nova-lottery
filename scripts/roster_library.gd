@@ -24,16 +24,20 @@ static func validate_title(title: String) -> String:
 static func validate_people(people: Variant) -> String:
 	if not people is Array or people.is_empty() or people.size() > Files.MAX_PEOPLE:
 		return "参与名单需有 1 至 1,024 人"
-	var roster := Files.Roster.new()
-	roster.columns = {"工号":"code", "姓名":"title", "部门":"team", "性别":"sex", "角色编号":"role"}
+	var roster := Files.Roster.new(Files.LIBRARY)
+	roster.columns = {"工号":"code", "姓名":"title", "部门":"team", "性别":"sex", "角色编号":"role", Files.OTHER_ROLE:"backup"}
+	var limit := Files.Portraits.TOTAL + Files.Portraits.NAMES.size()
 	for i in people.size():
 		var p: Variant = people[i]
-		if not p is Dictionary or not p.get("actor") is int or p.actor < 0 or p.actor >= Files.Portraits.TOTAL:
+		if not p is Dictionary or not p.get("actor") is int or p.actor < 0 or p.actor >= limit:
 			return "第 %d 行角色编号有误" % (i + 1)
+		if p.has("other_actor") and (not p.other_actor is int or p.other_actor < 0 or p.other_actor >= limit):
+			return "第 %d 行备用角色编号有误" % (i + 1)
 		for key in ["code", "title", "team", "sex"]:
 			if not p.get(key) is String or p[key].strip_edges() != p[key]:
 				return "第 %d 行人员信息有误" % (i + 1)
-		roster.add_row({"code":p.code, "title":p.title, "team":p.team, "sex":p.sex, "role":str(p.actor+1)}, i+1)
+		var backup := str(p.other_actor+1) if p.has("other_actor") else ""
+		roster.add_row({"code":p.code, "title":p.title, "team":p.team, "sex":p.sex, "role":str(p.actor+1), "backup":backup}, i+1)
 		if roster.issue:
 			return roster.issue
 	return ""
@@ -150,14 +154,16 @@ static func _transfer_issue(rosters: Array, from_json := false) -> String:
 		if item.people.size() > Files.MAX_PEOPLE:
 			return "「%s」超过 1,024 人" % item.title
 		for person in item.people:
-			if not person is Dictionary or person.size() != 5:
+			if not person is Dictionary or person.size() != (6 if person.has("other_actor") else 5):
 				return TRANSFER_INVALID
 			# Godot parses JSON numbers as floats. Never round or coerce a string.
-			if from_json and person.get("actor") is float:
-				var actor: float = person.actor
-				if not is_finite(actor) or actor < 0 or actor >= Files.Portraits.TOTAL or floorf(actor) != actor:
-					return "「%s」中有无效的角色编号" % item.title
-				person.actor = int(actor)
+			if from_json:
+				for field in ["actor", "other_actor"]:
+					if person.get(field) is float:
+						var actor: float = person[field]
+						if not is_finite(actor) or actor < 0 or actor >= Files.Portraits.TOTAL + Files.Portraits.NAMES.size() or floorf(actor) != actor:
+							return "「%s」中有无效的角色编号" % item.title
+						person[field] = int(actor)
 		issue = validate_people(item.people)
 		if issue:
 			return "「%s」%s" % [item.title, issue]
@@ -202,7 +208,7 @@ static func decode_transfer(data: PackedByteArray, filename: String = "") -> Dic
 		while start < data.size() and data[start] in [9, 10, 13, 32]:
 			start += 1
 		if start == data.size() or data[start] != "{".unicode_at(0):
-			var csv := Files.read_csv_bytes(data)
+			var csv := Files.read_csv_bytes(data, Files.LIBRARY)
 			if csv.issue:
 				return {"issue":csv.issue, "rosters":[]}
 			return {"issue":"", "rosters":[{"title":_csv_title(filename), "people":csv.people}]}

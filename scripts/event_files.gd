@@ -2,11 +2,14 @@ extends RefCounted
 
 const Portraits = preload("res://scripts/portraits.gd")
 const COLUMNS := ["工号", "姓名", "部门", "性别", "角色编号"]
+const OTHER_ROLE := "备用角色编号"
+# Shared lists retain their original IDs until the user chooses an event theme.
+const LIBRARY := "library"
 const MAX_PEOPLE := 1024
 const MAX_BYTES := 8 * 1024 * 1024
 
-static func read_roster(path:String) -> Dictionary:
-	var roster := Roster.new()
+static func read_roster(path:String, role_theme:=Portraits.NOVA) -> Dictionary:
+	var roster := Roster.new(role_theme)
 	var ext := path.get_extension().to_lower()
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
@@ -16,15 +19,15 @@ static func read_roster(path:String) -> Dictionary:
 	elif file.get_length() > MAX_BYTES:
 		roster.issue = "名单文件超过 8 MB，请只保留员工表，或另存为 UTF-8 CSV"
 	elif ext == "csv":
-		return read_csv_bytes(file.get_buffer(file.get_length()))
+		return read_csv_bytes(file.get_buffer(file.get_length()), role_theme)
 	elif ext == "xlsx":
 		Workbook.new().read(path, file, roster)
 	else:
 		roster.issue = "请选择 .xlsx 文件或 UTF-8 编码的 .csv 文件"
 	return roster.result()
 
-static func read_csv_bytes(data:PackedByteArray) -> Dictionary:
-	var roster := Roster.new()
+static func read_csv_bytes(data:PackedByteArray, role_theme:=Portraits.NOVA) -> Dictionary:
+	var roster := Roster.new(role_theme)
 	if data.is_empty():
 		roster.issue = "名单文件为空"
 	elif data.size() > MAX_BYTES:
@@ -35,10 +38,10 @@ static func read_csv_bytes(data:PackedByteArray) -> Dictionary:
 
 # A draft edit uses the same validation and portrait assignment as a file row.
 # Keep the original array intact until the entire change has passed validation.
-static func edit_person(people:Array, index:int, values:Dictionary) -> Dictionary:
+static func edit_person(people:Array, index:int, values:Dictionary, role_theme:=Portraits.NOVA) -> Dictionary:
 	if index < 0 or index > people.size():
 		return {"issue":"未找到要编辑的人员", "people":[]}
-	var roster := Roster.new(people, index)
+	var roster := Roster.new(role_theme, people, index)
 	roster.columns = {"工号":"code", "姓名":"title", "部门":"team", "性别":"sex", "角色编号":"role"}
 	var row := values.duplicate()
 	for key in roster.columns.values():
@@ -57,13 +60,19 @@ static func edit_person(people:Array, index:int, values:Dictionary) -> Dictionar
 	if index == people.size():
 		updated.append(roster.people[0])
 	else:
-		updated[index] = roster.people[0]
+		var person:Dictionary = roster.people[0]
+		# Editing a name or department must not reset the other theme's role.
+		if not person.has("other_actor") and people[index].has("other_actor"):
+			var other:int = people[index].other_actor
+			if not person.sex or person.sex == Portraits.gender(other):
+				person.other_actor = other
+		updated[index] = person
 	return {"issue":"", "people":updated}
 
-static func paste_roster(text:String, existing:=[]) -> Dictionary:
+static func paste_roster(text:String, existing:=[], role_theme:=Portraits.NOVA) -> Dictionary:
 	if text.length() > MAX_BYTES or text.to_utf8_buffer().size() > MAX_BYTES:
 		return {"issue":"名单超过 8 MB，请只粘贴员工名单"}
-	var roster := Roster.new(existing)
+	var roster := Roster.new(role_theme, existing)
 	var index := 0
 	var width := 0
 	for line in text.replace("\r\n","\n").replace("\r","\n").split("\n"):
@@ -92,7 +101,15 @@ static func paste_roster(text:String, existing:=[]) -> Dictionary:
 		return {"issue":"请每行填写一位参与人的姓名"}
 	return {"issue":"", "people":existing + roster.people}
 
-static func write_template(path:String) -> String:
+static func write_template(path:String, role_theme:=Portraits.NOVA) -> String:
+	if role_theme==Portraits.FANREN:
+		return _save(path, [
+			COLUMNS,
+			["0012", "苏知远", "研发中心", "男", "49"],
+			["0013", "林雨桐", "设计中心", "女", "50"],
+			["0014", "何云舒", "运营中心", "女", "51"],
+			["0015", "叶星辰", "产品部", "", "52"],
+		], 0)
 	return _save(path, [
 		COLUMNS,
 		["0012", "苏知远", "研发中心", "男", "01"],
@@ -152,13 +169,15 @@ static func _save(path:String, rows:Array, code_index:int) -> String:
 	return ""
 
 class Roster:
+	var role_theme:String
 	var columns := {}
 	var people := []
 	var issue := ""
 	var used := {}
 	var _next := 1
 
-	func _init(existing:=[], exclude:=-1):
+	func _init(theme:=Portraits.NOVA, existing:=[], exclude:=-1):
+		role_theme = theme
 		for i in existing.size():
 			if i != exclude:
 				used[existing[i].code] = 0
@@ -244,7 +263,7 @@ class Roster:
 		if columns.is_empty():
 			for i in row:
 				var name:String = row[i].strip_edges()
-				if name in COLUMNS:
+				if name in COLUMNS or name == OTHER_ROLE:
 					if columns.has(name):
 						issue = "第 %d 行表头重复，发现多个「%s」列" % [index, name]
 						return
@@ -279,17 +298,32 @@ class Roster:
 		if sex not in ["男", "女", ""]:
 			issue = "第 %d 行性别请填写男、女或留空" % index
 			return
-		var actor := Portraits.choose(code, sex)
+		var actor := Portraits.choose(code, sex, role_theme)
+		var limit := Portraits.TOTAL + Portraits.NAMES.size()
 		if selected:
-			if not selected.is_valid_int() or selected.length() > 8 or selected.to_int() < 1 or selected.to_int() > Portraits.TOTAL:
-				issue = "第 %d 行角色编号应为 1 至 48" % index
+			var last := limit if role_theme in [Portraits.FANREN, LIBRARY] else Portraits.TOTAL
+			if not selected.is_valid_int() or selected.length() > 8 or selected.to_int() < 1 or selected.to_int() > last:
+				issue = "第 %d 行角色编号应为 1 至 %d" % [index, last]
 				return
 			actor = selected.to_int() - 1
 			if sex and Portraits.gender(actor) != sex:
 				issue = "第 %d 行角色与性别不匹配" % index
 				return
+		var person := {"code":code, "title":title, "team":team, "sex":sex, "actor":actor}
+		var backup:String = row.get(columns.get(OTHER_ROLE, -1), "").strip_edges()
+		if backup:
+			if not selected or not backup.is_valid_int() or backup.length() > 8 or backup.to_int() < 1 or backup.to_int() > limit:
+				issue = "第 %d 行备用角色编号有误" % index
+				return
+			var other := backup.to_int() - 1
+			if (other < Portraits.TOTAL) == (actor < Portraits.TOTAL) or (sex and Portraits.gender(other) != sex):
+				issue = "第 %d 行备用角色与名单不匹配" % index
+				return
+			person.other_actor = other
+		if role_theme == Portraits.FANREN and actor < Portraits.TOTAL:
+			person = Portraits.for_theme([person], role_theme)[0]
 		used[code] = index
-		people.append({"code":code, "title":title, "team":team, "sex":sex, "actor":actor})
+		people.append(person)
 
 # Draft import reads the first tab. Library transfers use the same workbook,
 # shared strings and number formats, with an independent Roster for each tab.

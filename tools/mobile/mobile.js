@@ -6,10 +6,10 @@ const esc = val => String(val ?? '').replace(/[&<>"']/g, c =>
 const grades = ['SP','UR','SSR','SR'];
 const excelMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const motions = ['星轨汇聚','双星螺旋','流星飞雨','新星迸发'];
-const draft = {title:'星耀盛典', brand:'NOVA', message:'', logo:'', motion:0, people:[], prizes:[]};
+const draft = {title:'星耀盛典', brand:'NOVA', message:'', logo:'', roleTheme:'nova', motion:0, people:[], prizes:[]};
 let defaults, summary, archives = [], savedRosters = [], stage, info, page, edited = false, busy = false;
 let enabled = false, music = 35, sfx = 80, timer, submitAction;
-let channel, response, transferLimits;
+let channel, response, transferLimits, roleRanges;
 const button = (a, label, cls = '', attrs = '') =>
   '<button type="button" class="'+cls+'" data-action="'+a+'" '+attrs+'>'+label+'</button>';
 const options = (items, selected, offset=0) => items.map((v,i) =>
@@ -61,9 +61,10 @@ async function run(fn) {
   finally { busy = false; }
 }
 window.NovaPhone = {
-  connectGame(fn, initial, bytes, rosters, people) {
+  connectGame(fn, initial, bytes, rosters, people, novaCount, fanrenCount) {
     channel = fn;
     transferLimits = {bytes,rosters,people};
+    roleRanges = {nova:[1,novaCount],fanren:[novaCount+1,novaCount+fanrenCount]};
     defaults = JSON.parse(initial);
     draft.prizes = defaults.map(p=>({...p}));
     $('loading').hidden = true;
@@ -128,6 +129,7 @@ function draftPage() {
   route('draft',
     '<div class="sectionHead"><h1>新建活动</h1>'+button('brand','品牌设置','link')+'</div>'+
     '<label class="entry"><span>活动名称</span><input id="title" maxlength="32" value="'+esc(draft.title)+'"></label>'+
+    '<label class="entry"><span>角色主题</span><select id="roleTheme"><option value="nova">NOVA 原版</option><option value="fanren">凡人修仙传 · 人界篇</option></select></label>'+
     '<div class="sectionHead"><h2>参与名单</h2><div>'+button('paste','粘贴名单','link')+button('addPerson','＋ 添加人员','link',count>=1024?'disabled':'')+'</div></div>'+
     '<div class="box">'+(count?'<div class="roster">'+button('people','<b>'+count+' 人 · 编辑名单</b><small>'+esc(draft.source)+'</small>','grow')+
       button('saveRoster','保存名单','sub')+'</div>':'')+
@@ -139,6 +141,17 @@ function draftPage() {
     (count?'正式活动仅保存在当前手机浏览器，请及时导出结果。':'无需导入即可使用 1,000 位虚拟员工彩排。')+'</p>',
     button('practice','进入彩排','sub')+button('create','创建正式活动','gold',count?'':'disabled'));
   $('title').oninput = e=>draft.title=e.target.value;
+  $('roleTheme').value = draft.roleTheme;
+  $('roleTheme').onchange = e=>{
+    const roleTheme=e.target.value;
+    e.target.value=draft.roleTheme;
+    run(async()=>{
+      const result=await send('change_theme',{roleTheme});
+      draft.people=result.people;
+      draft.roleTheme=roleTheme;
+      e.target.value=roleTheme;
+    });
+  };
   $('motion').onchange = e=>draft.motion=+e.target.value;
   prizesHTML();
 }
@@ -319,7 +332,7 @@ async function exportRosters(items) {
 }
 async function useRoster(item) {
   const load=async()=>{
-    applyRoster(await send('load_roster',{record:await readRoster(item)}),item.key);
+    applyRoster(await send('load_roster',{record:await readRoster(item),roleTheme:draft.roleTheme}),item.key);
   };
   if (!draft.people.length) return load();
   sheet('替换当前名单','<p>选用「'+esc(item.key)+'」（'+esc(item.count)+' 人）将替换草稿中的 '+draft.people.length+' 人。尚未保存的名单修改将丢失。</p>',
@@ -340,15 +353,16 @@ function rosterList(people) {
 }
 function editPerson(i) {
   const p = draft.people[i];
+  const [first,last] = roleRanges[draft.roleTheme];
   sheet(p?'编辑人员':'添加人员',
     '<label>姓名<input required maxlength="64" name="title" value="'+esc(p?.title)+'" placeholder="必填"></label>'+
     '<label>工号<input maxlength="64" name="code" value="'+esc(p?.code)+'" '+(p?'required':'placeholder="留空自动编号"')+'></label>'+
     '<label>部门<input maxlength="128" name="team" value="'+esc(p?.team)+'" placeholder="选填"></label>'+
     '<div class="split"><label>性别<select name="sex"><option value="">不填</option>'+
     ['男','女'].map(s=>'<option '+(s===p?.sex?'selected':'')+'>'+s+'</option>').join('')+'</select></label>'+
-    '<label>角色编号 1–48<input type="number" inputmode="numeric" name="role" min="1" max="48" placeholder="自动分配" value="'+(p?p.actor+1:'')+'"></label></div>'+
+    '<label>角色编号 '+first+'–'+last+'<input type="number" inputmode="numeric" name="role" min="'+first+'" max="'+last+'" placeholder="自动分配" value="'+(p?p.actor+1:'')+'"></label></div>'+
     (p?button('removePerson','删除此人','danger','data-i="'+i+'"'):''),
-    p?'保存修改':'添加人员',async f=>applyRoster(await send('edit_person',{index:i,person:Object.fromEntries(f)})));
+    p?'保存修改':'添加人员',async f=>applyRoster(await send('edit_person',{index:i,person:Object.fromEntries(f),roleTheme:draft.roleTheme})));
 }
 function editPrize(i) {
   const p = draft.prizes[i] || {name:'',quota:1,batch:1,gift:'',motion:-1,teams:[],tier:3,allow_repeat:false};
@@ -411,7 +425,7 @@ async function begin(practice) {
   if (!practice && !draft.people.length) throw Error('请先添加人员或导入名单');
   if (!practice) await mobileDB.list();
   await send('create',{practice,title:draft.title.trim(),brand:draft.brand,message:draft.message,
-    prizes:draft.prizes,motion:draft.motion});
+    prizes:draft.prizes,motion:draft.motion,roleTheme:draft.roleTheme});
 }
 async function historyPage() {
   archives=await mobileDB.list();
@@ -441,7 +455,7 @@ function summaryPage(data) {
     button('export','导出明细','sub')+button('resume',data.pending?'重播原结果':'继续抽奖','gold'));
 }
 async function download(template) {
-  const data=await send(template?'template':'export');
+  const data=await send(template?'template':'export',{roleTheme:draft.roleTheme});
   downloadFile(decodeBase64(data.csv),'text/csv;charset=utf-8',template?'NOVA-名单模板.csv':'NOVA-中奖明细-'+summary.key.slice(0,8)+'.csv');
 }
 function decodeBase64(data) {
@@ -523,7 +537,7 @@ async function action(name,i) {
       sheet('粘贴名单','<p>每行一人，填写姓名即可。也可以直接粘贴含工号、姓名表头的 Excel 表格。</p>'+
         (draft.people.length?'<label class="check"><input type="checkbox" name="replace">替换现有名单（默认追加）</label>':'')+
         '<textarea name="names" rows="7" required placeholder="林雨桐\n何沐阳\n叶星辰"></textarea>','导入名单',
-        async f=>applyRoster(await send('paste',{text:f.get('names'),replace:f.has('replace')}),'粘贴名单'));
+        async f=>applyRoster(await send('paste',{text:f.get('names'),replace:f.has('replace'),roleTheme:draft.roleTheme}),'粘贴名单'));
       break;
     case 'addPerson': editPerson(draft.people.length); break;
     case 'editPerson': editPerson(i); break;
@@ -562,7 +576,7 @@ async function action(name,i) {
       if(summary.pending) sheet('包含未揭晓结果','<p>导出文件包含已锁定但尚未确认的中奖人。</p>','继续导出',()=>download(false));
       else await download(false); break;
     case 'new':
-      Object.assign(draft,{title:'星耀盛典',brand:'NOVA',message:'',logo:'',motion:0,people:[],source:''},await send('new'));
+      Object.assign(draft,{title:'星耀盛典',brand:'NOVA',message:'',logo:'',roleTheme:'nova',motion:0,people:[],source:''},await send('new'));
       edited=false; draftPage(); break;
     case 'copy': Object.assign(draft,await send('copy'),{source:'复用名单'}); edited=true; draftPage(); break;
     case 'changeMotion':

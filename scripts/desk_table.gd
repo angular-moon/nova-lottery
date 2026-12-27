@@ -10,7 +10,7 @@ signal edit_requested(index: int)
 enum View { DRAFT, ARCHIVES, ROSTER, RESULTS }
 const ROWS_PER_PAGE := 4
 const COLUMNS := {
-	View.DRAFT: [["工号", 0], ["姓名", 98], ["部门", 208], ["角色", 348]],
+	View.DRAFT: [["工号", 0], ["姓名", 98], ["部门", 208], ["角色", 324]],
 	View.ARCHIVES: [["活动名称", 0], ["保存时间", 731], ["存档编号", 1144]],
 	View.ROSTER: [["序号", 0], ["工号", 172], ["姓名", 518], ["部门", 888], ["角色", 1411]],
 	View.RESULTS: [["轮次", 0], ["姓名", 110], ["工号", 326], ["部门", 584], ["奖项", 860], ["开奖时间", 1122], ["状态", 1406]]
@@ -128,9 +128,14 @@ func _archive_row(record: Dictionary, y: float):
 
 func _person_row(idx: int, person: Dictionary, y: float):
 	var role := "%02d  %s" % [person.actor + 1, person.sex]
+	const Portraits = preload("res://scripts/portraits.gd")
+	if person.actor >= Portraits.TOTAL:
+		role = Portraits.NAMES[person.actor-Portraits.TOTAL]
 	if _view == View.DRAFT:
-		for cell in [[person.code, 0, 90], [person.title, 98, 102], [person.team, 208, 132], [role, 348, 76]]:
+		for cell in [[person.code, 0, 90], [person.title, 98, 102], [person.team, 208, 108]]:
 			caption(cell[0], cell[1], y, cell[2], 44, 21, WHITE)
+		var point := mini(21, 100 / role.length()) if person.actor >= Portraits.TOTAL else 21
+		caption(role, 324, y, 100, 44, point, WHITE)
 		var edit := action("编辑", 426, y, 72, 44, edit_requested.emit.bind(idx), "text", 20)
 		edit.add_theme_color_override("font_color", GOLD)
 		edit.tooltip_text = "编辑或移除「%s」" % person.title

@@ -24,7 +24,7 @@ func choose_file(task:String):
 	var path_:="/tmp/"+name_
 	var issue:=""
 	if task=="template":
-		issue=Files.write_template(path_)
+		issue=Files.write_template(path_,role_theme)
 	else:
 		issue=refresh_current()
 		if not issue:

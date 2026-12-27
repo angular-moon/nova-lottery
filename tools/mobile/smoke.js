@@ -80,6 +80,9 @@ async function main() {
     console.log(engine,browser.version(),profile.viewport);
     await page.goto(url);
     await page.locator('#desk').waitFor({timeout:software ? 90000 : 35000});
+    const fanren = process.env.NOVA_TEST_THEME === 'fanren';
+    const theme = page.locator('#roleTheme');
+    if (fanren) await theme.selectOption('fanren');
     await snap('home');
     console.log('boot',await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio,canvas.width,canvas.height]));
     if(practice) {
@@ -196,12 +199,21 @@ async function main() {
     assert.match(template.suggestedFilename(),/\.csv$/);
     const buffer=fs.readFileSync(await template.path());
     assert.match(buffer.toString('utf8'),/工号,姓名,部门/);
+    if (fanren) assert.match(buffer.toString('utf8'),/男,49/);
     await previewFile({name:'临时名单.csv',mimeType:'text/csv',buffer});
     assert.match(await page.locator('#fields').innerText(),/临时名单/);
     assert.deepEqual(await page.locator('#submitBar button').allTextContents(),['确认导入','导入并选用']);
     await importAndUse.tap();
     await btn('people').filter({hasText:'4 人'}).waitFor();
     assert.match(await btn('people').innerText(),/临时名单/);
+    if (fanren) {
+      await theme.selectOption('nova');
+      await theme.selectOption('fanren');
+      await tap('people');
+      await tap('editPerson',0);
+      assert.equal(await page.locator('[name=role]').inputValue(),'49');
+      await tap('close');
+    }
     await tap('library');
     await removeFromLibrary('临时名单');
     const roster=Array.from({length:24},(_,i)=>String(1+i).padStart(4,'0')+',星辰'+(i+1)+','+(i%2?'产品部':'设计部'));
@@ -223,7 +235,7 @@ async function main() {
     await page.locator('#query').fill(await btn('editPerson',23).locator('b').textContent());
     await tap('editPerson',23);
     const role=await page.locator('[name=role]').inputValue();
-    assert.ok(+role>=1 && +role<=48);
+    assert.ok(fanren ? +role>=49 && +role<=107 : +role>=1 && +role<=48);
     await personName.fill('星辰 · 校对');
     await submit();
     await closed();
@@ -263,6 +275,7 @@ async function main() {
     assert.ok(winners.length);
     console.log('winners',winners);
     await page.reload();
+    if (fanren) await theme.selectOption('fanren');
     await tap('library');
     await tap('useRoster',0);
     await btn('people').filter({hasText:'24 人'}).waitFor();
@@ -298,6 +311,10 @@ async function main() {
     await tap('close');
     const confirmed=await csv(false);
     assert.equal(locked,confirmed);
+    if (fanren) for (const row of locked.trimEnd().split('\n').slice(1)) {
+      const actor = Number(row.split(',')[8]);
+      assert.ok(Number.isInteger(actor) && actor >= 49 && actor <= 107);
+    }
     for (const name of winners) assert.ok(locked.includes(name) && confirmed.includes(name));
     await btn('void').first().tap();
     await page.locator('[name=reason]').fill('未到场');
@@ -322,6 +339,7 @@ async function main() {
     await phase('idle');
     await tap('exit');
     await tap('copy');
+    assert.equal(await theme.inputValue(),fanren?'fanren':'nova');
     await tap('people');
     await tap('editPerson',23);
     assert.equal(await page.locator('[name=role]').inputValue(),role);

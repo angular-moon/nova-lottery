@@ -5,6 +5,8 @@ const GALLERY := Rect2(1442,46,174,60)
 const RETURN := Rect2(1676,46,184,60)
 const SHUFFLE := Rect2(1458,46,196,60)
 const COMPARE := Rect2(1252,46,184,60)
+const FANREN_PREV := Vector2(680,157)
+const FANREN_NEXT := Vector2(1240,157)
 const GOLD := Color("ffdd9d")
 const PEARL := Color("fff3ce")
 const WHITE := Color("e6eeff")
@@ -76,6 +78,11 @@ func hit(m:Vector2=get_local_mouse_position()) -> String:
 			if stage.collection.hovered(m)>=0:
 				return "choose"
 			return ""
+		if stage.library.fanren:
+			if m.distance_to(FANREN_PREV)<34.:
+				return "style_back"
+			if m.distance_to(FANREN_NEXT)<34.:
+				return "style"
 		if right(SHUFFLE).has_point(m):
 			return "style"
 		if right(COMPARE).has_point(m):
@@ -270,7 +277,7 @@ func prize_heading(interactive:bool):
 		if interactive:
 			var key := "prev" if side==-1 else "next"
 			arrow(HOT[key].get_center(),side,hover==key)
-	label(Grades.RARITY[pool.tier]+"  ·  "+Grades.NAMES[pool.tier],960,85,21,Color(Grades.METALS[pool.tier]),font,4.)
+	label(Grades.RARITY[pool.tier]+"  ·  "+Grades.effect_name(pool.tier,stage.library.fanren),960,85,21,Color(Grades.METALS[pool.tier]),font,4.)
 	label(pool.PRIZES[pool.prize],960,152,mini(70,325/pool.PRIZES[pool.prize].length()),PEARL,font,5.)
 	if stage.session:
 		var spec:Dictionary=stage.session.data.prizes[pool.prize]
@@ -341,7 +348,7 @@ func collection_page():
 	var detail:bool=gallery.focus>=0
 	var comparing:bool=gallery.comparison>=0
 	var title := "中奖名单" if wall else ("四档对比" if comparing else "闪卡图鉴")
-	label(title,960,89,49,PEARL,font,10.)
+	label(title,960,89,54 if stage.library.fanren else 49,PEARL,stage.library.calligraphy if stage.library.fanren else font,10.)
 	for s in [-1,1]:
 		twinkle(Vector2(960+s*167,92),10,GOLD)
 		line(Vector2(960+s*187,92),Vector2(960+s*258,92),Color(GOLD,.45))
@@ -371,6 +378,9 @@ func collection_page():
 				arrow(Vector2(1144,982),1,hover=="page_right")
 			label("%d  /  %d"%[gallery.page+1,pages],960,982,24,WHITE,latin,3.)
 	else:
+		if stage.library.fanren:
+			fanren_page(comparing)
+			return
 		var heading := "%s    %02d / 12"%[gallery.library.SERIES[gallery.sheet%3],gallery.sheet+1]
 		if comparing:
 			heading="%s    角色 %02d  ·  %s"%[gallery.library.SERIES[(gallery.comparison/4)%3],gallery.comparison+1,gallery.library.gender(gallery.comparison)]
@@ -391,15 +401,46 @@ func collection_page():
 			instructions="滚轮切换角色   ·   右键返回图鉴   ·   左键选择奖项"
 		label(instructions,960,989,25,WHITE,small,2.)
 
+func fanren_page(comparing:bool):
+	var gallery=stage.collection
+	var title:="凡人修仙传  ·  人界篇    %02d / %02d"%[gallery.sheet+1,gallery.sheet_count()]
+	if comparing:
+		title="编号 %d  ·  %s"%[gallery.comparison+1,stage.library.NAMES[gallery.comparison-stage.library.first]]
+	arrow(FANREN_PREV,-1,hover=="style_back")
+	arrow(FANREN_NEXT,1,hover=="style")
+	label(title,960,157,Brand.fit(stage.library.calligraphy,title,27,416),GOLD,stage.library.calligraphy,2.)
+	for i in gallery.count():
+		var x:float=gallery.slot(i).x
+		var index:int=pool.prize_for_style(i)
+		var prize:String=pool.PRIZES[index] if index>=0 else "特效预览"
+		var text:String=Grades.RARITY[i]+"  ·  "+prize
+		var tint:=Color(Grades.METALS[i]) if index>=0 else SUB
+		var size:=Brand.fit(font,text,29,312)
+		label(text,x,878,size,tint,font,1.)
+		if comparing:
+			var duration:float=Grades.INTRO[i]+Grades.REVEAL[i]
+			label("%s  ·  %.1f 秒"%[Grades.effect_name(i,true),duration],x,928,23,WHITE,small,2.)
+		else:
+			var actor:int=gallery.cards[i].actor
+			label("编号 %d  ·  %s"%[actor+1,stage.library.gender(actor)],x,928,22,SUB,small,2.)
+		if i==pool.tier:
+			var w:float=font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x*.5+26.
+			twinkle(Vector2(x-w,878),9,tint)
+			twinkle(Vector2(x+w,878),9,tint)
+	var instructions:="滚轮或 Tab 翻页   ·   右键对比四档   ·   左键选择奖项"
+	if comparing:
+		instructions="滚轮或 Tab 切换角色   ·   右键返回图鉴   ·   左键选择奖项"
+	label(instructions,960,1002,24,WHITE,small,2.)
+
 func win_header(t:float):
 	var rank:int=pool.tier
 	var tint:=Color(Grades.METALS[rank])
-	label(Grades.RARITY[rank]+"  ·  "+Grades.NAMES[rank],960,43,22,tint,font,4.)
+	label(Grades.RARITY[rank]+"  ·  "+Grades.effect_name(rank,stage.library.fanren),960,43,22,tint,font,4.)
 	label(pool.PRIZES[pool.prize],960,103,mini(58,312/pool.PRIZES[pool.prize].length()),PEARL,font,5.)
 	for s in [-1,1]:
 		twinkle(Vector2(960+209*s,105),11.,tint)
 		line(Vector2(960+s*225,105),Vector2(960+s*296,105),Color(tint,.6))
-	if rank==0:
+	if rank==0 and not stage.library.fanren:
 		draw_set_transform(Vector2(960,181+sin(t*2.)*4.),sin(t*1.64)*.044)
 		var pts:=[Vector2(-58,-19),Vector2(-25,1),Vector2(0,-31),Vector2(25,1),Vector2(58,-19),Vector2(43,17),Vector2(-43,17)]
 		draw_polygon(PackedVector2Array(pts),PackedColorArray([PEARL,GOLD,Color.WHITE,GOLD,PEARL,GOLD,Color("e48323")]))

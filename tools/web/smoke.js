@@ -89,11 +89,17 @@ async function run(channel) {
     await page.bringToFront();
     await wait(350);
     await click(1200,76); await wait(420); await shot('settings'); await click(1710,74); await wait(400);
+    const fanren = process.env.NOVA_TEST_THEME === 'fanren';
+    const selectFanren = async () => {
+      await click(1450,194); await wait(360); await click(1230,563); await wait(420);
+    };
+    if (fanren) await selectFanren();
     await click(260,735); await wait(420); await shot('empty-library');
     const template = await download(810,390,'sample');
+    if (fanren) assert.match(template, /男,49/);
     assert.match(template, /工号,姓名,部门/);
     await click(1370,390);
-    const rows = Array.from({length:24},(_,i) => [(1000+i), '测试员工'+(i+1), '演示组','',''].join(','));
+    const rows = Array.from({length:24},(_,i) => [(1000+i), '测试员工'+(i+1), '演示组','',fanren && i===0 ? '107' : ''].join(','));
     const csv = [template.split('\n')[0].trim(), ...rows].join('\n');
     await wait(800);
     await click(495,735); await wait(420);
@@ -116,6 +122,7 @@ async function run(channel) {
     await saved(2,true);
     assert.equal(await hasRevision(1),false,'Saving a roster must not create an event');
     await page.reload(); await ready();
+    if (fanren) await selectFanren();
     await click(260,735); await wait(480); await shot('library');
     await click(1125,550); await wait(420);
     const file = await download(710,623,'roster','.json');
@@ -124,6 +131,7 @@ async function run(channel) {
     assert.equal(transfer.rosters.length,1);
     if (!process.argv[3]) assert.equal(transfer.rosters[0].title,'Guests');
     assert.ok(transfer.rosters[0].people.length);
+    if (fanren && !process.argv[3]) assert.equal(transfer.rosters[0].people[0].actor,106);
     await wait(450);
     const [picker] = await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),click(1010,390)]);
     await picker.setFiles({name:'跨设备名单.json',mimeType:'application/json',buffer:Buffer.from(file)});
@@ -150,6 +158,9 @@ async function run(channel) {
     await wait(500); await click(1000,455); await wait(520); await shot('loaded');
     await click(1600,904); await wait(420); await shot('check');
     await click(1174,692); await saved(1); await wait(7000, 12); await shot('formal');
+    if (fanren) {
+      await key('g'); await wait(1000); await shot('gallery'); await key('Escape'); await wait(400);
+    }
     await key('Space'); await wait(1900, 9); await shot('spin'); await key('Space');
     await saved(2);
     // On Chrome, reload during the reveal to test recovery of an interrupted draw.
@@ -176,6 +187,10 @@ async function run(channel) {
     assert.match(amended, /作废,[^,]+,void-test/);
     const records = amended.trimEnd().split('\n').slice(1);
     assert.equal(records.length,8);
+    if (fanren) for (const row of records) {
+      const actor = Number(row.split(',')[8]);
+      assert.ok(Number.isInteger(actor) && actor >= 49 && actor <= 107);
+    }
     assert.equal(new Set(records.map(row=>row.split(',')[5])).size,8);
     assert.deepEqual(errors, []);
     console.log('PASS import / lock / reload / replay / confirm / void / redraw / export');

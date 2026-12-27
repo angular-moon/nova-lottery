@@ -1,6 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded;
 #include "res://shaders/noise.gdshaderinc"
+uniform bool fanren=false;
 uniform float clock;
 uniform float power;
 uniform float dim;
@@ -58,7 +59,7 @@ void fragment(){
     }
     // Both impacts stay local to the award. Preserve the dark surround for
     // the audience and keep the portraits readable during the second one.
-    if(blast>0. && phase<1.5){
+    if(blast>0. && phase<1.5 && !(fanren && tier<.5)){
         float radius=.67*(1.-exp(-phase*2.55));
         float trail=abs(r-radius);
         float wave=0.;
@@ -90,6 +91,32 @@ void fragment(){
     if(victory>0.){
         float rays=pow(noise2(vec2(a*17.+clock*.29,8.)),3.);
         hot+=victory*(.14+rays*.36)*exp(-r*3.6)*smoothstep(.19,.32,r);
+    }
+    if(fanren && tier<.5){
+        if(phase>0. && phase<1.08){
+            // Briefly pull in the light, then send a pressure front
+            // along the twelve streams. The flip remains a separate hit.
+            float charge=smoothstep(.17,.445,phase)*(1.-smoothstep(.445,.60,phase));
+            alpha+=charge*.19*smoothstep(.12,.55,r);
+            hot+=charge*(1.13*exp(-r*28.)+.29*exp(-abs(p.y)*327.-abs(p.x)*9.));
+            float t=max(0.,phase-.49);
+            float fire=smoothstep(.47,.538,phase)*exp(-t*8.4);
+            float radius=.069+.79*(1.-exp(-t*5.8));
+            float d=r-radius;
+            float energy=pow(.5+.5*cos(a*12.+3.2),4.);
+            float ray=pow(noise2(vec2(a*76.,.17)),4.);
+            hot+=fire*(exp(-abs(d)*266.)+exp(-abs(d)*28.)*.56)*(.52+energy+ray);
+            hot+=fire*(1.65*exp(-r*17.6)+1.16*exp(-abs(p.y)*226.-abs(p.x)*5.));
+            hot+=fire*(energy*.42+ray*1.28)*exp(-r*3.6);
+        }
+        float mask=1.-smoothstep(.10,.27,abs(p.x));
+        // Reserve a softer strip behind the branding and show controls.
+        if(p.y<0.) mask=max(mask,.81*smoothstep(.31,.45,-p.y));
+        float hud=smoothstep(1.76,2.13,phase)*mask;
+        alpha=mix(alpha,.94,hud*smoothstep(.29,.395,abs(p.y)));
+        hot*=1.-.75*hud*smoothstep(.29,.395,abs(p.y));
+        float thunder=smoothstep(1.57,1.61,phase)*(1.-smoothstep(1.61,1.95,phase));
+        tone=mix(vec3(.044,.89,.47),vec3(1.,.79,.27),max(.82*max(pulse,thunder),smoothstep(.49,.54,phase)*(1.-smoothstep(.54,.67,phase))));
     }
     vec3 flare=mix(tone,vec3(1.,1.,.94),smoothstep(.42,1.21,hot));
     COLOR=vec4(mix(col,flare,clamp(hot/max(.001,alpha+hot),0.,1.)),clamp(alpha+hot,0.,1.));

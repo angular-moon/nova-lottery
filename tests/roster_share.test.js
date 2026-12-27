@@ -101,6 +101,23 @@ test('only the local desk can prepare one bounded NOVA roster on a local private
   assert.equal(receivers.length, 0);
 });
 
+test('sharing preserves both themes and rejects invalid or unrelated person fields', async t => {
+  const { control, start } = await fixture(t);
+  const encode = people => JSON.stringify({ ...packet, rosters: [{ ...roster, people }] });
+  for (const change of [{ actor: 107 }, { actor: -1 }, { actor: 48.5 }, { actor: '49' },
+    { other_actor: 47 }, { actor: 48, other_actor: 106 }, { other_actor: 107 }, { other_actor: '48' },
+    { other_actor: null }, { history: [] }, { other_actor: 48, history: [] }]) {
+    const bad = encode([{ ...person, ...change }]);
+    assert.equal((await control('start', { ip, code, payload: bad })).status, 400);
+  }
+  const data = encode([{ ...person, actor: 48 }, { ...person, code: '002', other_actor: 48 },
+    { ...person, code: '003', actor: 106, other_actor: 47, sex: '' }]);
+  const host = await start({ payload: data });
+  const response = await request(host, '/roster', 'POST', { Origin: mobile, 'X-Nova-Key': code });
+  assert.equal(response.status, 200);
+  assert.equal(response.text, data);
+});
+
 test('receiver serves a fixed page, releases one full response and retires its code', async t => {
   const { control, start, receivers } = await fixture(t);
   const large = payload + ' '.repeat(2 ** 21 - Buffer.byteLength(payload));

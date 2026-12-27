@@ -2,6 +2,7 @@ extends "res://scripts/touch_ui.gd"
 
 const Session=preload("res://scripts/event_session.gd")
 const Files=preload("res://scripts/event_files.gd")
+const Portraits=preload("res://scripts/portraits.gd")
 const Library=preload("res://scripts/roster_library.gd")
 const Store=preload("res://scripts/event_store.gd")
 const Pool=preload("res://scripts/draw_pool.gd")
@@ -27,6 +28,7 @@ var choosing:=false
 var title:=Brand.DEFAULT_TITLE
 var brand:=Brand.defaults()
 var people:=[]
+var role_theme:=Portraits.NOVA
 var prizes:=Session.defaults()
 var edited:=false
 var motion:=0
@@ -127,12 +129,20 @@ func draft(keep_position:=false):
 	var roster:=column(box(body,9),4)
 	if people:
 		line=row(roster)
-		button(line,"%d 人 · 编辑名单"%people.size(),roster_list.bind(people),"soft",true)
+		button(line,"%d 人 · 编辑名单"%people.size(),func():roster_list(people),"soft",true)
 		button(line,"保存名单",save_roster_sheet,"link")
 	line=row(roster)
 	button(line,"名单库",roster_library,"soft" if people else "main",true,16)
 	button(line,"粘贴名单",paste_sheet,"link")
 	label(roster,"在名单库中导入 Excel / CSV 或扫码接收。",13,MUTED,true)
+	line=row(body)
+	label(line,"角色主题",15,MUTED)
+	var themes:=Portraits.THEME_NAMES.keys()
+	var selector:=select(line,Portraits.THEME_NAMES.values(),themes.find(role_theme))
+	selector.name="RoleTheme"
+	selector.item_selected.connect(func(index:int):
+		role_theme=themes[index]
+		people=Portraits.for_theme(people,role_theme))
 	var total:=0
 	for spec in prizes:
 		total+=spec.quota
@@ -188,7 +198,7 @@ func paste_sheet():
 	label(fields,"每行填写一个姓名，自动分配工号。也可以粘贴含工号、姓名表头的 Excel 表格。",15,MUTED,true)
 	var replace:=toggle(fields,"替换现有名单（默认追加）",false) if people else null
 	submit.pressed.connect(func():
-		import_result(Documents.paste(text.text,[] if replace and replace.button_pressed else people)))
+		import_result(Documents.paste(text.text,[] if replace and replace.button_pressed else people,role_theme)))
 	var area:=fields.get_parent() as ScrollContainer
 	var fit:=func():text.custom_minimum_size.y=clampf(area.size.y,48.,235.)
 	area.resized.connect(fit)
@@ -213,7 +223,10 @@ func edit_person(index:int):
 	var line:=row(fields)
 	var sexes:=["","男","女"]
 	var sex:=select(group(line,"性别"),["未填写","男","女"],sexes.find(person.get("sex","")))
-	var role:=entry(group(line,"角色编号 · 1 至 48"),"" if adding else str(person.actor+1),"留空自动分配",8,true)
+	var limits:="1 至 %d"%Portraits.TOTAL
+	if role_theme==Portraits.FANREN:
+		limits="%d 至 %d"%[Portraits.TOTAL+1,Portraits.TOTAL+Portraits.NAMES.size()]
+	var role:=entry(group(line,"角色编号 · "+limits),"" if adding else str(person.actor+1),"留空自动分配",8,true)
 	if not adding:
 		button(fields,"移除此人",func():
 			confirm("移除人员","从本场名单移除「%s」（%s）？"%[person.title,person.code],"确认移除",func():
@@ -221,7 +234,7 @@ func edit_person(index:int):
 				refresh_roster(true),true),"danger")
 	submit.pressed.connect(func():
 		var result:=Files.edit_person(people,index,{"title":person_name.text,"code":code.text,
-			"team":team.text,"sex":sexes[sex.selected],"role":role.text})
+			"team":team.text,"sex":sexes[sex.selected],"role":role.text},role_theme)
 		if result.issue:
 			report(result.issue)
 			return
@@ -361,7 +374,7 @@ func use_roster(item:Dictionary):
 	apply_roster(result.people,item.title)
 
 func apply_roster(roster:Array,name_:String):
-	people=roster
+	people=Portraits.for_theme(roster,role_theme)
 	refresh_roster()
 	notify("已选用「%s」，请核对名单和名额"%name_)
 
@@ -438,7 +451,7 @@ func _selected(ok:bool,paths:PackedStringArray,_filter:int,kind:String,index:int
 		report(issue,"已导出名单，请妥善保管含人员信息的文件")
 		return
 	if kind in ["template","export"]:
-		var issue:=docs.export_csv(paths[0],{} if kind=="template" else session.data)
+		var issue:=docs.export_csv(paths[0],{} if kind=="template" else session.data,role_theme)
 		report(issue,"名单模板已下载" if kind=="template" else "已导出中奖明细，请核对文件")
 		return
 	var result:=docs.read_document(paths[0],kind,editing_brand,music,index)
@@ -529,7 +542,7 @@ func edit_prize(index:int):
 		draft(true))
 
 func ask_create():
-	var issue:=Session.config_error(title.strip_edges(),people,prizes,motion)
+	var issue:=Session.config_error(title.strip_edges(),people,prizes,motion,true,role_theme)
 	if issue:
 		report(issue)
 		return
@@ -537,13 +550,13 @@ func ask_create():
 	for p in prizes:
 		count+=p.quota
 	var hint:=Session.order_hint(people,prizes)
-	confirm("创建正式活动","%s\n\n%d 人参与，共 %d 个名额。\n确认后名单和奖项将锁定，记录仅保存在本机。%s"%[
-		title,people.size(),count,"\n\n"+hint if hint else ""],"确认并进入舞台",begin.bind(false))
+	confirm("创建正式活动","%s\n角色主题 · %s\n\n%d 人参与，共 %d 个名额。\n确认后名单和奖项将锁定，记录仅保存在本机。%s"%[
+		title,Portraits.THEME_NAMES[role_theme],people.size(),count,"\n\n"+hint if hint else ""],"确认并进入舞台",begin.bind(false))
 
 func begin(practice:bool):
-	var roster:Array=Pool.new().people if practice and not people else people
+	var roster:=Portraits.for_theme(Pool.new().people,role_theme) if practice and not people else people
 	var next:=Session.new(store)
-	var issue:=next.create(title.strip_edges(),roster,prizes,practice,brand,motion)
+	var issue:=next.create(title.strip_edges(),roster,prizes,practice,brand,motion,role_theme)
 	if issue:
 		report(issue)
 		return
@@ -612,6 +625,7 @@ func new_draft():
 	brand=Brand.defaults()
 	prizes=Session.defaults()
 	people=[]
+	role_theme=Portraits.NOVA
 	motion=0
 	edited=false
 	session=null
@@ -621,6 +635,7 @@ func duplicate_draft():
 	title=session.data.title
 	brand=session.data.brand.duplicate(true)
 	people=session.data.people.duplicate(true)
+	role_theme=session.data.role_theme
 	prizes=session.data.prizes.duplicate(true)
 	motion=session.data.default_motion
 	edited=true
@@ -633,6 +648,7 @@ func summary():
 	button(head,"复用为新场",duplicate_draft,"link")
 	var intro:=column(box(body,16))
 	label(intro,session.data.title,21,GOLD,true)
+	label(intro,"角色主题 · "+Portraits.THEME_NAMES[session.data.role_theme],14,MUTED)
 	label(intro,"%d 人参与   ·   共 %d 个名额"%[session.data.people.size(),session.total()],14,MUTED)
 	for i in session.data.prizes.size():
 		var p:Dictionary=session.data.prizes[i]
@@ -727,8 +743,10 @@ func _list_page(items:VBoxContainer,roster:Array,values:Array,offset:int,records
 				label(text,"已作废 · "+r.void_reason,13,RED,true)
 			elif allow_void and not session.data.pending:
 				button(line,"作废",ask_void.bind(item),"danger")
-		elif route=="draft":
-			button(line,"编辑",edit_person.bind(item),"soft")
+		else:
+			label(text,"角色编号 · %d"%(p.actor+1),13,MUTED)
+			if route=="draft":
+				button(line,"编辑",edit_person.bind(item),"soft")
 
 func ask_void(index:int):
 	var r:Dictionary=session.data.records[index]

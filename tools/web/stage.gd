@@ -1,12 +1,13 @@
 extends "res://scripts/stage_base.gd"
 
-static var _primed:=false
+# Each theme has its own set of card, sky and reveal shaders.
+static var _primed:={}
 
 # WebGL compiles programs on their first draw. Render the gallery card and
 # particle materials behind a curtain before any round can be started.
 func _ready():
 	super()
-	if _primed:
+	if _primed.has(library.fanren):
 		return
 	set_process(false)
 	set_process_input(false)
@@ -26,7 +27,7 @@ func _ready():
 	await RenderingServer.frame_post_draw
 	var card:=collection.cards[0]
 	card.engrave(0,"NOVA","")
-	card.variant_art(library,1,0)
+	card.variant_art(library,1,library.first)
 	card.update_surface(0.,true)
 	card.show()
 	galaxy.rank=0
@@ -39,7 +40,7 @@ func _ready():
 	crystals.hide()
 	galaxy.rank=pool.tier
 	galaxy.sparks(-1.,-1.,0.)
-	_primed=true
+	_primed[library.fanren]=true
 	curtain.queue_free()
 	set_process_input(true)
 	set_process(true)

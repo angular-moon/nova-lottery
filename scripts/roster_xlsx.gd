@@ -150,12 +150,15 @@ static func _write(path:String, rosters:Array) -> String:
 	return issue
 
 static func _sheet(people:Array) -> String:
-	var area := "A1:E%d" % (people.size()+1)
+	var paired := people.any(func(person): return person.has("other_actor"))
+	var area := "A1:%s%d" % ["F" if paired else "E", people.size()+1]
 	var rows := PackedStringArray()
 	rows.append('<worksheet xmlns="%s"><dimension ref="%s"/>' % [SCHEMA, area])
 	rows.append('<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>')
 	rows.append('<sheetFormatPr defaultRowHeight="23"/><cols>')
 	var widths := [25, 22, 28, 13, 17]
+	if paired:
+		widths.append(19)
 	for j in widths.size():
 		rows.append('<col min="%d" max="%d" width="%d" customWidth="1" style="2"/>' % [j+1, j+1, widths[j]])
 	rows.append("</cols><sheetData>")
@@ -164,11 +167,15 @@ static func _sheet(people:Array) -> String:
 		if i:
 			var person:Dictionary = people[i-1]
 			fields = [person.code, person.title, person.team, person.sex, "%02d" % (person.actor+1)]
+			if paired:
+				fields.append("%02d" % (person.other_actor+1) if person.has("other_actor") else "")
+		elif paired:
+			fields = Files.COLUMNS + [Files.OTHER_ROLE]
 		var row := '<row r="%d" ht="%d" customHeight="1">' % [i+1, 23 if i else 28]
 		for j in fields.size():
 			# Explicit inline strings keep leading zeroes and formula-like input literal.
 			row += '<c r="%s%d" s="%d" t="inlineStr"><is><t>%s</t></is></c>' % [
-				"ABCDE"[j], i+1, 2+(i-1)%2 if i else 1, fields[j].xml_escape()]
+				"ABCDEF"[j], i+1, 2+(i-1)%2 if i else 1, fields[j].xml_escape()]
 		rows.append(row + "</row>")
 	rows.append('</sheetData><autoFilter ref="%s"/></worksheet>' % area)
 	return "".join(rows)
@@ -200,7 +207,7 @@ static func _read(book:Files.Workbook) -> Dictionary:
 	var total := 0
 	var titles := _original_titles(book.archive)
 	for sheet in book.sheets:
-		var roster := Files.Roster.new()
+		var roster := Files.Roster.new(Files.LIBRARY)
 		book.read_sheet(sheet, roster)
 		if not roster.issue and not roster.people:
 			roster.issue = "请在表头下方填写至少一位参与人"

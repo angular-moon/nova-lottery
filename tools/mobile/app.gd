@@ -28,7 +28,8 @@ func _ready():
 		player.playback_type=AudioServer.PLAYBACK_TYPE_STREAM
 	music.toggle_mute()
 	bridge.connectGame(handler,JSON.stringify(Session.defaults()),RosterLibrary.TRANSFER_LIMIT,
-		RosterLibrary.TRANSFER_MAX_ROSTERS,RosterLibrary.TRANSFER_MAX_PEOPLE)
+		RosterLibrary.TRANSFER_MAX_ROSTERS,RosterLibrary.TRANSFER_MAX_PEOPLE,
+		Session.Portraits.TOTAL,Session.Portraits.NAMES.size())
 
 func _exit_tree():
 	assets.library.finish_request()
@@ -131,9 +132,9 @@ func _file(msg:Dictionary,args:Array) -> Dictionary:
 		return _error(issue)
 	return {"logo":_logo(brand)}
 
-func _csv(template:bool) -> Dictionary:
+func _csv(template:bool,role_theme:=Session.Portraits.NOVA) -> Dictionary:
 	var path_:="/tmp/NOVA.csv"
-	var issue:=Files.write_template(path_) if template else Files.write_results(path_,session.data)
+	var issue:=Files.write_template(path_,role_theme) if template else Files.write_results(path_,session.data)
 	if issue:
 		return _error(issue)
 	var csv:=FileAccess.get_file_as_bytes(path_)
@@ -155,8 +156,12 @@ func _dispatch(msg:Dictionary,args:Array) -> Dictionary:
 		var next:=waiting
 		waiting=""
 		return _after(next)
+	var role_theme:String=msg.get("roleTheme",Session.Portraits.NOVA)
 	match action:
-		"template": return _csv(true)
+		"template": return _csv(true,role_theme)
+		"change_theme":
+			people=Session.Portraits.for_theme(people,role_theme)
+			return {"people":people}
 		"logo","track": return _file(msg,args)
 		"save_roster": return _pack_roster(msg.title,people)
 		"export_rosters": return _export_rosters(msg.records,msg.excel)
@@ -166,12 +171,12 @@ func _dispatch(msg:Dictionary,args:Array) -> Dictionary:
 			if action=="load_roster":
 				result=_unpack_roster(msg.record)
 			elif action=="paste":
-				result=Files.paste_roster(msg.text,[] if msg.replace else people)
+				result=Files.paste_roster(msg.text,[] if msg.replace else people,role_theme)
 			else:
-				result=Files.edit_person(people,int(msg.index),msg.person)
+				result=Files.edit_person(people,int(msg.index),msg.person,role_theme)
 			if result.issue:
 				return _error(result.issue)
-			people=result.people
+			people=Session.Portraits.for_theme(result.people,role_theme) if action=="load_roster" else result.people
 			return _roster()
 		"remove_person":
 			var index:=int(msg.index)
@@ -206,7 +211,8 @@ func _dispatch(msg:Dictionary,args:Array) -> Dictionary:
 			brand.name=msg.brand
 			brand.message=msg.message
 			var draft:=Session.new(store)
-			var issue:=draft.create(msg.title,roster,msg.prizes,msg.practice,brand,int(msg.motion))
+			roster=Session.Portraits.for_theme(roster,role_theme)
+			var issue:=draft.create(msg.title,roster,msg.prizes,msg.practice,brand,int(msg.motion),role_theme)
 			if issue:
 				return _error(issue)
 			session=draft
@@ -224,7 +230,7 @@ func _dispatch(msg:Dictionary,args:Array) -> Dictionary:
 			people=session.data.people.duplicate(true)
 			brand=session.data.brand.duplicate(true)
 			return {"people":people,"prizes":session.data.prizes,"title":session.data.title,
-				"brand":brand.name,"message":brand.message,"logo":_logo(brand),"motion":session.data.default_motion}
+				"brand":brand.name,"message":brand.message,"logo":_logo(brand),"motion":session.data.default_motion,"roleTheme":session.data.role_theme}
 		"void":
 			var issue:=session.cancel_award(int(msg.index),msg.reason)
 			if issue:

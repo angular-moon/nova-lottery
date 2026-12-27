@@ -1,5 +1,7 @@
 extends "res://scripts/desk_style.gd"
 
+const Portraits=preload("res://scripts/portraits.gd")
+var role_theme:=Portraits.NOVA
 const Files=preload("res://scripts/event_files.gd")
 const Store=preload("res://scripts/event_store.gd")
 const Library=preload("res://scripts/roster_library.gd")
@@ -141,10 +143,10 @@ func back():
 		draft()
 
 func has_draft() -> bool:
-	return not people.is_empty() or changed_prizes or event_title!=Brand.DEFAULT_TITLE or brand!=Brand.defaults()
+	return not people.is_empty() or changed_prizes or role_theme!=Portraits.NOVA or event_title!=Brand.DEFAULT_TITLE or brand!=Brand.defaults()
 
 func ask_reset():
-	confirm("重置当前草稿？","将清空参与名单，恢复默认活动名称、品牌和奖项。已存档的活动不受影响。","重置草稿",new_draft,true)
+	confirm("重置当前草稿？","将清空参与名单，恢复默认活动名称、品牌、角色主题和奖项。已存档的活动不受影响。","重置草稿",new_draft,true)
 
 func new_draft():
 	reset_draft()
@@ -154,6 +156,7 @@ func reset_draft():
 	current=null
 	source=""
 	saved_name=""
+	role_theme=Portraits.NOVA
 	people=[]
 	prizes=Session.defaults()
 	default_motion=Motion.ORBIT
@@ -167,6 +170,7 @@ func duplicate_event():
 	people=current.data.people.duplicate(true)
 	prizes=current.data.prizes.duplicate(true)
 	default_motion=current.data.default_motion
+	role_theme=current.data.role_theme
 	for i in prizes.size():
 		prizes[i].tier=Grades.tier(prizes[i],i)
 	brand=current.data.brand.duplicate(true)
@@ -188,7 +192,9 @@ func draft():
 		refresh_count()
 		identity_changed.emit(value,brand))
 	action("品牌与待场",1041,160,210,66,customize,"ghost",23,"brand").tooltip_text="设置品牌名称、图标和观众屏待场文案"
-	caption("未保存的草稿仅本次有效",1270,161,345,64,20,SUB,false,HORIZONTAL_ALIGNMENT_RIGHT)
+	var selector:=action("角色主题  ·  "+Portraits.THEME_NAMES[role_theme],1271,160,345,66,choose_theme,"gold" if role_theme==Portraits.FANREN else "ghost",23)
+	button_icon(selector,"down",GOLD if role_theme==Portraits.FANREN else SUB,21,true)
+	selector.tooltip_text="选择本场的角色、卡框与舞台效果。草稿仅在本次运行中保留。"
 	reset_button=action("重置草稿",1642,165,187,56,ask_reset,"text",21,"cycle")
 	slab(94,258,562,562)
 	slab(682,258,1147,562)
@@ -543,7 +549,7 @@ func use_roster(item:Dictionary):
 	apply_roster(item.title,result.people)
 
 func apply_roster(title:String,participants:Array):
-	people=participants
+	people=Portraits.for_theme(participants,role_theme)
 	saved_name=title
 	source=title
 	refresh_roster()
@@ -589,7 +595,7 @@ func edit_person(index:int):
 		option.add_theme_stylebox_override("pressed",style(Color("393142"),GOLD,13))
 		option.add_theme_color_override("font_pressed_color",GOLD)
 		option.button_pressed=person.get("sex","")==sexes[i]
-	caption("角色编号  ·  1 至 48",975,554,380,42,22,SUB)
+	caption("角色编号  ·  "+("49 至 %d"%(Portraits.TOTAL+Portraits.NAMES.size()) if role_theme==Portraits.FANREN else "1 至 48"),975,554,380,42,22,SUB)
 	var role:=field("" if adding else "%02d"%(person.actor+1),"留空自动分配",975,601,380,60,8)
 	host=modal
 	var error:=caption("",565,678,790,52,21,RED)
@@ -628,10 +634,10 @@ func edit_person(index:int):
 	var save:=func():
 		var result:Dictionary
 		if names and names.visible:
-			result=Files.paste_roster(names.text,people)
+			result=Files.paste_roster(names.text,people,role_theme)
 		else:
 			result=Files.edit_person(people,index,{"title":person_name.text,"code":code.text,"team":team.text,
-				"sex":sex.get_pressed_button().get_meta("sex"),"role":role.text})
+				"sex":sex.get_pressed_button().get_meta("sex"),"role":role.text},role_theme)
 		if result.issue:
 			error.text=result.issue
 			return
@@ -731,7 +737,7 @@ func edit_row(i:int,y:int):
 	effect.add_theme_constant_override("h_separation",4)
 	effect.add_theme_color_override("font_color",tone)
 	effect.add_theme_stylebox_override("normal",style(Color(tone,.09),Color(tone,.36),11))
-	effect.tooltip_text=Grades.NAMES[tier]+" · 选择开奖特效"
+	effect.tooltip_text=Grades.effect_name(tier,role_theme==Portraits.FANREN)+" · 选择开奖特效"
 	inputs.append(repeat_switch(i,y,spec.get("allow_repeat",false)))
 	var teams:Array=spec.get("teams",[])
 	var scope_name:="%d 个部门"%teams.size() if teams else "所有人"
@@ -790,7 +796,7 @@ func choose_tier(i:int):
 	caption("仅改变「%s」的揭晓画面，不影响抽奖结果。"%prizes[i].name,635,334,658,50,22,SUB)
 	for tier in Grades.RARITY.size():
 		var selected:=tier==Grades.tier(prizes[i],i)
-		var option:=action(Grades.RARITY[tier]+"   ·   "+Grades.NAMES[tier],635,410+tier*81,650,67,set_tier.bind(i,tier),"gold" if selected else "ghost",24)
+		var option:=action(Grades.RARITY[tier]+"   ·   "+Grades.effect_name(tier,role_theme==Portraits.FANREN),635,410+tier*81,650,67,set_tier.bind(i,tier),"gold" if selected else "ghost",24)
 		var tone:=Color(Grades.METALS[tier])
 		option.add_theme_color_override("font_color",tone)
 		option.alignment=HORIZONTAL_ALIGNMENT_LEFT
@@ -957,6 +963,51 @@ func select_teams(i:int):
 		close_modal()
 		render_prizes(),"primary")
 	host=content
+
+func choose_theme():
+	open_modal()
+	slab(363,243,1194,594)
+	caption("角色主题",413,279,760,60,34,GOLD,true)
+	caption("主题随活动保存，只改变角色和演出画面。原名单和中奖概率保持不变。",414,347,1100,45,23,SUB)
+	for i in 2:
+		var key:String=[Portraits.NOVA,Portraits.FANREN][i]
+		var x:=413+i*558
+		var selected:=key==role_theme
+		var option:=action(Portraits.THEME_NAMES[key],x,418,536,268,set_role_theme.bind(key),"gold" if selected else "ghost",29)
+		for state in ["normal","hover","pressed","focus"]:
+			option.get_theme_stylebox(state).content_margin_top=87
+		var labels:=["星舰领航  ·  星域骑士  ·  天穹神话","人界篇  ·  %d 套造型  ·  编号 49–%d"%[Portraits.NAMES.size(),Portraits.TOTAL+Portraits.NAMES.size()]]
+		caption(labels[i],x+10,617,516,46,21,SUB,false,HORIZONTAL_ALIGNMENT_CENTER)
+		for j in 4:
+			var actor:=j+i*Portraits.TOTAL
+			var file:=Portraits.portrait_path(actor)
+			var image:Texture2D=load(file)
+			var region:=Portraits.face(actor)
+			ornament(x+91+j*118,502,func(c):
+				var points:=PackedVector2Array()
+				var uv:=PackedVector2Array()
+				for k in 64:
+					var v:=Vector2.from_angle(TAU*k/64.)
+					points.append(v*51.)
+					uv.append(region.get_center()+v*region.size*.5)
+				c.draw_circle(Vector2.ZERO,52.,FIELD)
+				c.draw_colored_polygon(points,Color.WHITE,uv,image)
+				c.draw_arc(Vector2.ZERO,52.,0.,TAU,64,GOLD if selected else DIM,2.,true))
+		if selected:
+			ornament(x+507,448,func(c):
+				c.draw_circle(Vector2.ZERO,15,GOLD,true,-1.,true)
+				c.draw_texture_rect(Art.texture("check"),Rect2(-10,-10,20,20),false,INK))
+	caption("进入彩排后，按 G 打开闪卡图鉴。",413,730,850,56,22,SUB)
+	action("取消",1318,726,188,62,close_modal)
+	host=content
+
+func set_role_theme(key:String):
+	if modal:
+		close_modal()
+	if key!=role_theme:
+		role_theme=key
+		people=Portraits.for_theme(people,key)
+		draft()
 
 func customize():
 	editing_brand=brand.duplicate(true)
@@ -1158,7 +1209,7 @@ func selected_file(path:String,task:String):
 func save_csv(path:String,task:String):
 	var issue:=""
 	if task=="template":
-		issue=Files.write_template(path)
+		issue=Files.write_template(path,role_theme)
 	else:
 		issue=refresh_current()
 		if not issue:
@@ -1169,7 +1220,9 @@ func request_start(practice:bool):
 	if busy or modal:
 		return
 	var roster:Array=sample_people if people.is_empty() and practice else people
-	var issue:=Session.config_error(event_title.strip_edges(),roster,prizes,default_motion)
+	if is_same(roster,sample_people) and role_theme==Portraits.FANREN:
+		roster=Portraits.for_theme(sample_people,role_theme)
+	var issue:=Session.config_error(event_title.strip_edges(),roster,prizes,default_motion,true,role_theme)
 	if issue:
 		notify(issue)
 		return
@@ -1186,7 +1239,7 @@ func request_start(practice:bool):
 
 func start_event(practice:bool,roster:Array):
 	var live:=Session.new(store)
-	var issue:=live.create(event_title.strip_edges(),roster,prizes,practice,brand,default_motion)
+	var issue:=live.create(event_title.strip_edges(),roster,prizes,practice,brand,default_motion,role_theme)
 	if issue:
 		notify(issue)
 		return
@@ -1337,7 +1390,7 @@ func summary():
 	var data:=current.data
 	var finished:bool=not data.pending and not current.can_draw_any()
 	caption(data.title,98,150,822 if data.prizes.size()>PER_PAGE else 1150,70,36,WHITE,true)
-	var status:String="正式活动   ·   已保存 "+data.updated+"   ·   "+data.key.left(8)
+	var status:String="正式活动   ·   "+Portraits.THEME_NAMES[data.role_theme]+"   ·   已保存 "+data.updated+"   ·   "+data.key.left(8)
 	caption(status,100,215,910,38,20,MINT)
 	action("复用为新场",1314,168,225,65,duplicate_event,"ghost",23,"cycle").tooltip_text="复制名单、品牌和奖项，新场的中奖记录为空"
 	action("导出中奖明细",1556,168,272,65,export_results,"primary" if finished else "gold",23,"download")

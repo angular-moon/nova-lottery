@@ -58,6 +58,7 @@ func _initialize():
 	var ok := _test(root_dir, token) and _commit_faults(root_dir) and _deletion_faults(root_dir) and _staging_faults(root_dir)
 	ok = ok and _rosters(root_dir.path_join("library-test"))
 	ok = ok and _roster_transfer(root_dir.path_join("transfer-test"))
+	ok = ok and _themed_transfer(root_dir.path_join("theme-test"))
 	ok = ok and _csv_transfer(root_dir.path_join("csv-test"))
 	Paths.cleanup(root_dir)
 	if ok:
@@ -154,7 +155,7 @@ func _roster_transfer(path:String) -> bool:
 	assert(Library.encode_transfer(invalid).issue and target.import_rosters(invalid).issue)
 	for bad in [[], invalid, [{"title":name,"people":[]}]]:
 		assert(target.prepare_import(JSON.stringify(packet.merged({"rosters":bad},true)).to_utf8_buffer()).issue)
-	for actor in [-1, 48, 1.5, "0", true, 1]:
+	for actor in [-1, 107, 1.5, "0", true, 1, 49]:
 		var changed := packet.duplicate(true)
 		changed.rosters[0].people[0].actor = actor
 		assert(target.prepare_import(JSON.stringify(changed).to_utf8_buffer()).issue)
@@ -197,6 +198,40 @@ func _roster_transfer(path:String) -> bool:
 	assert(imported.has(people) and imported.has(local))
 	assert(Store.new(target_path).list_events().is_empty() and events.load_event(event.key).event == event)
 	print("PASS roster JSON transfer, validation, collision handling, concurrent imports and event isolation")
+	return true
+
+func _themed_transfer(path:String) -> bool:
+	const Art = Library.Files.Portraits
+	var library := Library.new(path)
+	var csv := "工号,姓名,性别,角色编号,备用角色编号\n01,甲,男,49,01\n02,乙,女,05,107\n03,丙,女,73,".to_utf8_buffer()
+	var result := Library.decode_transfer(csv, "两种主题.csv")
+	assert(not result.issue and result.rosters.size() == 1)
+	var people:Array = result.rosters[0].people
+	assert(people[0].actor == 48 and people[0].other_actor == 0)
+	assert(people[1].actor == 4 and people[1].other_actor == 106)
+	assert(people[2].actor == 72 and not people[2].has("other_actor"))
+	assert(not library.save_roster("两种主题", people).issue)
+	var entry:Dictionary = library.list_rosters().entries[0]
+	var restored := Library.new(path).load_roster(entry.title, entry.version)
+	assert(not restored.issue and restored.people == people)
+	var cast := Art.for_theme(restored.people, Art.FANREN)
+	assert(cast[0].actor == 48 and cast[1].actor == 106 and cast[2].actor == 72)
+	var original := Art.for_theme(cast, Art.NOVA)
+	assert(original[0].actor == 0 and original[1].actor == 4)
+	for i in cast.size():
+		assert(original[i].other_actor == cast[i].actor)
+	for excel in [false, true]:
+		var packet := Library.encode_transfer(result.rosters, excel)
+		assert(not packet.issue)
+		var decoded := Library.decode_transfer(packet.bytes)
+		assert(not decoded.issue and decoded.rosters == result.rosters and decoded.rosters[0].people[0].other_actor is int)
+	for invalid in [-1, 1, 48, 107, 0.5, "0", true]:
+		var bad:Array = result.rosters.duplicate(true)
+		bad[0].people[0].other_actor = invalid
+		assert(Library.encode_transfer(bad).issue)
+		var packet := {"format":"nova-rosters", "version":1, "rosters":bad}
+		assert(Library.decode_json_transfer(JSON.stringify(packet).to_utf8_buffer()).issue)
+	print("PASS themed library entries, CSV, Excel and JSON transfers, alternate role validation")
 	return true
 
 func _csv_transfer(path:String) -> bool:
