@@ -10,10 +10,14 @@ func _initialize():
 		printerr("Pass the source directory after --")
 		quit(1)
 		return
-	for first in range(Cast.ORIGINALS.size(),Cast.ROLES.size(),4):
+	for first in range(0,Cast.ROLES.size(),4):
 		var atlas:=Image.create_empty(Cast.CELL.x*2,Cast.CELL.y*2,false,Image.FORMAT_RGB8)
 		atlas.fill(Color.WHITE)
+		var file:=""
 		for i in range(first,mini(first+4,Cast.ROLES.size())):
+			if Cast.STANDALONE.has(i):
+				continue
+			file=Cast.path(i)
 			var entry:Array=Cast.ROLES[i]
 			var source:=Image.load_from_file(args[0].path_join(entry[2]))
 			var cell:=Rect2i(entry[3])
@@ -23,7 +27,8 @@ func _initialize():
 				return
 			source.convert(Image.FORMAT_RGB8)
 			atlas.blit_rect(source,cell,Cast.origin(i))
-		var file:=Cast.path(first)
+		if file.is_empty():
+			continue
 		if atlas.save_png(file)!=OK:
 			printerr("Failed to pack ",file)
 			quit(1)

@@ -161,6 +161,7 @@ func run():
 	var stage:=app.stage
 	assert(stage.library.fanren and stage.library.count==59)
 	assert(Art.NAMES.slice(0,4)==["韩立","南宫婉","紫灵","银月"])
+	assert(Art.NAMES[96-49]=="柳眉·青衣" and Art.NAMES[107-49]=="慕沛灵·红衣")
 	assert(stage.pool.people.size()==1000 and stage.session.rehearsal)
 	for person in stage.pool.people:
 		assert(Art.matches(person.actor,Art.FANREN) and Art.gender(person.actor)==person.sex)
@@ -216,7 +217,8 @@ func run():
 
 	# A custom prize may give all four people the special effect together.
 	# Reuse the same roster to exercise the badge atlas cache as well.
-	desk.prizes=[{"name":"同门奖","gift":"","quota":4,"batch":4,"allow_repeat":false,"teams":[],"tier":0}]
+	var shared:=[{"name":"同门奖","gift":"","quota":4,"batch":4,"allow_repeat":false,"teams":[],"tier":0}]
+	desk.prizes=shared.duplicate(true)
 	desk.request_start(true)
 	await wait_ready()
 	assert(app.stage.pool.tier==0 and app.stage.pool.prize_for_style(2)==-1)
@@ -226,6 +228,36 @@ func run():
 	for card in app.stage.collection.active_cards:
 		seen[card.actor]=true
 	assert(seen.size()==4)
+	await stop()
+
+	# Mixed atlas / transparent portrait batch. The IDs must survive a roster
+	# replacement, selection, reveal and reuse in the history wall.
+	var updated:=FileAccess.open(path,FileAccess.WRITE)
+	updated.store_line("工号,姓名,部门,性别,角色编号")
+	updated.store_line("F020,陆潇潇,设计中心,女,68")
+	updated.store_line("F022,罗钧泽,产品部,男,70")
+	updated.store_line("F030,易远舟,行政部,男,78")
+	updated.store_line("F059,金书瑶,运营中心,女,107")
+	updated.close()
+	desk.import_roster(path)
+	assert(desk.people.size()==4 and desk.people[3].actor==106)
+	desk.prizes=shared.duplicate(true)
+	desk.request_start(true)
+	await wait_ready()
+	var red:=app.stage.library.texture(106) as Texture2D
+	assert(red.resource_path=="res://art/fanren_mupeiling_red.png")
+	assert(Art.face(106).end.x<=1. and Art.face(106).end.y<=1.)
+	assert(Art.bounds(106)==Rect2(0,0,1,1))
+	assert(app.stage.library.texture(104)==app.stage.library.texture(105))
+	assert(app.stage.library.texture(105)!=red)
+	await draw("revised")
+	app.stage.command("history")
+	await settle(19)
+	var revised:={}
+	for card in app.stage.collection.cards:
+		revised[card.actor+1]=card.title
+	assert(revised=={68:"陆潇潇",70:"罗钧泽",78:"易远舟",107:"金书瑶"})
+	app.stage.command("history")
 	await stop()
 
 	desk.set_role_theme(Art.NOVA)

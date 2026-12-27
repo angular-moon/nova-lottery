@@ -9,7 +9,10 @@ uniform int role_number;
 // The model sheets have a white matte. Remove it in display space at the
 // silhouette only. Keep the face, silver hair and light embroidery opaque.
 vec4 portrait(vec2 uv, vec2 src){
-    vec3 color=texture(heroes,uv).rgb;
+    vec4 sample_rgba=texture(heroes,uv);
+    // The red robe is supplied with a real alpha channel, including loose strands.
+    if(role_number==107) return vec4(sample_rgba.rgb*sample_rgba.a,sample_rgba.a);
+    vec3 color=sample_rgba.rgb;
     vec3 rgb=OUTPUT_IS_SRGB?color:sqrt(color);
     float gray=min(rgb.r,min(rgb.g,rgb.b));
     float chroma=max(rgb.r,max(rgb.g,rgb.b))-gray;
@@ -36,6 +39,14 @@ vec4 portrait(vec2 uv, vec2 src){
     }
     float paper=role_number==52?0.:smoothstep(.91,.971,gray);
     white*=max(edge*(1.-solid),paper);
+    if(role_number==68){
+        // Song Yu's pearl crown and wings are almost as light as the paper.
+        float crown=1.-smoothstep(.135,.17,src.y);
+        float wings=smoothstep(.39,.445,src.y)*(1.-smoothstep(.55,.585,src.y));
+        float ivory=max(crown,wings*smoothstep(.205,.27,abs(src.x-.5)));
+        float strands=smoothstep(.19,.255,abs(src.x-.5))*(1.-smoothstep(.68,.79,src.y));
+        white=mix(max(white,strands*smoothstep(.24,.93,gray)),smoothstep(.905,.985,gray),ivory);
+    }
     if(role_number==88){
         // Fine red strands have white coverage even at high chroma.
         float hair=smoothstep(.17,.28,abs(src.x-.5))*(1.-smoothstep(.46,.62,src.y));
@@ -47,9 +58,12 @@ vec4 portrait(vec2 uv, vec2 src){
 }
 void fragment(){
     vec2 p=(UV-.5)*CARD_AREA;
-    vec2 q=p-tilt*vec2(.018,.012);
+    vec2 travel=role_number==68?vec2(.034,.024):vec2(.018,.012);
+    vec2 q=p-tilt*travel;
     float height=role_number==49?.79:.835;
-    if(role_number==74 || role_number==78) height=.74;
+    if(role_number==74) height=.74;
+    if(role_number==68) height=.894;
+    if(role_number==107) q.x-=.032;
     vec2 src=(q+vec2(0.,height))/vec2(1.034,1.2925)+vec2(.5,0.);
     // Yinyue's ear tips sit in the outer corners of the bust. Scale those
     // corners around the roots, keeping the fringe, eyes and cheek line fixed.

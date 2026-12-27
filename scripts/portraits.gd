@@ -24,7 +24,7 @@ func _init(role_theme:=NOVA):
 		calligraphy.font_weight=700
 
 func texture(actor:int) -> Texture2D:
-	return sheets[Cast.sheet(actor-TOTAL) if fanren else actor/4]
+	return sheets[actor-TOTAL if fanren else actor/4]
 
 static func matches(actor:int,role_theme:String) -> bool:
 	if role_theme==FANREN:
@@ -96,9 +96,9 @@ func finish_request():
 func load_art():
 	finish_request()
 	if fanren:
-		for i in NAMES.size():
-			if Cast.sheet(i)==sheets.size():
-				sheets.append(load(portrait_path(TOTAL+i)))
+		# Index by role. Godot shares the same cached texture for each atlas page.
+		for i in range(sheets.size(),NAMES.size()):
+			sheets.append(load(portrait_path(TOTAL+i)))
 		return
 	for i in range(sheets.size(),TOTAL/4):
 		var path:=_path(i)
