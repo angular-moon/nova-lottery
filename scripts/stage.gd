@@ -386,7 +386,9 @@ func _input(event):
 			KEY_M: command("audio")
 			KEY_G: command("gallery")
 			KEY_C: command("compare")
-			KEY_TAB: command("style")
+			KEY_TAB,KEY_UP,KEY_DOWN:
+				if collection.gallery and not collection.history:
+					command("style_back" if event.keycode==KEY_UP else "style")
 	if event is InputEventMouseButton and event.pressed and not clean:
 		if event.button_index==MOUSE_BUTTON_LEFT:
 			if hud.mixer.panel.visible:

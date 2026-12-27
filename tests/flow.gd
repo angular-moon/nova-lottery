@@ -146,7 +146,7 @@ func test():
 			var center := gallery.slot(i)
 			var card := gallery.cards[i]
 			assert(card.tier==i)
-			check_art(card,stage,sheet*4+(i+sheet/3)%4)
+			check_art(card,stage,sheet*4+i)
 			inspected[card.actor]=true
 			gallery.display(.5,0.,center+Vector2(-140,120))
 			assert(gallery.pointed==i and card.rotation.y<-.2 and card.rotation.x<-.08)
@@ -154,11 +154,18 @@ func test():
 			assert(card.rotation.y>.2 and card.lift>.9 and card.rotation.x>.08)
 		await press(KEY_TAB)
 	assert(inspected.size()==48)
+	await press(KEY_UP)
+	assert(gallery.sheet==gallery.sheet_count()-1)
+	await press(KEY_DOWN)
+	assert(gallery.sheet==0)
 	await press(KEY_C)
 	assert(gallery.comparison>=0)
 	await press(KEY_ESCAPE)
 	assert(gallery.gallery and gallery.comparison==-1)
 	gallery.compare(1)
+	await press(KEY_UP)
+	assert(gallery.comparison==0)
+	await press(KEY_DOWN)
 	for i in 48:
 		var role := (i+1)%48
 		assert(gallery.comparison==role)

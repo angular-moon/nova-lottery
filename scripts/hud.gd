@@ -396,10 +396,12 @@ func collection_page():
 			if i==pool.tier:
 				twinkle(Vector2(x-90,884),8,tint)
 				twinkle(Vector2(x+90,884),8,tint)
-		var instructions := "滚轮切换造型   ·   右键对比该角色的四档闪卡   ·   左键选择奖项"
-		if comparing:
-			instructions="滚轮切换角色   ·   右键返回图鉴   ·   左键选择奖项"
-		label(instructions,960,989,25,WHITE,small,2.)
+		label(gallery_instructions(comparing),960,989,25,WHITE,small,2.)
+
+func gallery_instructions(comparing:bool) -> String:
+	if comparing:
+		return "上下键、滚轮或 Tab 切换角色   ·   右键返回图鉴   ·   左键选择奖项"
+	return "上下键、滚轮或 Tab 翻页   ·   右键对比四档   ·   左键选择奖项"
 
 func fanren_page(comparing:bool):
 	var gallery=stage.collection
@@ -427,10 +429,7 @@ func fanren_page(comparing:bool):
 			var w:float=font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x*.5+26.
 			twinkle(Vector2(x-w,878),9,tint)
 			twinkle(Vector2(x+w,878),9,tint)
-	var instructions:="滚轮或 Tab 翻页   ·   右键对比四档   ·   左键选择奖项"
-	if comparing:
-		instructions="滚轮或 Tab 切换角色   ·   右键返回图鉴   ·   左键选择奖项"
-	label(instructions,960,1002,24,WHITE,small,2.)
+	label(gallery_instructions(comparing),960,1002,24,WHITE,small,2.)
 
 func win_header(t:float):
 	var rank:int=pool.tier

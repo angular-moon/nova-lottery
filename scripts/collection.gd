@@ -72,9 +72,7 @@ func refresh():
 		if history:
 			bind_winner(card,pool.records[page*4+i])
 			continue
-		# NOVA rotates styles across sets. The Fanren index follows roster numbers.
-		var slot_index:=i if library.fanren else posmod(i+sheet/3,4)
-		var role:int=comparison if comparison>=0 else library.first+sheet*4+slot_index
+		var role:int=comparison if comparison>=0 else library.first+sheet*4+i
 		if library.fanren:
 			card.engrave(i,library.NAMES[role-library.first],"")
 		else:
