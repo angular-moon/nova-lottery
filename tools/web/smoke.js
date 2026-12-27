@@ -34,7 +34,7 @@ async function run(channel) {
         for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame);
       }, frames),
     ]);
-    const saved = revision => page.waitForFunction(async n => {
+    const hasRevision = revision => page.evaluate(async n => {
       const request = indexedDB.open('/userfs');
       const db = await new Promise((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
@@ -48,7 +48,17 @@ async function run(channel) {
           keys.onerror = () => reject(keys.error);
         });
       } finally { db.close(); }
-    }, revision, { timeout: 45000, polling: 200 });
+    }, revision);
+    async function saved(revision) {
+      // waitForFunction treats a pending Promise as truthy. Poll the resolved
+      // IndexedDB read so reloading cannot race an in-flight IDBFS sync.
+      const deadline = Date.now() + 45000;
+      while (!await hasRevision(revision)) {
+        if (Date.now() >= deadline) throw Error('Missing saved event revision ' + revision);
+        await page.waitForTimeout(200);
+      }
+      console.log('Saved event revision', revision, Date.now() - start);
+    }
     const shot = async name => {
       await page.screenshot({path:path.join(out, name + '.jpg'), quality:95});
       console.log(name, Date.now() - start);
@@ -93,7 +103,9 @@ async function run(channel) {
     await saved(2);
     // On Chrome, reload during the reveal to test recovery of an interrupted draw.
     await wait(channel === 'chrome' ? 800 : 6800); await shot('locked');
-    await page.reload(); await ready(); await shot('history');
+    await page.reload(); await ready();
+    assert.ok(await hasRevision(2), 'Locked round must survive navigation');
+    await shot('history');
     await click(1550,377); await wait(640); await shot('pending');
     await click(1695,200); await wait(440);
     const pending = await download(1175,690,'pending');
